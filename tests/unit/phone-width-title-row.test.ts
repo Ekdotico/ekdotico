@@ -46,4 +46,21 @@ describe('the row under the title (N-4)', () => {
     const phone = /@media \(max-width: 767\.98px\) \{\s*\.titleRow \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(phone).toMatch(/align-items: flex-start;/);
   });
+
+  // The same limit: these pins hold the margins and their order in the sheet, not the measured edge.
+  it('takes each quiet control’s padding and border back below 768px only, from wrappers the app owns', () => {
+    const exportDraft = readFileSync('src/app/(app)/documents/[id]/export-draft.tsx', 'utf8');
+    expect(page).toMatch(/<span className=\{styles\.quietEdge\}>\s*<ButtonLink variant="quiet"/);
+    expect(exportDraft).toMatch(/<span className=\{pageStyles\.quietEdge\}>\s*<Button\s/);
+    const base = css.indexOf('.quietEdge {\n  display: contents;');
+    const phone = css.indexOf('@media (max-width: 767.98px) {\n  .titleRow');
+    expect(base).toBeGreaterThan(-1);
+    expect(base).toBeLessThan(phone);
+    const media = css.slice(phone, css.indexOf('\n}\n', phone));
+    expect(media).toMatch(
+      /\.quietEdge \{\s*display: block;\s*margin-inline-start: calc\(-1 \* \(var\(--sp-4\) \+ 1px\)\);/,
+    );
+    expect(media).toMatch(/\.statusSlot \{\s*margin-inline-start: calc\(-1 \* \(var\(--sp-2\) \+ 1px\)\);/);
+    expect(css).not.toMatch(/\.ekd-/);
+  });
 });

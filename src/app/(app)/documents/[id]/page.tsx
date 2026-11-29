@@ -74,9 +74,11 @@ export default async function DocumentPage({ params }: Props) {
           ) : null}
           {/* FR-ED-21, FR-ED-37: the sharing settings, for every role. */}
           {document.deletedAt === null ? (
-            <ButtonLink variant="quiet" href={`/documents/${document.id}/sharing`}>
-              Sharing
-            </ButtonLink>
+            <span className={styles.quietEdge}>
+              <ButtonLink variant="quiet" href={`/documents/${document.id}/sharing`}>
+                Sharing
+              </ButtonLink>
+            </span>
           ) : null}
           {/* FR-EX-36, FR-ED-44: the draft export, for a role that holds the permission. The editor has this page read
             again when its role or its permissions change (FR-ED-40 (g)), so the control follows them. */}
