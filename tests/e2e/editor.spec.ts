@@ -4948,8 +4948,9 @@ test('the people who have the document open are a row in the header that a scree
 
   const row = (who: Page) => who.getByRole('list', { name: 'People in this document' });
   // In the header, in the one place with "Sharing"; the names and roles are what a screen reader reads, in order.
+  // The row is the link's nearest `div`: at phone width the link sits in a `span` that takes back its padding.
   await expect(
-    page.getByRole('link', { name: 'Sharing' }).locator('xpath=..').locator(row(page)),
+    page.getByRole('link', { name: 'Sharing' }).locator('xpath=ancestor::div[1]').locator(row(page)),
   ).toBeVisible();
   await expect(row(page)).toMatchAriaSnapshot(`
     - list "People in this document":

@@ -99,15 +99,17 @@ export function ExportDraft({ documentId }: { documentId: string }) {
   return (
     // Beside the title and the link to the sharing settings, in the header's row, which wraps where a statement is long.
     <>
-      <Button
-        variant="quiet"
-        disabled={!ready}
-        pending={working}
-        pendingLabel={WORKING}
-        onClick={() => void run()}
-      >
-        {LABEL}
-      </Button>
+      <span className={pageStyles.quietEdge}>
+        <Button
+          variant="quiet"
+          disabled={!ready}
+          pending={working}
+          pendingLabel={WORKING}
+          onClick={() => void run()}
+        >
+          {LABEL}
+        </Button>
+      </span>
       {fault ? <FormFault title={fault} focusKey={attempt} /> : null}
       {/* Present before it has anything to say, so that what it says is announced. A live region and not
           `role="status"`: the end-to-end tests of the editor find the editor's own region as the first status

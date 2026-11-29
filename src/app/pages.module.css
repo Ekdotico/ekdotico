@@ -232,10 +232,29 @@
   gap: var(--sp-3);
 }
 
+/* A quiet control's wrapper: no box of its own from 768 px up, so the row is drawn as before. Before the
+   phone rule below, which gives it one. */
+.quietEdge {
+  display: contents;
+}
+
 @media (max-width: 767.98px) {
   .titleRow {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  /* In the column every control leads its line, so its text, not its box, stands on the title's edge: the
+     margin is what lies between the box and the text (padding and the 1px border), as Domico's
+     `data-edge="start"` takes it, but only here, since from 768 px up the controls follow one another in a
+     row. The box, press area and focus ring keep their size and reach that far into the page's gutter. */
+  .quietEdge {
+    display: block;
+    margin-inline-start: calc(-1 * (var(--sp-4) + 1px));
+  }
+
+  .statusSlot {
+    margin-inline-start: calc(-1 * (var(--sp-2) + 1px));
   }
 }
 
