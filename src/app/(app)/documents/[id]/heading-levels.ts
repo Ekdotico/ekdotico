@@ -18,13 +18,21 @@ import { Plugin } from '@tiptap/pm/state';
 
 const LEVELS = [1, 2, 3] as const;
 
-/** The clipboard's serializer: as the schema's, but a heading is the tag of its stored level. */
+/**
+ * The clipboard's serializer: as the schema's, but a heading is the tag of its stored level. Its other
+ * attributes (its layout and language, ./text-style.ts, ./languages.ts) go with it, so that a heading
+ * copied and pasted keeps them; `data-level` does not, since that is how the editor's own drawing is told.
+ */
 export function clipboardSerializerOf(schema: Schema): DOMSerializer {
   const own = DOMSerializer.fromSchema(schema);
   return new DOMSerializer(
     {
       ...own.nodes,
-      heading: (node) => [`h${Math.min(Math.max(Number(node.attrs.level), 1), 3)}`, 0],
+      heading: (node) => {
+        const kept = { ...(own.nodes.heading!(node) as [string, Record<string, string>, 0])[1] };
+        delete kept['data-level'];
+        return [`h${Math.min(Math.max(Number(node.attrs.level), 1), 3)}`, kept, 0];
+      },
     },
     own.marks,
   );

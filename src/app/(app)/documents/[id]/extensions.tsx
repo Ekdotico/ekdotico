@@ -1,6 +1,9 @@
 // What a document may hold (FR-ED-01, FR-ED-02, as far as the cut and this
 // slice go): the blocks, the nine marks, and the controls each block carries
-// inside itself (the owner's decision E3 of 8 October 2026). Footnotes are
+// inside itself (the owner's decision E3 of 8 October 2026). The /4 adoption
+// adds three marks and the attributes of a block's layout, language and lines
+// (./text-style.ts, ./languages.ts, the table below), with no control yet
+// (row v4-rollout-two-releases). Footnotes are
 // ./footnotes.ts; the LaTeX block, the Mermaid block and the citation node are
 // not in α 0.1.0.
 //
@@ -28,10 +31,9 @@
 'use client';
 
 import { useContext, useId, useState } from 'react';
-import { Extension, mergeAttributes, Node } from '@tiptap/core';
+import { Extension, mergeAttributes, Node, type Attributes } from '@tiptap/core';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Collaboration from '@tiptap/extension-collaboration';
-import Highlight from '@tiptap/extension-highlight';
 import Link from '@tiptap/extension-link';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
@@ -83,6 +85,20 @@ import { Cursors } from './cursors.ts';
 import { HeadingIds, headingsOf } from './heading-ids.ts';
 import { HeadingLevels } from './heading-levels.ts';
 import { HISTORY_DONE, REDONE, UNDONE } from './spoken.ts';
+import { Languages, languageTag } from './languages.ts';
+import {
+  ALIGNMENTS as TEXT_ALIGNMENTS,
+  FIRST_LINES,
+  FONT_FACES,
+  HIGHLIGHT_TONES,
+  INDENTS,
+  LINE_SPACINGS,
+  SPACES_AFTER,
+  TEXT_STYLE_EXTENSIONS,
+  TEXT_TONES,
+  FONT_SIZES,
+  oneOf,
+} from './text-style.ts';
 import {
   TABLE_MOST,
   closeNested,
@@ -457,8 +473,17 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
   // browser does not name the figure by it. Without a caption both are named
   // as before.
   const caption = node.lastChild?.type.name === 'tableCaption' ? node.lastChild.textContent.trim() : '';
+  // The lines the table draws, as its `renderHTML` writes them: none for the defaults.
+  const frame = tableFrame(node.attrs.frame);
+  const lineStyle = tableLineStyle(node.attrs.lineStyle);
   return (
-    <NodeViewWrapper as="figure" className={styles.table} aria-label={caption || undefined}>
+    <NodeViewWrapper
+      as="figure"
+      className={styles.table}
+      data-frame={frame === 'both' ? undefined : frame}
+      data-line-style={lineStyle === 'solid' ? undefined : lineStyle}
+      aria-label={caption || undefined}
+    >
       {editable ? (
         <BlockControls editor={editor} className={styles.controls}>
           <MenuButton
@@ -481,17 +506,40 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
   );
 }
 
+// The lines of a table (the /4 adoption, row v4-table-lines): its own rules at its head and foot (`frame`), and the
+// style of every line it draws, its rules and its cells' borders (`lineStyle`). The schema alone in this release:
+// nothing in the interface sets either (row v4-rollout-two-releases).
+const TABLE_FRAMES = ['both', 'top', 'bottom', 'none'] as const;
+const TABLE_LINE_STYLES = ['solid', 'dashed', 'dotted', 'double'] as const;
+const tableFrame = (given: unknown) => oneOf(TABLE_FRAMES, given) ?? 'both';
+const tableLineStyle = (given: unknown) => oneOf(TABLE_LINE_STYLES, given) ?? 'solid';
+
 /** The table and its caption, as one block: "an optional caption field rendered below the table". */
 const TableBlock = Node.create({
   name: 'tableBlock',
   group: 'block',
   content: 'table tableCaption',
   isolating: true,
+  addAttributes() {
+    return {
+      frame: {
+        default: 'both',
+        parseHTML: (element) => tableFrame(element.getAttribute('data-frame')),
+        renderHTML: ({ frame }) => (frame && frame !== 'both' ? { 'data-frame': frame } : {}),
+      },
+      lineStyle: {
+        default: 'solid',
+        parseHTML: (element) => tableLineStyle(element.getAttribute('data-line-style')),
+        renderHTML: ({ lineStyle }) =>
+          lineStyle && lineStyle !== 'solid' ? { 'data-line-style': lineStyle } : {},
+      },
+    };
+  },
   parseHTML() {
     return [{ tag: 'figure.ekd-table' }];
   },
-  renderHTML() {
-    return ['figure', { class: 'ekd-table' }, 0];
+  renderHTML({ HTMLAttributes }) {
+    return ['figure', mergeAttributes({ class: 'ekd-table' }, HTMLAttributes), 0];
   },
   addNodeView() {
     return ReactNodeViewRenderer(TableBlockView);
@@ -507,8 +555,9 @@ const TableCaption = Node.create({
   parseHTML() {
     return [{ tag: 'figcaption.ekd-table-caption' }];
   },
-  renderHTML() {
-    return ['figcaption', { class: 'ekd-table-caption' }, 0];
+  renderHTML({ HTMLAttributes }) {
+    // With its language, where it has one (./languages.ts).
+    return ['figcaption', mergeAttributes({ class: 'ekd-table-caption' }, HTMLAttributes), 0];
   },
 });
 
@@ -608,6 +657,34 @@ const CELL: Record<string, Rule> = {
       ? [...given]
       : null,
   align: (given) => (ALIGNMENTS.includes(given) ? given : null),
+  // The sides of the cell that carry a border, in the order top, right, bottom, left ("" for none); null keeps
+  // the table's own rules (row v4-table-lines).
+  borders: (given) => (typeof given === 'string' && /^t?r?b?l?$/.test(given) ? given : null),
+};
+
+/** A cell's attributes as the library gives them, and the sides of it that carry a border: `data-borders`. */
+function borderedCell(this: { parent?: (() => Attributes) | null }): Attributes {
+  return {
+    ...this.parent?.(),
+    borders: {
+      default: null,
+      parseHTML: (element) => CELL.borders!(element.getAttribute('data-borders'), {}),
+      renderHTML: ({ borders }) => (typeof borders === 'string' ? { 'data-borders': borders } : {}),
+    },
+  };
+}
+
+/** The tallest a row may be set, in CSS pixels. */
+const HEIGHT_MOST = 2000;
+
+/** A paragraph's or a heading's layout (./text-style.ts), each a name from its list and none otherwise; and its language (./languages.ts). */
+const LAYOUT: Record<string, Rule> = {
+  // Left is the default, and is stored as none.
+  textAlign: (given) => (oneOf(TEXT_ALIGNMENTS, given) === 'left' ? null : oneOf(TEXT_ALIGNMENTS, given)),
+  lineSpacing: (given) => oneOf(LINE_SPACINGS, given),
+  spaceAfter: (given) => oneOf(SPACES_AFTER, given),
+  indent: (given) => oneOf(INDENTS, given),
+  firstLine: (given) => oneOf(FIRST_LINES, given),
 };
 
 /**
@@ -616,7 +693,20 @@ const CELL: Record<string, Rule> = {
  * that is not here, so an upgrade of the library cannot add one unseen.
  */
 export const ATTRIBUTE_RULES: Record<string, Record<string, Rule>> = {
-  heading: { level: (given) => whole(given, 1, 3, 1) },
+  paragraph: { ...LAYOUT, lang: languageTag },
+  heading: { level: (given) => whole(given, 1, 3, 1), ...LAYOUT, lang: languageTag },
+  tableCaption: { lang: languageTag },
+  tableBlock: { frame: tableFrame, lineStyle: tableLineStyle },
+  // A row's height in pixels; null is the height its text needs.
+  tableRow: { height: (given) => whole(given, 1, HEIGHT_MOST, 0) || null },
+  // The marks of ./text-style.ts: each a name from its list, and none otherwise.
+  textTone: { tone: (given) => oneOf(TEXT_TONES, given) },
+  textFont: { font: (given) => oneOf(FONT_FACES, given) },
+  textSize: { size: (given) => oneOf(FONT_SIZES, given) },
+  // Yellow is the highlight without a tone, and is stored as none.
+  highlight: {
+    tone: (given) => (oneOf(HIGHLIGHT_TONES, given) === 'yellow' ? null : oneOf(HIGHLIGHT_TONES, given)),
+  },
   orderedList: {
     start: (given) => whole(given, 1, START_MOST, 1),
     type: (given) => (LIST_TYPES.includes(given) ? given : null),
@@ -1612,7 +1702,10 @@ export function extensions(
       // of this one, and is given no handle on its window.
       HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: '_blank' },
     }),
-    Highlight,
+    // The highlight with its tone, the layout of a paragraph or heading, the text's tone, face and size
+    // (./text-style.ts); and the language of a block (./languages.ts). The schema alone: no control sets them.
+    ...TEXT_STYLE_EXTENSIONS,
+    Languages,
     Subscript,
     Superscript,
     CodeBlockLowlight.extend({
@@ -1663,9 +1756,26 @@ export function extensions(
         };
       },
     }),
-    TableRow.extend({ content: `(tableCell | tableHeader){0,${TABLE_MOST}}` }),
-    TableHeader,
-    TableCell,
+    TableRow.extend({
+      content: `(tableCell | tableHeader){0,${TABLE_MOST}}`,
+      // A row's height (row v4-table-lines), written as the widths of the columns are, in a `style`
+      // attribute, which the policy of the page allows (src/lib/csp.ts, `style-src-attr`). Pixels alone
+      // are read back. Null is the height its text needs.
+      addAttributes() {
+        return {
+          height: {
+            default: null,
+            parseHTML: (element) => {
+              const given = /^(\d+(?:\.\d+)?)px$/.exec(element.style.height)?.[1];
+              return given === undefined ? null : whole(Math.round(Number(given)), 1, HEIGHT_MOST, 0) || null;
+            },
+            renderHTML: ({ height }) => (height ? { style: `height: ${height}px` } : {}),
+          },
+        };
+      },
+    }),
+    TableHeader.extend({ addAttributes: borderedCell }),
+    TableCell.extend({ addAttributes: borderedCell }),
     TableBlock,
     TableCaption,
     ImageBlock.configure({

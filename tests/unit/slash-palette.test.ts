@@ -89,7 +89,18 @@ function press(editor: Editor, key: string, more: object = {}): boolean {
 
 const listed = (editor: Editor) => slashPalette(editor.state).options.map(({ id }) => id);
 const ALL = SLASH_COMMANDS.map(({ name }) => name);
-const json = (editor: Editor) => editor.getJSON().content as Json[];
+/** A node or a mark without the attributes that hold no value, which the shared document does not store either. */
+const held = (node: Json): Json => {
+  const { attrs, content, marks, ...rest } = node;
+  const valued = Object.entries(attrs ?? {}).filter(([, value]) => value !== null);
+  return {
+    ...rest,
+    ...(valued.length ? { attrs: Object.fromEntries(valued) } : {}),
+    ...(content ? { content: content.map(held) } : {}),
+    ...(marks ? { marks: marks.map((mark) => held(mark) as typeof mark) } : {}),
+  };
+};
+const json = (editor: Editor) => (editor.getJSON().content as Json[]).map(held);
 const text = (editor: Editor) => editor.state.doc.textContent;
 
 describe('where the palette opens (FR-ED-10)', () => {

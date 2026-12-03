@@ -91,7 +91,10 @@ describe('the id of a heading (FR-ED-06)', () => {
 
   it('is not part of the document: not an attribute, not in its JSON, not in the Yjs update, and the shape check passes it', () => {
     const state = open(heading('A'), heading('B', 2), paragraph('x'));
-    expect(Object.keys(schema.nodes.heading!.spec.attrs ?? {})).toEqual(['level']);
+    // Its level, and its layout and language (./text-style.ts, ./languages.ts); no id.
+    expect(Object.keys(schema.nodes.heading!.spec.attrs ?? {}).sort()).toEqual(
+      ['firstLine', 'indent', 'lang', 'level', 'lineSpacing', 'spaceAfter', 'textAlign'].sort(),
+    );
     const nodes: PMNode[] = [];
     state.doc.descendants((each) => void nodes.push(each));
     expect(nodes.every((each) => !('id' in each.attrs))).toBe(true);

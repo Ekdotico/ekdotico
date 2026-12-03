@@ -460,6 +460,70 @@ describe('tables', () => {
   });
 });
 
+// NOT YET A RULE OF THE OWNER'S. FR-EX-36's table has no row for what the /4 adoption adds (rows v4-table-lines,
+// v4-text-layout, v4-text-colours-highlights, v4-languages), and the prototype's export ignores it. Pinned here as
+// the prototype does it, one row each, so that a change is seen: the file is the one the document without it gives.
+describe('what the /4 adoption adds, which the file does not carry', () => {
+  const words = () => tx('words');
+  const tableWith = (on: string, attributes: Record<string, unknown>) =>
+    el(
+      'tableBlock',
+      on === 'tableBlock' ? attributes : {},
+      el(
+        'table',
+        {},
+        el(
+          'tableRow',
+          on === 'tableRow' ? attributes : {},
+          headerCell(on === 'tableHeader' ? attributes : {}, p('head')),
+          cell(on === 'tableCell' ? attributes : {}, p('cell')),
+        ),
+      ),
+      el('tableCaption', on === 'tableCaption' ? attributes : {}, tx('caption')),
+    );
+  const TABLE = ['| | |', '| --- | --- |', '| head | cell |', '', 'caption', ''].join('\n');
+  const LAYOUT: [string, unknown][] = [
+    ['textAlign', 'center'],
+    ['lineSpacing', 'double'],
+    ['spaceAfter', 'extra'],
+    ['indent', '2'],
+    ['firstLine', 'indent'],
+    ['lang', 'el'],
+  ];
+  const ROWS: [label: string, made: () => ReturnType<typeof el>, file: string][] = [
+    ...LAYOUT.map(([key, value]): [string, () => ReturnType<typeof el>, string] => [
+      `paragraph.${key}`,
+      () => el('paragraph', { [key]: value }, words()),
+      'words\n',
+    ]),
+    ...LAYOUT.map(([key, value]): [string, () => ReturnType<typeof el>, string] => [
+      `heading.${key}`,
+      () => el('heading', { level: 2, [key]: value }, words()),
+      '## words\n',
+    ]),
+    ['tableCaption.lang', () => tableWith('tableCaption', { lang: 'el' }), TABLE],
+    ['tableBlock.frame', () => tableWith('tableBlock', { frame: 'top' }), TABLE],
+    ['tableBlock.lineStyle', () => tableWith('tableBlock', { lineStyle: 'dashed' }), TABLE],
+    ['tableRow.height', () => tableWith('tableRow', { height: 40 }), TABLE],
+    ['tableCell.borders', () => tableWith('tableCell', { borders: 'tb' }), TABLE],
+    ['tableHeader.borders', () => tableWith('tableHeader', { borders: 'trbl' }), TABLE],
+    ['textTone', () => p(tx('words', { textTone: { tone: 'red' } })), 'words\n'],
+    ['textFont', () => p(tx('words', { textFont: { font: 'mono' } })), 'words\n'],
+    ['textSize', () => p(tx('words', { textSize: { size: 'large' } })), 'words\n'],
+    ['highlight.tone', () => p(tx('words', { highlight: { tone: 'green' } })), '<mark>words</mark>\n'],
+  ];
+
+  it.each(ROWS)('%s', (_label, made, file) => {
+    expect(md(made())).toBe(file);
+  });
+
+  it('writes a mark of them inside the marks it does carry, as if it were not there', () => {
+    expect(md(p(tx('words', { bold: {}, textTone: { tone: 'red' }, textSize: { size: 'small' } })))).toBe(
+      '**words**\n',
+    );
+  });
+});
+
 describe('images', () => {
   it('writes the alt text as the text of the image and the path in the archive as its target, the caption below', () => {
     expect(md(image({ id: IMAGE_A, alt: 'A cat', caption: 'Figure 1' }))).toBe(
