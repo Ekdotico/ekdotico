@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCollabServer, handshakeSchema } from '../../src/collab/server.ts';
 import { COLLAB_PATH, SCHEMA } from '../../src/lib/collab/protocol.ts';
@@ -37,9 +38,15 @@ afterAll(() => collab.close());
 const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 beforeEach(() => log.mockClear());
 const accepted = () => log.mock.calls.filter(([line]) => String(line).startsWith('collab: handshake'));
+const closed = () => log.mock.calls.filter(([line]) => String(line).startsWith('collab: connection'));
+/** Long enough for a close the server saw to be logged; a refusal must log nothing in it. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-/** One upgrade request, as a browser sends it; the status of the answer (101 where accepted). */
-function handshake(path: string, origin = ORIGIN) {
+/**
+ * One upgrade request, as a browser sends it; the status of the answer (101 where accepted).
+ * An accepted socket is closed at once, unless `keep` is given the socket to close later.
+ */
+function handshake(path: string, origin = ORIGIN, keep?: (socket: Duplex) => void) {
   return new Promise<number>((resolve, reject) => {
     const request = httpRequest({
       host: '127.0.0.1',
@@ -59,7 +66,8 @@ function handshake(path: string, origin = ORIGIN) {
       resolve(response.statusCode!);
     });
     request.on('upgrade', (_response, socket) => {
-      socket.destroy();
+      if (keep) keep(socket);
+      else socket.destroy();
       resolve(101);
     });
     request.on('error', reject);
@@ -74,9 +82,25 @@ describe('the schema number on the handshake', () => {
     ['a lower number', '/collab?schema=0', 0],
     ['a higher number', '/collab?schema=9999', 9999],
     ['leading zeros, read as the number', '/collab?schema=0002', 2],
-  ])('admits %s (%s), and logs the number it read', async (_, path, schema) => {
-    expect(await handshake(path)).toBe(101);
-    expect(accepted()).toEqual([[`collab: handshake accepted, schema ${schema}`]]);
+  ])(
+    'admits %s (%s), and logs the number it read as it opens and once as it closes',
+    async (_, path, schema) => {
+      expect(await handshake(path)).toBe(101);
+      expect(accepted()).toEqual([[`collab: handshake accepted, schema ${schema}`]]);
+      await vi.waitFor(() => expect(closed()).toHaveLength(1));
+      await settled();
+      expect(closed()).toEqual([[`collab: connection closed, schema ${schema}`]]);
+    },
+  );
+
+  it('logs the close only when the socket closes', async () => {
+    let socket: Duplex | undefined;
+    expect(await handshake('/collab?schema=1', ORIGIN, (kept) => (socket = kept))).toBe(101);
+    await settled();
+    expect(accepted()).toHaveLength(1);
+    expect(closed()).toEqual([]);
+    socket!.destroy();
+    await vi.waitFor(() => expect(closed()).toEqual([['collab: connection closed, schema 1']]));
   });
 
   it.each([
@@ -91,15 +115,21 @@ describe('the schema number on the handshake', () => {
     ['an escaped digit', '/collab?schema=%31'],
     ['a trailing slash', '/collab/?schema=1'],
     ['a bare question mark', '/collab?'],
+    ['a doubled slash', '//collab?schema=1'],
+    ['the absolute form', 'http://app.example.test/collab?schema=1'],
   ])('refuses %s with a 404, and logs nothing', async (_, path) => {
     expect(await handshake(path)).toBe(404);
+    await settled();
     expect(accepted()).toEqual([]);
+    expect(closed()).toEqual([]);
   });
 
   it('still refuses another origin after the path, with the number or without', async () => {
     expect(await handshake('/collab?schema=1', 'https://evil.example')).toBe(403);
     expect(await handshake('/collab', 'https://evil.example')).toBe(403);
+    await settled();
     expect(accepted()).toEqual([]);
+    expect(closed()).toEqual([]);
   });
 
   it('reads the number the client sends as the number, and never as its text', () => {
@@ -107,5 +137,7 @@ describe('the schema number on the handshake', () => {
     expect(handshakeSchema('/collab?schema=0040')).toBe(40);
     expect(handshakeSchema('/collab')).toBeNull();
     expect(handshakeSchema(undefined)).toBeUndefined();
+    // A final newline, which `$` matches before only with the `m` flag.
+    expect(handshakeSchema('/collab?schema=1\n')).toBeUndefined();
   });
 });

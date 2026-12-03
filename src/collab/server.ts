@@ -1037,11 +1037,16 @@ export function createCollabServer(store: ServerSettings, options: CollabOptions
       admitted.set(handle, { session: outcome.session, socket });
       sockets.add(socket);
       // The schema the tab was built with, or null for a tab of a release before
-      // it, without the user: one line a handshake (question `v4w1-stale-tab-signal`).
-      console.log(`collab: handshake accepted, schema ${outcome.schema}`);
+      // it, without the user or the document: one line when the socket is
+      // accepted and one when it closes, so that the sockets of a schema open now
+      // are its accepted lines less its closed ones since the server started
+      // (question `v4w1-stale-tab-signal`; docs/operations/deployment.md).
+      const { schema } = outcome;
+      console.log(`collab: handshake accepted, schema ${schema}`);
       socket.once('close', () => {
         admitted.delete(handle);
         sockets.delete(socket);
+        console.log(`collab: connection closed, schema ${schema}`);
       });
     },
 

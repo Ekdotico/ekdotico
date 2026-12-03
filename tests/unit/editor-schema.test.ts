@@ -2,6 +2,7 @@
 // every attribute of every node and mark has one rule, and the schema applies
 // it wherever a node or a mark is made, so that no plugin, node view or
 // rendering is handed a value another client chose freely.
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Editor, getExtensionField, getSchema } from '@tiptap/core';
@@ -37,6 +38,7 @@ import {
   limitRefusal,
   overLimits,
 } from '../../src/app/(app)/documents/[id]/block-limits.ts';
+import { SCHEMA } from '../../src/lib/collab/protocol.ts';
 import { LIMITS, shapeOf } from '../../src/lib/collab/shape.ts';
 import { REMOVED } from '../../src/app/(app)/documents/[id]/shortcuts.ts';
 import { SLASH_COMMANDS } from '../../src/lib/editor/slash-commands.ts';
@@ -191,6 +193,62 @@ describe('the attributes of the schema', () => {
     );
     for (const { name, key } of attributes)
       expect(ATTRIBUTE_RULES[name]?.[key], `${name}.${key}`).toBeTypeOf('function');
+  });
+
+  // Question v4w1-stale-tab-signal: the number a tab sends on the handshake
+  // (`SCHEMA`, src/lib/collab/protocol.ts) is raised whenever a tab of the
+  // release before would write a document differently. A fingerprint of what
+  // decides that: each node's content and marks, and each attribute's default
+  // and what its rule makes of a fixed list of values.
+  it('is the one its schema number was given for', () => {
+    const PROBES = [
+      ...[undefined, null, '', 0, 1, 2, 3, 40, 2000, 2001, -1, 1.5, true, false, [50], { a: 1 }],
+      ...['left', 'center', 'right', 'justify', 'both', 'top', 'bottom', 'none', 'outer', 'solid', 'dashed'],
+      ...[
+        'dotted',
+        'double',
+        'single',
+        '1',
+        '1.5',
+        '2',
+        'small',
+        'large',
+        'en',
+        'el',
+        'fr',
+        'de',
+        'it',
+        'es',
+      ],
+      ...['yellow', 'green', 'red', 'blue', 'grey', 'serif', 'sans', 'mono', 'a', 'A', 'i', 'I', 'info'],
+      ...['warning', 'typescript', 'plaintext', 'https://example.com/a', '0123456789abcdef01234567', 'tr'],
+    ];
+    const attrsOf = (name: string, node: boolean, spec: Record<string, { default?: unknown }> = {}) =>
+      Object.keys(spec)
+        .sort()
+        .map((key) => [
+          key,
+          spec[key]!.default,
+          PROBES.map((probe) => made(name, node, { [key]: probe })[key]),
+        ]);
+    const print = JSON.stringify([
+      Object.values(schema.nodes)
+        .map(({ name, spec }) => [
+          name,
+          spec.content ?? '',
+          spec.marks ?? null,
+          attrsOf(name, true, spec.attrs),
+        ])
+        .sort(),
+      Object.values(schema.marks)
+        .map(({ name, spec }) => [name, spec.excludes ?? null, attrsOf(name, false, spec.attrs)])
+        .sort(),
+    ]);
+    const KNOWN: Record<number, string> = { 1: '06babb70f170b4b4' };
+    expect(
+      createHash('sha256').update(print).digest('hex').slice(0, 16),
+      'The schema changed: raise SCHEMA in src/lib/collab/protocol.ts by one and add the new fingerprint here under it',
+    ).toBe(KNOWN[SCHEMA]);
   });
 
   it.each(attributes)(

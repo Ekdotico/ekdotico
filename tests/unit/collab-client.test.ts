@@ -122,6 +122,20 @@ describe('the socket says which schema the tab was built with (question v4w1-sta
     expect(socket.url).toBe(`ws://example.invalid/collab?schema=${SCHEMA}`);
     connection.stop();
   });
+
+  it('says it again on the socket the library opens after a drop, and on one opened afresh', async () => {
+    const { connection, socket } = await opened();
+    socket.readyState = 3;
+    socket.dispatchEvent(Object.assign(new Event('close'), { code: 1006, reason: '' }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(Socket.all.length).toBeGreaterThan(1);
+    connection.stop();
+    connection.start();
+    await vi.advanceTimersByTimeAsync(10);
+    const urls = new Set(Socket.all.map((each) => each.url));
+    expect([...urls]).toEqual([`ws://example.invalid/collab?schema=${SCHEMA}`]);
+    connection.stop();
+  });
 });
 
 describe('ordinary typing is sent at once (SRS 2.4: Yjs sync propagation, P50 under 150 ms)', () => {

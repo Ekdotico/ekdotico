@@ -24,8 +24,11 @@ export const COLLAB_PATH = '/collab';
  * `v4w1-stale-tab-signal`, 4 December 2026). A tab of the release before this
  * one sends none. Nobody is refused for a low or missing number.
  *
- * Raise it by one whenever the document schema gains or loses a node, a mark or
- * an attribute that a tab of an older release would drop when it writes a block.
+ * Raise it by one whenever a tab of the release before would write a document
+ * of this release differently: a node, mark or attribute added, removed or
+ * renamed; an attribute's accepted values or its default changed
+ * (`ATTRIBUTE_RULES`, `addAttributes`); or a node's allowed content changed.
+ * The fingerprint test in tests/unit/editor-schema.test.ts fails until it is.
  */
 export const SCHEMA = 1;
 

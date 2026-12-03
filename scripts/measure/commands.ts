@@ -3,6 +3,7 @@
 // (scripts/measure/procedure-1.ts). Each takes its target and its ten Cookie headers as values: where the cookies
 // come from is the caller's business, and none is printed here.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { COLLAB_PATH, SCHEMA } from '../../src/lib/collab/protocol.ts';
 import { countWords, referenceDocument, WORDS } from '../../tests/fixtures/reference-document.ts';
 import { browserTypist } from './browser.ts';
 import {
@@ -27,8 +28,12 @@ export interface Target {
   cookies: readonly string[];
 }
 
-/** The `collab` address that serves an origin: the same host, on the web socket scheme. */
-export const collabUrlOf = (origin: string) => `${origin.replace(/^http/, 'ws')}/collab`;
+/**
+ * The `collab` address that serves an origin: the same host, on the web socket scheme, with the schema number
+ * of this build, so that a run against production is not logged as a tab of an older release.
+ */
+export const collabUrlOf = (origin: string) =>
+  `${origin.replace(/^http/, 'ws')}${COLLAB_PATH}?schema=${SCHEMA}`;
 
 const LOCAL = ['localhost', '127.0.0.1'];
 
