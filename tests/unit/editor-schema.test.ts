@@ -278,6 +278,21 @@ describe('the attributes of the schema', () => {
     expect(JSON.stringify(spec.nodes.orderedList!(list))).not.toMatch(/onmouseover|"type"|"start"/);
   });
 
+  // A node or mark made with no attributes at all (the palette's table, whatever `createAndFill` makes) is
+  // not handed to the rules: it takes the declared defaults as they are. So each declared default must be
+  // what its rule makes of nothing, or new content would store one form and old content another (a
+  // `default: 'both'` on a table's frame, whose rule stores both as none).
+  it('declare as the default of each attribute what its rule makes of nothing', () => {
+    const declared = [...Object.values(schema.nodes), ...Object.values(schema.marks)].filter(
+      (type) => Object.keys(type.spec.attrs ?? {}).length > 0,
+    );
+    expect(declared.length).toBeGreaterThan(0);
+    for (const type of declared)
+      expect((type.create() as { attrs: object }).attrs, type.name).toEqual(
+        (type.create({}) as { attrs: object }).attrs,
+      );
+  });
+
   it('are applied by the editor itself: the extension that closes them is among its extensions', () => {
     expect(all.map((each) => each.name)).toContain('closed');
   });
