@@ -60,7 +60,6 @@ import {
   pinAwareness,
 } from '../lib/collab/presence.ts';
 import {
-  COLLAB_PATH,
   LIMIT_REFUSAL,
   peopleNotice,
   permissionsNotice,
@@ -269,6 +268,21 @@ const answered = (): Promise<never> => Promise.reject();
 const refuse = (reason: Refusal) => ({ reason });
 
 type Refused = { status: number; headers?: Record<string, string> };
+
+// The one path, exactly, with nothing after it or with the schema number a tab
+// sends and nothing else (`COLLAB_PATH` and `SCHEMA`, src/lib/collab/protocol.ts).
+const HANDSHAKE_URL = /^\/collab(?:\?schema=([0-9]{1,4}))?$/;
+
+/**
+ * What the address of a handshake says: `undefined` where it is not the one
+ * path (a 404), `null` where it carries no schema number (a tab of a release
+ * before the number), and the number where it does. Never the client's text.
+ */
+export function handshakeSchema(url: string | undefined): number | null | undefined {
+  const match = HANDSHAKE_URL.exec(url ?? '');
+  if (!match) return undefined;
+  return match[1] === undefined ? null : Number(match[1]);
+}
 
 // The header under which a handshake's record is found again. The library
 // hands a hook the headers of the upgrade request and nothing else of it, so
@@ -907,10 +921,13 @@ export function createCollabServer(store: ServerSettings, options: CollabOptions
    * order. Each refusal is an HTTP status on the upgrade request: no
    * WebSocket exists until every check has passed.
    */
-  async function admit(request: IncomingMessage): Promise<ValidSession | Refused> {
+  async function admit(
+    request: IncomingMessage,
+  ): Promise<{ session: ValidSession; schema: number | null } | Refused> {
     if (stopping) return { status: 503 };
-    // (a) The one path, exactly (src/lib/collab/protocol.ts).
-    if (request.url !== COLLAB_PATH) return { status: 404 };
+    // (a) The one path, exactly, with or without the schema number (`handshakeSchema`).
+    const schema = handshakeSchema(request.url);
+    if (schema === undefined) return { status: 404 };
 
     // (b) FR-AU-08: "It refuses, before it reads the cookie, a handshake whose
     // `Origin` header is not on the allow-list of NFR-SE-17 (c)". NFR-SE-19: a
@@ -950,7 +967,7 @@ export function createCollabServer(store: ServerSettings, options: CollabOptions
       await securityLog({ kind: 'forbidden', userId });
       return { status: 403 };
     }
-    return session;
+    return { session, schema };
   }
 
   const server = new Server<CollabContext>({
@@ -987,7 +1004,7 @@ export function createCollabServer(store: ServerSettings, options: CollabOptions
       socket.on('error', (error) => {
         if (socketFaultDue()) fault('socket', error);
       });
-      let outcome: ValidSession | Refused;
+      let outcome: Awaited<ReturnType<typeof admit>>;
       try {
         outcome = await admit(request);
       } catch (error) {
@@ -1017,8 +1034,11 @@ export function createCollabServer(store: ServerSettings, options: CollabOptions
       // (f) Accepted: the library makes the WebSocket when this returns.
       const handle = randomUUID();
       request.headers[HANDLE_HEADER] = handle;
-      admitted.set(handle, { session: outcome, socket });
+      admitted.set(handle, { session: outcome.session, socket });
       sockets.add(socket);
+      // The schema the tab was built with, or null for a tab of a release before
+      // it, without the user: one line a handshake (question `v4w1-stale-tab-signal`).
+      console.log(`collab: handshake accepted, schema ${outcome.schema}`);
       socket.once('close', () => {
         admitted.delete(handle);
         sockets.delete(socket);
