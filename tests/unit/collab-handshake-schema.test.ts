@@ -114,6 +114,7 @@ describe('the schema number on the handshake', () => {
     ['another case', '/collab?SCHEMA=1'],
     ['an escaped digit', '/collab?schema=%31'],
     ['a trailing slash', '/collab/?schema=1'],
+    ['a trailing slash alone', '/collab/'],
     ['a bare question mark', '/collab?'],
     ['a doubled slash', '//collab?schema=1'],
     ['the absolute form', 'http://app.example.test/collab?schema=1'],
