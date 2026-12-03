@@ -104,7 +104,7 @@ export const TextTone = Mark.create({
 
 /**
  * The library's highlight, given a named tone: `<mark data-tone="…">`. One with none is the yellow it always was,
- * which is what its key, its input rule and the formatting toolbar still make (none of them passes a tone).
+ * which is what the formatting toolbar makes (it passes no tone).
  */
 export const TonedHighlight = Highlight.extend({
   addAttributes: () => named('tone', HIGHLIGHT_TONES),

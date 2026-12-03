@@ -479,7 +479,8 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
   return (
     <NodeViewWrapper
       as="figure"
-      className={styles.table}
+      // `ekd-table` is the block's name for the design package, as `renderHTML` draws it (D4 defines its rules).
+      className={`ekd-table ${styles.table}`}
       data-frame={frame === 'both' ? undefined : frame}
       data-line-style={lineStyle === 'solid' ? undefined : lineStyle}
       aria-label={caption || undefined}
@@ -511,8 +512,14 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
 // nothing in the interface sets either (row v4-rollout-two-releases).
 const TABLE_FRAMES = ['both', 'top', 'bottom', 'none'] as const;
 const TABLE_LINE_STYLES = ['solid', 'dashed', 'dotted', 'double'] as const;
+/** What a table draws: a stored value, or the default where none is stored. */
 const tableFrame = (given: unknown) => oneOf(TABLE_FRAMES, given) ?? 'both';
 const tableLineStyle = (given: unknown) => oneOf(TABLE_LINE_STYLES, given) ?? 'solid';
+// What a table stores: the defaults as none, as `textAlign` stores left, so that a table written before this
+// release and one of this release are stored alike, and nothing is written onto an old table to say so.
+const storedFrame = (given: unknown) => (tableFrame(given) === 'both' ? null : tableFrame(given));
+const storedLineStyle = (given: unknown) =>
+  tableLineStyle(given) === 'solid' ? null : tableLineStyle(given);
 
 /** The table and its caption, as one block: "an optional caption field rendered below the table". */
 const TableBlock = Node.create({
@@ -523,15 +530,15 @@ const TableBlock = Node.create({
   addAttributes() {
     return {
       frame: {
-        default: 'both',
-        parseHTML: (element) => tableFrame(element.getAttribute('data-frame')),
-        renderHTML: ({ frame }) => (frame && frame !== 'both' ? { 'data-frame': frame } : {}),
+        default: null,
+        parseHTML: (element) => storedFrame(element.getAttribute('data-frame')),
+        renderHTML: ({ frame }) => (storedFrame(frame) ? { 'data-frame': storedFrame(frame) } : {}),
       },
       lineStyle: {
-        default: 'solid',
-        parseHTML: (element) => tableLineStyle(element.getAttribute('data-line-style')),
+        default: null,
+        parseHTML: (element) => storedLineStyle(element.getAttribute('data-line-style')),
         renderHTML: ({ lineStyle }) =>
-          lineStyle && lineStyle !== 'solid' ? { 'data-line-style': lineStyle } : {},
+          storedLineStyle(lineStyle) ? { 'data-line-style': storedLineStyle(lineStyle) } : {},
       },
     };
   },
@@ -696,7 +703,7 @@ export const ATTRIBUTE_RULES: Record<string, Record<string, Rule>> = {
   paragraph: { ...LAYOUT, lang: languageTag },
   heading: { level: (given) => whole(given, 1, 3, 1), ...LAYOUT, lang: languageTag },
   tableCaption: { lang: languageTag },
-  tableBlock: { frame: tableFrame, lineStyle: tableLineStyle },
+  tableBlock: { frame: storedFrame, lineStyle: storedLineStyle },
   // A row's height in pixels; null is the height its text needs.
   tableRow: { height: (given) => whole(given, 1, HEIGHT_MOST, 0) || null },
   // The marks of ./text-style.ts: each a name from its list, and none otherwise.
@@ -1758,18 +1765,23 @@ export function extensions(
     }),
     TableRow.extend({
       content: `(tableCell | tableHeader){0,${TABLE_MOST}}`,
-      // A row's height (row v4-table-lines), written as the widths of the columns are, in a `style`
-      // attribute, which the policy of the page allows (src/lib/csp.ts, `style-src-attr`). Pixels alone
-      // are read back. Null is the height its text needs.
+      // A row's height (row v4-table-lines), drawn as the widths of the columns are, in a `style`
+      // attribute, which the policy of the page allows (src/lib/csp.ts, `style-src-attr`), and as
+      // `data-height`. Only `data-height` is read back: a `style` height is what any page or
+      // spreadsheet puts on a row, and nothing in this release could clear one a paste set. Null is the
+      // height its text needs.
       addAttributes() {
         return {
           height: {
             default: null,
             parseHTML: (element) => {
-              const given = /^(\d+(?:\.\d+)?)px$/.exec(element.style.height)?.[1];
-              return given === undefined ? null : whole(Math.round(Number(given)), 1, HEIGHT_MOST, 0) || null;
+              const given = element.getAttribute('data-height');
+              return given !== null && /^\d{1,4}$/.test(given)
+                ? whole(Number(given), 1, HEIGHT_MOST, 0) || null
+                : null;
             },
-            renderHTML: ({ height }) => (height ? { style: `height: ${height}px` } : {}),
+            renderHTML: ({ height }) =>
+              height ? { 'data-height': String(height), style: `height: ${height}px` } : {},
           },
         };
       },

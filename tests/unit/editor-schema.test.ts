@@ -110,9 +110,10 @@ const ALLOWED: Record<string, Record<string, (value: unknown) => boolean>> = {
   heading: { level: (value) => [1, 2, 3].includes(value as number), ...LAYOUT, ...LANG },
   tableCaption: LANG,
   // Row v4-table-lines: the lines of a table, the height of a row, and the borders of a cell (below).
+  // Both and solid are the defaults, stored as none.
   tableBlock: {
-    frame: (value) => ['both', 'top', 'bottom', 'none'].includes(value as string),
-    lineStyle: (value) => ['solid', 'dashed', 'dotted', 'double'].includes(value as string),
+    frame: among('top', 'bottom', 'none'),
+    lineStyle: among('dashed', 'dotted', 'double'),
   },
   tableRow: {
     height: (value) =>
@@ -2296,16 +2297,8 @@ const rowOf = (...cells: string[]) =>
     {},
     cells.map((written) => element('tableCell', {}, [paragraph(written)])),
   );
-/**
- * A table's block as an editor of this release writes it, with the defaults of its lines (row
- * v4-table-lines). One written before has neither, and this browser writes them where it writes the
- * block, as it writes the spans of a cell that has none ("writes the defaults of a table’s lines", below).
- */
 const blockOf = (rows: Y.XmlElement[], caption = words('caption')) =>
-  element('tableBlock', { frame: 'both', lineStyle: 'solid' }, [
-    element('table', {}, rows),
-    element('tableCaption', {}, [caption]),
-  ]);
+  element('tableBlock', {}, [element('table', {}, rows), element('tableCaption', {}, [caption])]);
 
 /**
  * The collaboration binding on a shared document, held as the editor holds it
@@ -3326,18 +3319,18 @@ const ADDED: Added[] = [
   {
     name: 'tableBlock',
     key: 'frame',
-    kept: ['top', 'bottom', 'none', 'both'],
-    otherwise: 'both',
-    outside: ['all', 'left', 'Both'],
-    drawn: (value): Record<string, string> => (value === 'both' ? {} : { 'data-frame': String(value) }),
+    kept: ['top', 'bottom', 'none'],
+    otherwise: null,
+    outside: ['both', 'all', 'left', 'Both'],
+    drawn: data('frame'),
   },
   {
     name: 'tableBlock',
     key: 'lineStyle',
-    kept: ['dashed', 'dotted', 'double', 'solid'],
-    otherwise: 'solid',
-    outside: ['wavy', 'groove', 'Solid'],
-    drawn: (value): Record<string, string> => (value === 'solid' ? {} : { 'data-line-style': String(value) }),
+    kept: ['dashed', 'dotted', 'double'],
+    otherwise: null,
+    outside: ['solid', 'wavy', 'groove', 'Solid'],
+    drawn: data('line-style'),
   },
   {
     name: 'tableRow',
@@ -3345,7 +3338,7 @@ const ADDED: Added[] = [
     kept: [1, 40, 2000],
     otherwise: null,
     outside: [0, 2001, 40.5, '40', '40px', -1],
-    drawn: (value) => ({ style: `height: ${String(value)}px` }),
+    drawn: (value) => ({ 'data-height': String(value), style: `height: ${String(value)}px` }),
   },
   sides('tableCell'),
   sides('tableHeader'),
@@ -3497,14 +3490,68 @@ describe('what a browser does with what its schema does not know (the premise of
     return document;
   };
 
-  it('takes an unknown mark out as it opens, and every unknown attribute with it', () => {
+  /**
+   * A document that holds an unknown attribute at every depth a block has: a paragraph, a paragraph in a
+   * quote, a table's block, table, row and cell; and a known mark with an unknown attribute.
+   */
+  const everywhere = () => {
     const document = unknown();
+    const future = { futureAttribute: 'x' };
+    document
+      .getXmlFragment('default')
+      .push([
+        element('blockquote', {}, [element('paragraph', future, [words('quoted')])]),
+        element('tableBlock', future, [
+          element('table', future, [
+            element('tableRow', future, [element('tableCell', future, [paragraph('cell')])]),
+          ]),
+          element('tableCaption', {}, [words('caption')]),
+        ]),
+        paragraph('linked', { link: { href: 'https://example.com/', futureAttribute: 'x' } }),
+      ]);
+    return document;
+  };
+  /** Every unknown attribute left in the shared document, by the element or mark that holds it. */
+  const futures = (fragment: Y.XmlFragment): string[] => {
+    const found: string[] = [];
+    const visit = (parent: Y.XmlFragment | Y.XmlElement) => {
+      for (const child of parent.toArray()) {
+        if (child instanceof Y.XmlElement) {
+          if ('futureAttribute' in child.getAttributes()) found.push(child.nodeName);
+          visit(child);
+        } else if (child instanceof Y.XmlText) {
+          for (const run of child.toDelta() as { attributes?: Record<string, object> }[])
+            for (const [mark, attrs] of Object.entries(run.attributes ?? {}))
+              if (mark === 'futureMark' || (attrs && 'futureAttribute' in attrs)) found.push(mark);
+        }
+      }
+    };
+    visit(fragment);
+    return found;
+  };
+  const ALL_FUTURES = ['paragraph', 'paragraph', 'tableBlock', 'table', 'tableRow', 'tableCell', 'link'];
+
+  it('takes an unknown mark out as it opens, and every unknown attribute with it, at any depth', () => {
+    const document = everywhere();
+    expect(futures(document.getXmlFragment('default'))).toEqual(ALL_FUTURES);
     document.getXmlFragment('default').push([paragraph('toned', { futureMark: { tone: 'red' } })]);
     const editor = open(document);
     expect(editor.mended()).toBe(1);
-    const [first, , , last] = editor.fragment.toArray() as Y.XmlElement[];
-    expect((last!.get(0) as Y.XmlText).toDelta()).toEqual([{ insert: 'toned' }]);
-    expect(first!.getAttributes()).toEqual({});
+    expect(futures(editor.fragment)).toEqual([]);
+    // The link keeps its address; the text, its words.
+    expect(editor.fragment.toString()).toContain('https://example.com/');
+    expect(editor.text().textContent).toContain('toned');
+  });
+
+  it('does the same in a tab already open, when another client sends an unknown mark', () => {
+    const document = everywhere();
+    const editor = open(document);
+    expect([editor.mended(), futures(editor.fragment)]).toEqual([0, ALL_FUTURES]);
+    const peer = peerOf(document);
+    peer.fragment.push([paragraph('toned', { futureMark: { tone: 'red' } })]);
+    peer.send();
+    expect(editor.mended()).toBe(1);
+    expect(futures(editor.fragment)).toEqual([]);
   });
 
   it('keeps an unknown attribute through the opening and a change elsewhere, and takes it out when it writes the block', () => {
@@ -3520,29 +3567,38 @@ describe('what a browser does with what its schema does not know (the premise of
     expect(first()).toEqual({});
   });
 
-  // `blockOf` above: a table's block from before this release has no lines of its own, and is drawn with the
-  // defaults. They are written to it, as a cell's spans are, only where this browser writes the block, never
-  // on opening; a browser of the release before takes them out again when it writes the block, which loses
-  // nothing, since they are the defaults and no control of this release sets another.
-  it('writes the defaults of a table’s lines on a block from before only where it writes that block', () => {
+  // A table's block from before this release has no lines of its own, and is drawn with the defaults, which
+  // are stored as none: so a block from before and one of this release with the defaults are stored alike,
+  // and nothing is written onto an old table, by a mending (which compares every node afresh) or by a writer.
+  it('writes nothing onto two table blocks from before, in a mending or where it writes them; and keeps lines that are set', () => {
     const document = new Y.Doc();
-    const before = element('tableBlock', {}, [
-      element('table', {}, [rowOf('one')]),
-      element('tableCaption', {}, [words('caption')]),
+    const [first, second] = [blockOf([rowOf('one')]), blockOf([rowOf('two')], words('second'))];
+    const set = element('tableBlock', { frame: 'top', lineStyle: 'dashed' }, [
+      element('table', {}, [
+        element('tableRow', {}, [element('tableCell', { colspan: 1, rowspan: 1 }, [paragraph('three')])]),
+      ]),
+      element('tableCaption', {}, [words('third')]),
     ]);
-    document.getXmlFragment('default').push([before, paragraph('after')]);
+    document.getXmlFragment('default').push([first, second, set, paragraph('toned', { futureMark: {} })]);
     const editor = open(document);
+    expect(editor.mended()).toBe(1);
+    const written = editor
+      .mends()
+      .flatMap((update) => Y.decodeUpdate(update).structs)
+      .map((struct) => (struct as Y.Item).parentSub)
+      .filter(Boolean);
+    expect(written).not.toContain('frame');
+    expect(written).not.toContain('lineStyle');
+    expect([first.getAttributes(), second.getAttributes()]).toEqual([{}, {}]);
+    expect(set.getAttributes()).toEqual({ frame: 'top', lineStyle: 'dashed' });
     const lines = { name: 'tableBlock', key: 'frame' } as Added;
-    expect(valueIn(editor.text(), lines)).toBe('both');
+    expect(valueIn(editor.text(), lines)).toBeNull();
     const view = editor.typed();
-    view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1));
-    editor.binding._prosemirrorChanged(view.state.doc);
-    expect([editor.mended(), before.getAttributes()]).toEqual([0, {}]);
     view.dispatch(
       view.state.tr.insertText('!', endOfText(view.state.doc, { name: 'tableCaption' } as Added)),
     );
     editor.binding._prosemirrorChanged(view.state.doc);
-    expect([editor.mended(), before.getAttributes()]).toEqual([0, { frame: 'both', lineStyle: 'solid' }]);
+    expect([first.getAttributes(), set.getAttributes()]).toEqual([{}, { frame: 'top', lineStyle: 'dashed' }]);
   });
 
   it('keeps, in a browser of this release, every attribute and mark the slice adds, through the opening and the writing of each block', () => {
@@ -3626,12 +3682,25 @@ describe('the attributes and marks of the /4 adoption (rows v4-table-lines, v4-t
     },
   );
 
-  it('stores the defaults as none where the prototype does: left, and the yellow highlight', () => {
+  it('stores the defaults as none: left, the yellow highlight, and a table’s both and solid', () => {
     for (const name of ['paragraph', 'heading'])
       expect(made(name, true, { textAlign: 'left' }).textAlign).toBeNull();
     expect(made('highlight', false, { tone: 'yellow' }).tone).toBeNull();
-    expect(made('tableBlock', true, {})).toEqual({ frame: 'both', lineStyle: 'solid' });
+    expect(made('tableBlock', true, {})).toEqual({ frame: null, lineStyle: null });
+    expect(made('tableBlock', true, { frame: 'both', lineStyle: 'solid' })).toEqual({
+      frame: null,
+      lineStyle: null,
+    });
+    expect(made('tableBlock', true, { frame: 'top', lineStyle: 'double' })).toEqual({
+      frame: 'top',
+      lineStyle: 'double',
+    });
     expect(made('tableRow', true, { height: 40 }).height).toBe(40);
+    // Drawn as nothing, as the table they are the defaults of.
+    const plain = drawing.nodes.tableBlock!(
+      schema.nodes.tableBlock!.create({ frame: 'both', lineStyle: 'solid' }),
+    );
+    expect(plain).toEqual(['figure', { class: 'ekd-table' }, 0]);
   });
 
   /** What stands in for an element where the rules of the schema read one: its attributes, and its style. */
@@ -3689,21 +3758,17 @@ describe('the attributes and marks of the /4 adoption (rows v4-table-lines, v4-t
     expect((read as Record<string, unknown>)[key] ?? added.otherwise).toEqual(value);
   });
 
-  it('reads a height of a row in pixels alone, within its bound', () => {
+  it('reads a row’s height only from the data-height this editor draws, within its bound, and never from a style', () => {
     const rule = schema.nodes.tableRow!.spec.parseDOM!.at(-1)!;
-    const height = (style: string) =>
-      (rule.getAttrs!(elementOf({ style })) as Record<string, unknown>).height ?? null;
-    expect(height('height: 40px')).toBe(40);
-    expect(height('height: 39.6px')).toBe(40);
-    for (const style of [
-      'height: 50%',
-      'height: 3em',
-      'height: 0px',
-      'height: 2001px',
-      'height: calc(1px + 1px)',
-      '',
-    ])
-      expect(height(style), style).toBeNull();
+    const height = (attributes: Record<string, string>) =>
+      (rule.getAttrs!(elementOf(attributes)) as Record<string, unknown>).height ?? null;
+    // A row drawn by this editor comes back with its height.
+    expect(height({ 'data-height': '40', style: 'height: 40px' })).toBe(40);
+    expect(height({ 'data-height': '2000' })).toBe(2000);
+    // A row pasted from a page or a spreadsheet, with a height in its style alone, has none.
+    expect(height({ style: 'height: 20px' })).toBeNull();
+    for (const given of ['0', '2001', '40.5', '40px', ' 40', '-1', '1e3', '0x20', '', '99999'])
+      expect(height({ 'data-height': given, style: 'height: 40px' }), given).toBeNull();
   });
 });
 
