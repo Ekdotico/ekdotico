@@ -184,6 +184,104 @@ describe('a document as the editor writes it', () => {
   });
 });
 
+// NOT YET A RULE OF THE OWNER'S: FR-EX-36 has no row for what the /4 adoption adds (rows v4-table-lines,
+// v4-text-layout, v4-text-colours-highlights, v4-languages). As the prototype's export, the file does not carry
+// it: a document the editor writes with every one of them reads, and is written, as the same document without.
+describe('what the /4 adoption adds, as the editor writes it', () => {
+  const LAYOUT = {
+    textAlign: 'justify',
+    lineSpacing: 'oneHalf',
+    spaceAfter: 'none',
+    indent: '3',
+    firstLine: 'indent',
+    lang: 'fr',
+  };
+  const documentOf = (all: boolean) => {
+    const on = (attrs: object) => (all ? attrs : {});
+    const marked = (value: string, type: string, attrs: object) =>
+      text(value, ...(all ? [{ type, attrs }] : []));
+    const cell = (type: string, words: string, borders: string) => ({
+      type,
+      attrs: on({ borders }),
+      content: [{ type: 'paragraph', content: [text(words)] }],
+    });
+    return {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1, ...on(LAYOUT) }, content: [text('Chapter')] },
+        {
+          type: 'paragraph',
+          attrs: on(LAYOUT),
+          content: [
+            marked('toned', 'textTone', { tone: 'purple' }),
+            text(' '),
+            marked('mono', 'textFont', { font: 'mono' }),
+            text(' '),
+            marked('larger', 'textSize', { size: 'larger' }),
+            text(' '),
+            text('pink', { type: 'highlight', ...(all ? { attrs: { tone: 'pink' } } : {}) }),
+          ],
+        },
+        {
+          type: 'tableBlock',
+          attrs: on({ frame: 'none', lineStyle: 'double' }),
+          content: [
+            {
+              type: 'table',
+              content: [
+                {
+                  type: 'tableRow',
+                  attrs: on({ height: 120 }),
+                  content: [cell('tableHeader', 'H', 'trbl'), cell('tableHeader', 'I', '')],
+                },
+                { type: 'tableRow', content: [cell('tableCell', 'a', 'b'), cell('tableCell', 'b', 'l')] },
+              ],
+            },
+            { type: 'tableCaption', attrs: on({ lang: 'de' }), content: [text('A table')] },
+          ],
+        },
+      ],
+    };
+  };
+
+  it('reads, and is written, as the document without them', () => {
+    const file = bodyOf(editorState(documentOf(true)));
+    expect(file).toBe(bodyOf(editorState(documentOf(false))));
+    expect(file).toBe(
+      [
+        '# Chapter',
+        '',
+        'toned mono larger <mark>pink</mark>',
+        '',
+        '| H | I |',
+        '| --- | --- |',
+        '| a | b |',
+        '',
+        'A table',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('is in the state the editor wrote: what the file leaves out is left out by the export, not lost before it', () => {
+    const state = editorState(documentOf(true));
+    const document = new Y.Doc();
+    Y.applyUpdate(document, state);
+    const stored = document.getXmlFragment('default').toString();
+    for (const held of [
+      'textAlign="justify"',
+      'lang="fr"',
+      'frame="none"',
+      'lineStyle="double"',
+      'height="120"',
+      'borders="trbl"',
+      'borders=""',
+    ])
+      expect(stored).toContain(held);
+    expect(JSON.stringify(readDocument(state))).not.toMatch(/justify|purple|double|trbl/);
+  });
+});
+
 // The values an attribute can arrive as (the editor's own list in tests/unit/editor-schema.test.ts, shortened).
 const HOSTILE: unknown[] = [
   5,

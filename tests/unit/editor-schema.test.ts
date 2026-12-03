@@ -2,7 +2,9 @@
 // every attribute of every node and mark has one rule, and the schema applies
 // it wherever a node or a mark is made, so that no plugin, node view or
 // rendering is handed a value another client chose freely.
-import { getSchema } from '@tiptap/core';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Editor, getExtensionField, getSchema } from '@tiptap/core';
 import { DOMSerializer, type Node as PMNode, type Schema } from '@tiptap/pm/model';
 import { EditorState, TextSelection, type Plugin, type Transaction } from '@tiptap/pm/state';
 import { TableMap } from '@tiptap/pm/tables';
@@ -36,6 +38,8 @@ import {
   overLimits,
 } from '../../src/app/(app)/documents/[id]/block-limits.ts';
 import { LIMITS, shapeOf } from '../../src/lib/collab/shape.ts';
+import { REMOVED } from '../../src/app/(app)/documents/[id]/shortcuts.ts';
+import { SLASH_COMMANDS } from '../../src/lib/editor/slash-commands.ts';
 import {
   TABLE_CELLS_MOST,
   TABLE_COUNT_MOST,
@@ -86,8 +90,40 @@ const HOSTILE: unknown[] = [
   new Array(1000).fill(25),
 ];
 
+/** One of the list, or none. Written out here and not taken from the module, so that a change to it is seen. */
+const among =
+  (...list: unknown[]) =>
+  (value: unknown) =>
+    value === null || list.includes(value);
+// The /4 adoption (rows v4-text-layout, v4-languages): the layout and the language of a block. Left is stored as none.
+const LAYOUT = {
+  textAlign: among('center', 'right', 'justify'),
+  lineSpacing: among('single', 'oneHalf', 'double'),
+  spaceAfter: among('none', 'extra'),
+  indent: among('1', '2', '3', '4'),
+  firstLine: among('indent'),
+};
+const LANG = { lang: among('en', 'el', 'fr', 'de', 'it', 'es') };
+
 const ALLOWED: Record<string, Record<string, (value: unknown) => boolean>> = {
-  heading: { level: (value) => [1, 2, 3].includes(value as number) },
+  paragraph: { ...LAYOUT, ...LANG },
+  heading: { level: (value) => [1, 2, 3].includes(value as number), ...LAYOUT, ...LANG },
+  tableCaption: LANG,
+  // Row v4-table-lines: the lines of a table, the height of a row, and the borders of a cell (below).
+  // Both and solid are the defaults, stored as none.
+  tableBlock: {
+    frame: among('top', 'bottom', 'none'),
+    lineStyle: among('dashed', 'dotted', 'double'),
+  },
+  tableRow: {
+    height: (value) =>
+      value === null || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 2000),
+  },
+  // Row v4-text-colours-highlights and v4-text-layout: the marks of the text's tone, face and size. Yellow is stored as none.
+  textTone: { tone: among('red', 'orange', 'green', 'blue', 'purple', 'grey') },
+  textFont: { font: among('sans', 'mono') },
+  textSize: { size: among('small', 'large', 'larger') },
+  highlight: { tone: among('green', 'blue', 'pink', 'orange') },
   orderedList: {
     start: (value) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 9999,
     type: (value) => [null, '1', 'a', 'A', 'i', 'I'].includes(value as string),
@@ -106,6 +142,7 @@ const ALLOWED: Record<string, Record<string, (value: unknown) => boolean>> = {
         value.length <= 100 &&
         value.every((width) => Number.isInteger(width) && width >= 0 && width <= 2000)),
     align: (value) => [null, 'left', 'center', 'right'].includes(value as string),
+    borders: (value) => value === null || (typeof value === 'string' && /^t?r?b?l?$/.test(value)),
   },
   link: { href: (value) => value === null || (typeof value === 'string' && /^https:\/\/\S+$/.test(value)) },
   // FR-ED-08: written out here and not taken from src/lib/images/node.ts, so that a change to it is seen.
@@ -239,6 +276,21 @@ describe('the attributes of the schema', () => {
     // No document here: the specification of each element is read as it is.
     expect(JSON.stringify(spec.marks.link!(paragraph.firstChild!.marks[0]!, true))).toContain('"href":""');
     expect(JSON.stringify(spec.nodes.orderedList!(list))).not.toMatch(/onmouseover|"type"|"start"/);
+  });
+
+  // A node or mark made with no attributes at all (the palette's table, whatever `createAndFill` makes) is
+  // not handed to the rules: it takes the declared defaults as they are. So each declared default must be
+  // what its rule makes of nothing, or new content would store one form and old content another (a
+  // `default: 'both'` on a table's frame, whose rule stores both as none).
+  it('declare as the default of each attribute what its rule makes of nothing', () => {
+    const declared = [...Object.values(schema.nodes), ...Object.values(schema.marks)].filter(
+      (type) => Object.keys(type.spec.attrs ?? {}).length > 0,
+    );
+    expect(declared.length).toBeGreaterThan(0);
+    for (const type of declared)
+      expect((type.create() as { attrs: object }).attrs, type.name).toEqual(
+        (type.create({}) as { attrs: object }).attrs,
+      );
   });
 
   it('are applied by the editor itself: the extension that closes them is among its extensions', () => {
@@ -3186,5 +3238,637 @@ describe('a browser that cannot edit the document', () => {
     expect(
       Object.keys(getSchema(extensions(new Y.Doc(), undefined, undefined, undefined, true)).nodes),
     ).toEqual(Object.keys(schema.nodes));
+  });
+});
+
+// ── The /4 adoption, slice A1: the schema first, every control hidden (row v4-rollout-two-releases) ──
+
+/** One attribute the slice adds: the node or mark that holds it, what it keeps, and what it is drawn as. */
+type Added = {
+  name: string;
+  key: string;
+  mark?: true;
+  /** Each value it keeps, as it is stored. */
+  kept: unknown[];
+  /** What any other value becomes. */
+  otherwise: unknown;
+  /** Values of its own kind outside the list, beside HOSTILE. Left and yellow are the defaults, stored as none. */
+  outside: unknown[];
+  /** The attributes it is drawn with, for a value it keeps; none for its default. */
+  drawn: (value: unknown) => Record<string, string>;
+};
+const data = (name: string) => (value: unknown) => ({ [`data-${name}`]: String(value) });
+const layout = (name: string): Added[] => [
+  {
+    name,
+    key: 'textAlign',
+    kept: ['center', 'right', 'justify'],
+    otherwise: null,
+    outside: ['left', 'centre', 'Center', 'start', 'center;color:red'],
+    drawn: data('align'),
+  },
+  {
+    name,
+    key: 'lineSpacing',
+    kept: ['single', 'oneHalf', 'double'],
+    otherwise: null,
+    outside: ['1.5', 'one-half', 'triple'],
+    drawn: data('spacing'),
+  },
+  {
+    name,
+    key: 'spaceAfter',
+    kept: ['none', 'extra'],
+    otherwise: null,
+    outside: ['some', 'Extra'],
+    drawn: data('after'),
+  },
+  {
+    name,
+    key: 'indent',
+    kept: ['1', '2', '3', '4'],
+    otherwise: null,
+    outside: ['0', '5', '9', 1, 4, ' 1'],
+    drawn: data('indent'),
+  },
+  {
+    name,
+    key: 'firstLine',
+    kept: ['indent'],
+    otherwise: null,
+    outside: ['hanging', 'Indent'],
+    drawn: data('first-line'),
+  },
+];
+const language = (name: string): Added => ({
+  name,
+  key: 'lang',
+  kept: ['en', 'el', 'fr', 'de', 'it', 'es'],
+  otherwise: null,
+  outside: ['EN', 'en-GB', 'gr', 'grc', 'zz'],
+  drawn: (value) => ({ 'data-lang': String(value), lang: String(value) }),
+});
+const sides = (name: string): Added => ({
+  name,
+  key: 'borders',
+  kept: ['', 't', 'r', 'b', 'l', 'tb', 'rl', 'tr', 'bl', 'trbl'],
+  otherwise: null,
+  outside: ['lrtb', 'bt', 'x', 'trblt', 'TRBL', ' t', 'top'],
+  drawn: data('borders'),
+});
+const marked = (name: string, key: string, kept: string[], outside: string[]): Added => ({
+  name,
+  key,
+  mark: true,
+  kept,
+  otherwise: null,
+  outside,
+  drawn: (value) => ({ [`data-${key}`]: String(value) }),
+});
+const ADDED: Added[] = [
+  ...layout('paragraph'),
+  language('paragraph'),
+  ...layout('heading'),
+  language('heading'),
+  language('tableCaption'),
+  {
+    name: 'tableBlock',
+    key: 'frame',
+    kept: ['top', 'bottom', 'none'],
+    otherwise: null,
+    outside: ['both', 'all', 'left', 'Both'],
+    drawn: data('frame'),
+  },
+  {
+    name: 'tableBlock',
+    key: 'lineStyle',
+    kept: ['dashed', 'dotted', 'double'],
+    otherwise: null,
+    outside: ['solid', 'wavy', 'groove', 'Solid'],
+    drawn: data('line-style'),
+  },
+  {
+    name: 'tableRow',
+    key: 'height',
+    kept: [1, 40, 2000],
+    otherwise: null,
+    outside: [0, 2001, 40.5, '40', '40px', -1],
+    drawn: (value) => ({ 'data-height': String(value), style: `height: ${String(value)}px` }),
+  },
+  sides('tableCell'),
+  sides('tableHeader'),
+  marked(
+    'textTone',
+    'tone',
+    ['red', 'orange', 'green', 'blue', 'purple', 'grey'],
+    ['yellow', 'black', '#f00', 'Red'],
+  ),
+  marked('textFont', 'font', ['sans', 'mono'], ['serif', 'Sans', 'monospace']),
+  marked('textSize', 'size', ['small', 'large', 'larger'], ['medium', 'huge', '12px']),
+  marked('highlight', 'tone', ['green', 'blue', 'pink', 'orange'], ['yellow', 'red', 'purple', 'Green']),
+];
+
+const said = (text: string, marks?: object[]) => ({ type: 'text', text, ...(marks ? { marks } : {}) });
+
+/** A document whose one block holds the attribute, or the mark, with this value. */
+function holding({ name, key, mark }: Added, value: unknown) {
+  const attrs = { [key]: value };
+  const on = (here: string) => (here === name ? attrs : {});
+  if (mark)
+    return {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [said('before '), said('marked', [{ type: name, attrs }]), said(' after')],
+        },
+      ],
+    };
+  if (name === 'paragraph')
+    return { type: 'doc', content: [{ type: 'paragraph', attrs, content: [said('words')] }] };
+  if (name === 'heading')
+    return {
+      type: 'doc',
+      content: [{ type: 'heading', attrs: { level: 2, ...attrs }, content: [said('words')] }],
+    };
+  const cell = (type: string, text: string) => ({
+    type,
+    attrs: on(type),
+    content: [{ type: 'paragraph', content: [said(text)] }],
+  });
+  return {
+    type: 'doc',
+    content: [
+      {
+        type: 'tableBlock',
+        attrs: on('tableBlock'),
+        content: [
+          {
+            type: 'table',
+            content: [
+              {
+                type: 'tableRow',
+                attrs: on('tableRow'),
+                content: [cell('tableHeader', 'head'), cell('tableCell', 'cell')],
+              },
+            ],
+          },
+          { type: 'tableCaption', attrs: on('tableCaption'), content: [said('caption')] },
+        ],
+      },
+    ],
+  };
+}
+
+/** The value of the attribute in a text: on the first node of the name, or the first run with the mark. Undefined where there is none. */
+function valueIn(doc: PMNode, { name, key, mark }: Added): unknown {
+  let found: unknown;
+  let seen = false;
+  doc.descendants((node) => {
+    if (seen) return false;
+    const holder = mark
+      ? node.marks.find((each) => each.type.name === name)
+      : node.type.name === name
+        ? node
+        : null;
+    if (holder) {
+      seen = true;
+      found = holder.attrs[key];
+    }
+    return !seen;
+  });
+  return seen ? found : undefined;
+}
+
+/** Where a writer would type at the end of the first text that stands in the node, or carries the mark. */
+function endOfText(doc: PMNode, { name, mark }: Added): number {
+  let end = -1;
+  doc.descendants((node, pos) => {
+    if (end >= 0 || !node.isText) return;
+    const $pos = doc.resolve(pos);
+    const within = mark
+      ? node.marks.some((each) => each.type.name === name)
+      : Array.from({ length: $pos.depth + 1 }, (_, depth) => $pos.node(depth).type.name).includes(name);
+    if (within) end = pos + node.nodeSize;
+  });
+  return end;
+}
+
+/** A browser of this release that writes the JSON as its own change, as a person's would be written. */
+function writing(json: object) {
+  const editor = open(new Y.Doc());
+  const view = editor.typed();
+  view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, schema.nodeFromJSON(json).content));
+  editor.binding._prosemirrorChanged(view.state.doc);
+  return editor;
+}
+
+/** Another browser of this release, opening what the first wrote. */
+const besideOf = (document: Y.Doc) => {
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(document));
+  return copy;
+};
+
+/** The element of the name in a shared document, and the text that holds the marked run. */
+function yHolder(fragment: Y.XmlFragment, { name, mark }: Added): Y.XmlElement | Y.XmlText {
+  const all = (parent: Y.XmlFragment | Y.XmlElement): (Y.XmlElement | Y.XmlText)[] =>
+    (parent.toArray() as (Y.XmlElement | Y.XmlText)[]).flatMap((each) =>
+      each instanceof Y.XmlElement ? [each, ...all(each)] : [each],
+    );
+  const found = all(fragment).find((each) =>
+    mark
+      ? each instanceof Y.XmlText &&
+        each.toDelta().some((run: { attributes?: object }) => run.attributes && name in run.attributes)
+      : each instanceof Y.XmlElement && each.nodeName === name,
+  );
+  return found!;
+}
+
+describe('what a browser does with what its schema does not know (the premise of row v4-rollout-two-releases)', () => {
+  // Measured on 3 December 2026 against main b6ceb6f, before this slice, with the names it adds; written here
+  // with names no release knows, so that it holds for the next addition too. A browser that can edit:
+  //  - takes an unknown mark out of the shared text as it opens the document, and that mending writes the
+  //    whole text again, which takes out every attribute the schema does not know, wherever it stands;
+  //  - keeps an unknown attribute on a block through the opening and through changes elsewhere, and takes
+  //    it out when it writes that block, as it does a value of an attribute it has no rule for.
+  // A reader's browser writes nothing (`followShared`).
+  const unknown = () => {
+    const document = new Y.Doc();
+    document
+      .getXmlFragment('default')
+      .push([
+        element('paragraph', { futureAttribute: 'kept until written' }, [words('aligned')]),
+        paragraph('between'),
+        paragraph('other'),
+      ]);
+    return document;
+  };
+
+  /**
+   * A document that holds an unknown attribute at every depth a block has: a paragraph, a paragraph in a
+   * quote, a table's block, table, row and cell; and a known mark with an unknown attribute.
+   */
+  const everywhere = () => {
+    const document = unknown();
+    const future = { futureAttribute: 'x' };
+    document
+      .getXmlFragment('default')
+      .push([
+        element('blockquote', {}, [element('paragraph', future, [words('quoted')])]),
+        element('tableBlock', future, [
+          element('table', future, [
+            element('tableRow', future, [element('tableCell', future, [paragraph('cell')])]),
+          ]),
+          element('tableCaption', {}, [words('caption')]),
+        ]),
+        paragraph('linked', { link: { href: 'https://example.com/', futureAttribute: 'x' } }),
+      ]);
+    return document;
+  };
+  /** Every unknown attribute left in the shared document, by the element or mark that holds it. */
+  const futures = (fragment: Y.XmlFragment): string[] => {
+    const found: string[] = [];
+    const visit = (parent: Y.XmlFragment | Y.XmlElement) => {
+      for (const child of parent.toArray()) {
+        if (child instanceof Y.XmlElement) {
+          if ('futureAttribute' in child.getAttributes()) found.push(child.nodeName);
+          visit(child);
+        } else if (child instanceof Y.XmlText) {
+          for (const run of child.toDelta() as { attributes?: Record<string, object> }[])
+            for (const [mark, attrs] of Object.entries(run.attributes ?? {}))
+              if (mark === 'futureMark' || (attrs && 'futureAttribute' in attrs)) found.push(mark);
+        }
+      }
+    };
+    visit(fragment);
+    return found;
+  };
+  const ALL_FUTURES = ['paragraph', 'paragraph', 'tableBlock', 'table', 'tableRow', 'tableCell', 'link'];
+
+  it('takes an unknown mark out as it opens, and every unknown attribute with it, at any depth', () => {
+    const document = everywhere();
+    expect(futures(document.getXmlFragment('default'))).toEqual(ALL_FUTURES);
+    document.getXmlFragment('default').push([paragraph('toned', { futureMark: { tone: 'red' } })]);
+    const editor = open(document);
+    expect(editor.mended()).toBe(1);
+    expect(futures(editor.fragment)).toEqual([]);
+    // The link keeps its address; the text, its words.
+    expect(editor.fragment.toString()).toContain('https://example.com/');
+    expect(editor.text().textContent).toContain('toned');
+  });
+
+  it('does the same in a tab already open, when another client sends an unknown mark', () => {
+    const document = everywhere();
+    const editor = open(document);
+    expect([editor.mended(), futures(editor.fragment)]).toEqual([0, ALL_FUTURES]);
+    const peer = peerOf(document);
+    peer.fragment.push([paragraph('toned', { futureMark: { tone: 'red' } })]);
+    peer.send();
+    expect(editor.mended()).toBe(1);
+    expect(futures(editor.fragment)).toEqual([]);
+  });
+
+  it('keeps an unknown attribute through the opening and a change elsewhere, and takes it out when it writes the block', () => {
+    const editor = open(unknown());
+    const first = () => (editor.fragment.get(0) as Y.XmlElement).getAttributes();
+    const view = editor.typed();
+    view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1));
+    editor.binding._prosemirrorChanged(view.state.doc);
+    expect(editor.mended()).toBe(0);
+    expect(first()).toEqual({ futureAttribute: 'kept until written' });
+    view.dispatch(view.state.tr.insertText('!', 1 + 'aligned'.length));
+    editor.binding._prosemirrorChanged(view.state.doc);
+    expect(first()).toEqual({});
+  });
+
+  // A table's block from before this release has no lines of its own, and is drawn with the defaults, which
+  // are stored as none: so a block from before and one of this release with the defaults are stored alike,
+  // and nothing is written onto an old table, by a mending (which compares every node afresh) or by a writer.
+  it('writes nothing onto two table blocks from before, in a mending or where it writes them; and keeps lines that are set', () => {
+    const document = new Y.Doc();
+    const [first, second] = [blockOf([rowOf('one')]), blockOf([rowOf('two')], words('second'))];
+    const set = element('tableBlock', { frame: 'top', lineStyle: 'dashed' }, [
+      element('table', {}, [
+        element('tableRow', {}, [element('tableCell', { colspan: 1, rowspan: 1 }, [paragraph('three')])]),
+      ]),
+      element('tableCaption', {}, [words('third')]),
+    ]);
+    document.getXmlFragment('default').push([first, second, set, paragraph('toned', { futureMark: {} })]);
+    const editor = open(document);
+    expect(editor.mended()).toBe(1);
+    const written = editor
+      .mends()
+      .flatMap((update) => Y.decodeUpdate(update).structs)
+      .map((struct) => (struct as Y.Item).parentSub)
+      .filter(Boolean);
+    expect(written).not.toContain('frame');
+    expect(written).not.toContain('lineStyle');
+    expect([first.getAttributes(), second.getAttributes()]).toEqual([{}, {}]);
+    expect(set.getAttributes()).toEqual({ frame: 'top', lineStyle: 'dashed' });
+    const lines = { name: 'tableBlock', key: 'frame' } as Added;
+    expect(valueIn(editor.text(), lines)).toBeNull();
+    const view = editor.typed();
+    view.dispatch(
+      view.state.tr.insertText('!', endOfText(view.state.doc, { name: 'tableCaption' } as Added)),
+    );
+    editor.binding._prosemirrorChanged(view.state.doc);
+    expect([first.getAttributes(), set.getAttributes()]).toEqual([{}, { frame: 'top', lineStyle: 'dashed' }]);
+  });
+
+  it('keeps, in a browser of this release, every attribute and mark the slice adds, through the opening and the writing of each block', () => {
+    for (const added of ADDED) {
+      const document = prosemirrorJSONToYDoc(schema, holding(added, added.kept[0]), 'default');
+      const editor = open(document);
+      const view = editor.typed();
+      view.dispatch(view.state.tr.insertText('!', endOfText(view.state.doc, added)));
+      editor.binding._prosemirrorChanged(view.state.doc);
+      expect(editor.mended(), `${added.name}.${added.key}`).toBe(0);
+      expect(valueIn(open(besideOf(document)).text(), added), `${added.name}.${added.key}`).toEqual(
+        added.kept[0],
+      );
+    }
+  });
+});
+
+describe('the attributes and marks of the /4 adoption (rows v4-table-lines, v4-text-layout, v4-text-colours-highlights, v4-languages)', () => {
+  const cases = ADDED.flatMap((added) =>
+    added.kept.map((value) => ({
+      ...added,
+      value,
+      label: `${added.name}.${added.key} = ${JSON.stringify(value)}`,
+    })),
+  );
+
+  it.each(cases)('keeps $label from JSON, through Yjs, into a second browser and back to JSON', (added) => {
+    const json = holding(added, added.value);
+    const writer = writing(json);
+    expect(valueIn(writer.text(), added)).toEqual(added.value);
+    const document = besideOf(writer.fragment.doc!);
+    const other = open(document);
+    expect(valueIn(other.text(), added)).toEqual(added.value);
+    // The whole text, and not the one value: nothing is left out, and nothing is mended away.
+    expect(other.text().toJSON()).toEqual(schema.nodeFromJSON(json).toJSON());
+    expect([writer.mended(), other.mended()]).toEqual([0, 0]);
+    // A reader's browser is shown it too (`shownOf`).
+    expect(valueIn(shownOf(document, schema), added)).toEqual(added.value);
+    // Kept where the second browser writes the block, as the first wrote it.
+    const view = other.typed();
+    view.dispatch(view.state.tr.insertText('!', endOfText(view.state.doc, added)));
+    other.binding._prosemirrorChanged(view.state.doc);
+    expect(valueIn(open(besideOf(document)).text(), added)).toEqual(added.value);
+  });
+
+  it.each(ADDED.map((added) => ({ ...added, label: `${added.name}.${added.key}` })))(
+    'reads any other value of $label, sent by another client, as its default, and leaves nothing out',
+    (added) => {
+      const sent = prosemirrorJSONToYDoc(schema, holding(added, added.kept[0]), 'default');
+      const text = open(besideOf(sent)).text().textContent;
+      // HOSTILE holds a few values this attribute keeps ('2' for an indent, 5 for a height, '' for borders):
+      // those that the table at the top of this file allows, and that are not the default, are not asked.
+      const keeps = (value: unknown) => ALLOWED[added.name]![added.key]!(value) && value !== added.otherwise;
+      for (const value of [...HOSTILE, ...added.outside].filter((each) => !keeps(each))) {
+        const document = besideOf(sent);
+        const holder = yHolder(document.getXmlFragment('default'), added);
+        if (holder instanceof Y.XmlText)
+          holder.format('before '.length, 'marked'.length, { [added.name]: { [added.key]: value } });
+        else holder.setAttribute(added.key, value as string);
+        const editor = open(document);
+        expect(valueIn(editor.text(), added), JSON.stringify(value)).toEqual(added.otherwise);
+        expect(editor.text().textContent).toBe(text);
+        expect(editor.mended(), JSON.stringify(value)).toBe(0);
+        expect(editor.unshown).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(ADDED.filter((added) => added.mark).map((added) => ({ ...added, label: added.name })))(
+    'reads a $label whose value is no object as the mark with its default',
+    (added) => {
+      for (const value of ['red', 5, true, [], 'sans']) {
+        const document = prosemirrorJSONToYDoc(schema, holding(added, added.kept[0]), 'default');
+        (yHolder(document.getXmlFragment('default'), added) as Y.XmlText).format(7, 6, {
+          [added.name]: value,
+        });
+        const editor = open(document);
+        expect(valueIn(editor.text(), added), JSON.stringify(value)).toBeNull();
+        expect(editor.mended()).toBe(0);
+      }
+    },
+  );
+
+  it('stores the defaults as none: left, the yellow highlight, and a table’s both and solid', () => {
+    for (const name of ['paragraph', 'heading'])
+      expect(made(name, true, { textAlign: 'left' }).textAlign).toBeNull();
+    expect(made('highlight', false, { tone: 'yellow' }).tone).toBeNull();
+    expect(made('tableBlock', true, {})).toEqual({ frame: null, lineStyle: null });
+    expect(made('tableBlock', true, { frame: 'both', lineStyle: 'solid' })).toEqual({
+      frame: null,
+      lineStyle: null,
+    });
+    expect(made('tableBlock', true, { frame: 'top', lineStyle: 'double' })).toEqual({
+      frame: 'top',
+      lineStyle: 'double',
+    });
+    expect(made('tableRow', true, { height: 40 }).height).toBe(40);
+    // Drawn as nothing, as the table they are the defaults of.
+    const plain = drawing.nodes.tableBlock!(
+      schema.nodes.tableBlock!.create({ frame: 'both', lineStyle: 'solid' }),
+    );
+    expect(plain).toEqual(['figure', { class: 'ekd-table' }, 0]);
+  });
+
+  /** What stands in for an element where the rules of the schema read one: its attributes, and its style. */
+  const elementOf = (attributes: Record<string, string>) => {
+    const style = Object.fromEntries(
+      (attributes.style ?? '')
+        .split(';')
+        .filter(Boolean)
+        .map((each) => each.split(':').map((part) => part.trim())),
+    );
+    return {
+      getAttribute: (name: string) => attributes[name] ?? null,
+      // A cell looks for the table round it, for the widths of its columns: there is none here.
+      closest: () => null,
+      style: new Proxy(style, { get: (target, property) => target[property as string] ?? '' }),
+    } as never;
+  };
+  const TAGS: Record<string, string> = {
+    paragraph: 'p',
+    heading: 'h2',
+    tableCaption: 'figcaption.ekd-table-caption',
+    tableBlock: 'figure.ekd-table',
+    tableRow: 'tr',
+    tableCell: 'td',
+    tableHeader: 'th',
+    textTone: 'span[data-text-tone]',
+    textFont: 'span[data-text-font]',
+    textSize: 'span[data-text-size]',
+    highlight: 'mark',
+  };
+  const drawing = DOMSerializer.fromSchema(schema);
+
+  it.each(cases)('draws $label as the attributes Domico will style, and reads them back', (added) => {
+    const { name, key, value, mark } = added;
+    const attrs = name === 'heading' ? { level: 2, [key]: value } : { [key]: value };
+    const spec = (
+      mark
+        ? drawing.marks[name]!(schema.marks[name]!.create(attrs), true)
+        : drawing.nodes[name]!(schema.nodes[name]!.create(attrs))
+    ) as [string, Record<string, string>, ...unknown[]];
+    const drawn = added.drawn(value);
+    expect(spec[1] ?? {}).toMatchObject(drawn);
+    // Nothing of the default is drawn.
+    const plain = (
+      mark
+        ? drawing.marks[name]!(schema.marks[name]!.create(), true)
+        : drawing.nodes[name]!(schema.nodes[name]!.create(name === 'heading' ? { level: 2 } : null))
+    ) as [string, Record<string, string> | number];
+    for (const attribute of Object.keys(added.drawn(added.kept.find((each) => each !== added.otherwise))))
+      expect(typeof plain[1] === 'object' ? plain[1] : {}).not.toHaveProperty(attribute);
+    // Read back by the last rule of its tag, as a paste of what the editor drew would be.
+    const rules = (mark ? schema.marks[name]! : schema.nodes[name]!).spec.parseDOM!;
+    const rule = rules.filter((each) => each.tag === TAGS[name]).at(-1)!;
+    const read = rule.getAttrs ? rule.getAttrs(elementOf(spec[1] ?? {})) : {};
+    expect((read as Record<string, unknown>)[key] ?? added.otherwise).toEqual(value);
+  });
+
+  it('reads a row’s height only from the data-height this editor draws, within its bound, and never from a style', () => {
+    const rule = schema.nodes.tableRow!.spec.parseDOM!.at(-1)!;
+    const height = (attributes: Record<string, string>) =>
+      (rule.getAttrs!(elementOf(attributes)) as Record<string, unknown>).height ?? null;
+    // A row drawn by this editor comes back with its height.
+    expect(height({ 'data-height': '40', style: 'height: 40px' })).toBe(40);
+    expect(height({ 'data-height': '2000' })).toBe(2000);
+    // A row pasted from a page or a spreadsheet, with a height in its style alone, has none.
+    expect(height({ style: 'height: 20px' })).toBeNull();
+    for (const given of ['0', '2001', '40.5', '40px', ' 40', '-1', '1e3', '0x20', '', '99999'])
+      expect(height({ 'data-height': given, style: 'height: 40px' }), given).toBeNull();
+  });
+});
+
+describe('no control of this release sets them (row v4-rollout-two-releases), as far as a test can say', () => {
+  const ADDING = ['textAlign', 'textTone', 'textFont', 'textSize', 'languages'];
+  const made = () =>
+    new Editor({
+      element: null,
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'words' }] }] },
+      extensions: extensions(new Y.Doc()),
+    });
+
+  it('the extensions that add them add no command, key, input rule, paste rule or plugin', () => {
+    const editor = made();
+    const adding = editor.extensionManager.extensions.filter((extension) => ADDING.includes(extension.name));
+    expect(adding.map((extension) => extension.name).sort()).toEqual([...ADDING].sort());
+    for (const extension of adding)
+      for (const field of [
+        'addCommands',
+        'addKeyboardShortcuts',
+        'addInputRules',
+        'addPasteRules',
+        'addProseMirrorPlugins',
+      ] as const)
+        expect(getExtensionField(extension, field), `${extension.name}.${field}`).toBeUndefined();
+  });
+
+  it('the highlight keeps only the library’s key, which the editor does not answer to, and its commands give no tone', () => {
+    const editor = made();
+    const highlight = editor.extensionManager.extensions.find((extension) => extension.name === 'highlight')!;
+    const keys = getExtensionField<() => object>(highlight, 'addKeyboardShortcuts', {
+      name: highlight.name,
+      options: highlight.options,
+      storage: {},
+      editor,
+      type: editor.schema.marks.highlight,
+    })();
+    expect(Object.keys(keys)).toEqual(['Mod-Shift-h']);
+    expect(REMOVED).toContain('Mod-Shift-h');
+    editor.commands.selectAll();
+    editor.commands.toggleHighlight();
+    expect(editor.state.doc.firstChild!.firstChild!.marks.map((each) => each.attrs)).toEqual([
+      { tone: null },
+    ]);
+    // The formatting toolbar's way (./selection-toolbar.tsx, `toggleMark(name)`).
+    editor.commands.toggleHighlight();
+    editor.commands.toggleMark('highlight');
+    expect(editor.state.doc.firstChild!.firstChild!.marks.map((each) => each.attrs)).toEqual([
+      { tone: null },
+    ]);
+    editor.destroy();
+  });
+
+  it('no slash command puts one in', () => {
+    const named =
+      /textAlign|lineSpacing|spaceAfter|indent|firstLine|"lang"|frame|lineStyle|height|borders|textTone|textFont|textSize|tone/;
+    expect(JSON.stringify(SLASH_COMMANDS)).not.toMatch(named);
+  });
+
+  it('no file of the application names one, outside the schema, and none writes one', () => {
+    const files = (folder: string): string[] =>
+      readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory()
+          ? files(join(folder, entry.name))
+          : /\.tsx?$/.test(entry.name)
+            ? [join(folder, entry.name)]
+            : [],
+      );
+    const NAMES =
+      /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|lineStyle|TonedHighlight|languageTag|LANGUAGE_TAGS)\b|data-(frame|line-style|borders)/;
+    const SCHEMA = ['extensions.tsx', 'text-style.ts', 'languages.ts'].map((file) =>
+      join('src/app/(app)/documents/[id]', file),
+    );
+    const naming = files('src').filter((file) => NAMES.test(readFileSync(file, 'utf8')));
+    expect(naming.sort()).toEqual(SCHEMA.sort());
+    // A change to a node's attributes or a mark, on a line that names one of them.
+    const WRITES = /setNodeMarkup|setNodeAttribute|updateAttributes|setMark|unsetMark|toggleMark|addMark/;
+    const NAMED =
+      /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|frame|lineStyle|height|borders|textTone|textFont|textSize|tone)\b/;
+    const writing = files('src').flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => WRITES.test(line) && NAMED.test(line))
+        .map((line) => `${file}: ${line.trim()}`),
+    );
+    expect(writing).toEqual([]);
   });
 });

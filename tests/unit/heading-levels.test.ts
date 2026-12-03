@@ -21,7 +21,25 @@ describe('a heading of the text', () => {
 
   it('is put on the clipboard as the tag of its stored level, so another application is told the truth', () => {
     const copied = clipboardSerializerOf(schema);
-    for (const level of [1, 2, 3]) expect(copied.nodes.heading!(heading(level))).toEqual([`h${level}`, 0]);
+    for (const level of [1, 2, 3])
+      expect(copied.nodes.heading!(heading(level))).toEqual([`h${level}`, {}, 0]);
+  });
+
+  it('takes its layout and language to the clipboard, and they are read back from it (the /4 adoption)', () => {
+    const laid = { level: 2, textAlign: 'center', indent: '2', lang: 'el' };
+    const node = schema.node('heading', laid, [schema.text('Λόγος')]);
+    const copied = clipboardSerializerOf(schema).nodes.heading!(node);
+    expect(copied).toEqual([
+      'h2',
+      { 'data-align': 'center', 'data-indent': '2', 'data-lang': 'el', lang: 'el' },
+      0,
+    ]);
+    // Read back as a pasted h2 would be: by its tag's rule, with what it carries. What stands in for
+    // the element is what the rule reads of one.
+    const carried = (copied as [string, Record<string, string>])[1];
+    const element = { getAttribute: (name: string) => carried[name] ?? null, style: {} };
+    const rule = schema.nodes.heading!.spec.parseDOM!.find((each) => each.tag === 'h2')!;
+    expect(rule.getAttrs!(element as never)).toEqual(laid);
   });
 
   it('is read by its tag when it comes from elsewhere, and by data-level when this editor drew it', () => {
@@ -41,7 +59,15 @@ describe('a heading of the text', () => {
   it('is stored as it was: the node holds the level, never the tag', () => {
     expect(heading(2).toJSON()).toEqual({
       type: 'heading',
-      attrs: { level: 2 },
+      attrs: {
+        level: 2,
+        textAlign: null,
+        lineSpacing: null,
+        spaceAfter: null,
+        indent: null,
+        firstLine: null,
+        lang: null,
+      },
       content: [{ type: 'text', text: 'Words' }],
     });
   });
