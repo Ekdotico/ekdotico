@@ -105,6 +105,23 @@ The lines of this work, on stderr, each name the document by its identifier and 
 - `collab events: collaborator-changed not published for document <id> (…)`, `collab events: permission-set-changed not published for document <id> (…)` and `collab events: session-ended not published for user <id> (…)`: a removal, a leave, a change of role, a change of a permission set, or the end of a session was committed, and the collaboration servers were not told. The change stands, and the connections it concerns are closed or switched by the re-check, within 60 seconds and not the 5 of FR-ED-40. `collab: re-check not read for sessions (…)` and `collab: re-check not read for access (…)` are the readings of a look or of the re-check that failed, and the connections they were for were closed as unavailable. The lines name the identifiers of the application and never a name or an address.
 - `collab: last store of document <id> failed (…)`: a collaboration server could not store what it had received for the document before closing its connections. They are closed all the same. What is lost is what that server had received since its last store, at most the 2 or 10 seconds of `COLLAB_STORE_DELAY_MS` and `COLLAB_STORE_MAX_MS`; the state stored before stays, and is what a restore returns.
 
+## The schema of the open pages
+
+A document page sends, on the collaboration handshake, the number of the document schema it was built with (`?schema=<n>`; `SCHEMA` in `src/lib/collab/protocol.ts`; the owner's answer to `v4w1-stale-tab-signal`, 4 December 2026). It tells the owner whether pages of an older release are still open, which matters because such a page takes out of a document what its own schema does not know. Nobody is refused for the number. The collaboration server writes two lines for it, on stdout:
+
+- `collab: handshake accepted, schema <n>`: a socket was accepted. `<n>` is the number the page sent, or `null` for a page of a release before the number. No user, document or address is written.
+- `collab: connection closed, schema <n>`: that socket closed.
+
+**Read them as open sockets, not as a count of lines.** A page writes one line when it connects and nothing more while it stays connected, so a page left open on a desk writes `schema null` once at a restart and then nothing for days. A count of `schema null` lines, or a week without one, does not show that the old pages have gone. What does is the sockets open now for each schema: its accepted lines less its closed lines since the server last started, the last `collaboration server listening` line. As root, or a user in the group `systemd-journal`:
+
+```sh
+start="$(journalctl -u ekdotico-collab.service -o short-unix --no-pager | grep 'collaboration server listening' | tail -n 1 | cut -d. -f1)"
+journalctl -u ekdotico-collab.service --since "@$start" -o cat --no-pager \
+  | awk '/^collab: handshake accepted, schema / { open[$NF]++ } /^collab: connection closed, schema / { open[$NF]-- } END { for (s in open) print "schema " s ": " open[s] " open" }'
+```
+
+`schema null: 0 open` is the reading that the old pages have gone. The journal keeps 30 days (item 5 of the rules above). If the server has run longer than that, its start line is gone and the count cannot be made: restart `ekdotico-collab.service` alone, which makes every open page connect again and name its schema within a minute, and count after it. That restart is a gap of some seconds for everyone, and is stated before it is done. The measurement scripts (`scripts/measure/`) send the number of the build they come from. nginx's access log writes `$uri`, which has no query, so the number is in the journal alone.
+
 ## Deleted accounts
 
 An account is deleted by its user (FR-AU-58) and by no other route; the identity library's endpoint for deleting a user is off. When the user confirms, the application records the deletion and from that moment the account has no session, signs in nowhere, and its connections to the collaboration server are closed (within 5 seconds by the notice on the channel, and within 60 by the re-check, which reads the rows). The steps that follow are carried out by a timer in the web application that runs at start, each hour, and once after the confirmation: Istorico (none in α 0.1.0), the feedback intake (skipped while `FEEDBACK_INTAKE_ENABLED` is off, which it is in α 0.1.0), the sessions and the credentials, and the personal fields of the row (docs/plan/slice-22.md). A step that fails is repeated by the next run. α 0.1.0 runs one instance of the web application (register D169, D176), and that is all that has been shown: a second instance running the timer is written for (each deletion is claimed by one of them, every write of a step names its claim, and a claim an hour old is taken over) and is shown in the release that first runs one (Q42). **The claim relies on the instances' clocks agreeing**, as the claim of the permanent deletion of a document does (the section above): an instance whose clock is more than an hour ahead of another's takes over a claim that is still being worked, and the writes of the run that lost it are refused, but a call that run had already made (to Istorico, once linked, or to the feedback intake) is made twice. Both calls are idempotent on the request they carry.
@@ -172,7 +189,7 @@ The server's address, the ssh user and the paths come from the deployer's enviro
 ### What a user sees
 
 - **A deployment:** the download, the checks, the copy, the staging and any migration happen while the running release serves as before. The only gap is the restart of the two units: some seconds in which nginx answers 502 for pages, and the editor's connection is lost and tried again (item "The editor's connection" above). The collaboration server stores every open document on `SIGTERM` before it exits, so nothing written is lost; a page reconnects by itself.
-- **A rollback:** the same restart, and nothing else.
+- **A rollback:** the same restart, and nothing else, except past the first release that sends the schema number: then every document page opened on that release cannot reconnect, shows "Not connected." and is read-only until it is reloaded, and what was typed in the last 30 seconds is lost on the reload. Tell the team to reload (below, "A rollback").
 - **A failed check after the switch:** two restarts, the second on the release that was running before.
 
 ### One-time steps (the owner's)
@@ -239,9 +256,13 @@ The server's address, the ssh user and the paths come from the deployer's enviro
    **Where the release brings a migration**, add `--migrate --env-file <file on the server that sets MIGRATE_DATABASE_URL>`. The migration runs from the new release, against the running database, before the switch: migrations are additive (the standing practice), so the release still running keeps working on the migrated schema. A failed migration stops the deployment before the switch, and the running release is untouched.
 4. The script ends with `current is releases/<sha> and answers`, or with the reason it switched back.
 
+**The first deployment of a release that sends the schema number** ("The schema of the open pages", above). After step 4, open a document in a fresh tab and see `collab: handshake accepted, schema 1` in `journalctl -u ekdotico-collab.service`. If every line since the deployment reads `schema null`, the proxy drops the query of `/collab`, and the signal cannot be read until that is fixed; nobody is refused either way. `7c6f899` (slice A1, the schema that is number 1) is never deployed without the schema number: its pages would write `schema null`, as pages of the release before do, and the count would read them as old pages.
+
 ### A rollback
 
 `node scripts/deploy/deploy.mjs rollback` switches `current` to the release recorded in `/srv/ekdotico/.previous`, restarts both units, and checks them as a deployment does. A second rollback returns to where the first began. A migration is not undone: since migrations are additive, the earlier release runs on the later schema. `node scripts/deploy/deploy.mjs status` prints the current release, the previous one and the releases kept.
+
+**A rollback past the first release that sends the schema number** leaves every document page opened on that release unable to reconnect: the server it rolls back to refuses the address that carries the number. Such a page shows "Not connected." and is read-only until it is reloaded, and what was typed in the last 30 seconds before that, which no server received, is lost on the reload. Tell the team to reload every open document page.
 
 ### Assumptions about the server
 

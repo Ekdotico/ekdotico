@@ -11,10 +11,26 @@ import type { Limit } from './shape.ts';
 
 /**
  * Where the collaboration server is reached, on the application's own origin
- * (FR-AU-08; docs/operations/deployment.md): this path exactly, with no query
- * and no trailing slash. One socket carries every document a page has open.
+ * (FR-AU-08; docs/operations/deployment.md): this path exactly, with no trailing
+ * slash and no query but `?schema=` and `SCHEMA`. One socket carries every
+ * document a page has open.
  */
 export const COLLAB_PATH = '/collab';
+
+/**
+ * The number of the document schema this client was built with, sent on the
+ * handshake as `?schema=<n>` and logged by the server, so that the owner can see
+ * when tabs of an older release have stopped connecting (question
+ * `v4w1-stale-tab-signal`, 4 December 2026). A tab of the release before this
+ * one sends none. Nobody is refused for a low or missing number.
+ *
+ * Raise it by one whenever a tab of the release before would write a document
+ * of this release differently: a node, mark or attribute added, removed or
+ * renamed; an attribute's accepted values or its default changed
+ * (`ATTRIBUTE_RULES`, `addAttributes`); or a node's allowed content changed.
+ * The fingerprint test in tests/unit/editor-schema.test.ts fails until it is.
+ */
+export const SCHEMA = 1;
 
 /**
  * The name of a document on the connection: `Document.id`, a UUID in canonical

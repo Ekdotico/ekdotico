@@ -18,7 +18,7 @@ import {
   watchOrigins,
   type Person,
 } from './account.ts';
-import { FRAGMENT_NAME } from '../../src/lib/collab/protocol.ts';
+import { COLLAB_PATH, FRAGMENT_NAME } from '../../src/lib/collab/protocol.ts';
 import { connectAs, startCollab, stopCollab } from './collab.ts';
 import { accept, chooseRole, invite, INVITATION_LINK, personRow, setRole, shareNew } from './sharing.ts';
 
@@ -3301,13 +3301,16 @@ test('a run of text put directly in the document while this tab was not connecte
   // chooses, the connection is cut and every new one is refused.
   let down = false;
   const routes: WebSocketRoute[] = [];
-  await page.routeWebSocket(/\/collab$/, (socket) => {
-    if (down) return void socket.close();
-    const server = socket.connectToServer();
-    socket.onMessage((message) => server.send(message));
-    server.onMessage((message) => socket.send(message));
-    routes.push(socket);
-  });
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      if (down) return void socket.close();
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      server.onMessage((message) => socket.send(message));
+      routes.push(socket);
+    },
+  );
   await enter(page);
   const id = await openNew(page);
   await text(page).click();
@@ -3604,17 +3607,20 @@ test('a change that refers to content the document does not hold is said so, in 
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   let lose = false;
   let lost = 0;
-  await page.routeWebSocket('**/collab', (socket) => {
-    const server = socket.connectToServer();
-    socket.onMessage((message) => {
-      // The name of the document behind its length (36), a synchronisation (0), and an update (2).
-      if (lose && typeof message !== 'string' && message[37] === 0 && message[38] === 2 && lost === 0) {
-        lost += 1;
-        return;
-      }
-      server.send(message);
-    });
-  });
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        // The name of the document behind its length (36), a synchronisation (0), and an update (2).
+        if (lose && typeof message !== 'string' && message[37] === 0 && message[38] === 2 && lost === 0) {
+          lost += 1;
+          return;
+        }
+        server.send(message);
+      });
+    },
+  );
   await enter(page);
   const id = await openNew(page);
   const other = await connectAs(page.context(), id);
@@ -3932,13 +3938,16 @@ test('“in sync” is said only after the server has acknowledged, and a check 
   // Between the page and the collaboration server: from a moment the test
   // chooses, nothing the server sends arrives, its acknowledgements among it.
   let withheld = false;
-  await page.routeWebSocket(/\/collab$/, (socket) => {
-    const server = socket.connectToServer();
-    socket.onMessage((message) => server.send(message));
-    server.onMessage((message) => {
-      if (!withheld) socket.send(message);
-    });
-  });
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        if (!withheld) socket.send(message);
+      });
+    },
+  );
   await enter(page);
   await openNew(page);
   await text(page).click();
@@ -4005,13 +4014,16 @@ test('a clipboard that the browser refuses, or does not offer, is said in words,
       (window as unknown as { __clipboard: { is: string } }).__clipboard.is = now;
     }, is);
   let withheld = false;
-  await page.routeWebSocket(/\/collab$/, (socket) => {
-    const server = socket.connectToServer();
-    socket.onMessage((message) => server.send(message));
-    server.onMessage((message) => {
-      if (!withheld) socket.send(message);
-    });
-  });
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        if (!withheld) socket.send(message);
+      });
+    },
+  );
   await enter(page);
   await openNew(page);
   await text(page).click();

@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { BATCH_MS, BURST_MESSAGES, DocumentConnection, syncStatus } from '../../src/lib/collab/client.ts';
-import { REFUSAL } from '../../src/lib/collab/protocol.ts';
+import { REFUSAL, SCHEMA } from '../../src/lib/collab/protocol.ts';
 
 const ID = '3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b';
 // The frames of the socket: the name of the document behind its length (36
@@ -114,6 +114,28 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('the socket says which schema the tab was built with (question v4w1-stale-tab-signal)', () => {
+  it('opens the address it was given with ?schema= and the constant, and nothing else', async () => {
+    const { connection, socket } = await opened();
+    expect(socket.url).toBe(`ws://example.invalid/collab?schema=${SCHEMA}`);
+    connection.stop();
+  });
+
+  it('says it again on the socket the library opens after a drop, and on one opened afresh', async () => {
+    const { connection, socket } = await opened();
+    socket.readyState = 3;
+    socket.dispatchEvent(Object.assign(new Event('close'), { code: 1006, reason: '' }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(Socket.all.length).toBeGreaterThan(1);
+    connection.stop();
+    connection.start();
+    await vi.advanceTimersByTimeAsync(10);
+    const urls = new Set(Socket.all.map((each) => each.url));
+    expect([...urls]).toEqual([`ws://example.invalid/collab?schema=${SCHEMA}`]);
+    connection.stop();
+  });
 });
 
 describe('ordinary typing is sent at once (SRS 2.4: Yjs sync propagation, P50 under 150 ms)', () => {

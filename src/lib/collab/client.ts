@@ -23,6 +23,7 @@ import {
   readPermissionsNotice,
   readRoleNotice,
   REFUSAL,
+  SCHEMA,
   syncKindOf,
   syncStatusOf,
   type Person,
@@ -269,7 +270,8 @@ export class DocumentConnection {
     this.shown = undefined;
     this.waiting = false;
     this.socket = new HocuspocusProviderWebsocket({
-      url: options.url,
+      // The schema this tab was built with, which the server logs (src/lib/collab/protocol.ts).
+      url: `${options.url}?schema=${SCHEMA}`,
       messageReconnectTimeout: SILENCE_MS,
       ...(options.WebSocketPolyfill ? { WebSocketPolyfill: options.WebSocketPolyfill } : {}),
       // FR-ED-18: a lost socket is opened again by the library, after 1 second
