@@ -644,7 +644,7 @@ export const WIDTH_MOST = 2000;
 /** The highest number an ordered list may start at. */
 export const START_MOST = 9999;
 export const LIST_TYPES: readonly unknown[] = ['1', 'a', 'A', 'i', 'I'];
-export const ALIGNMENTS: readonly unknown[] = ['left', 'center', 'right'];
+export const CELL_ALIGNMENTS: readonly unknown[] = ['left', 'center', 'right'];
 
 /** A whole number from `least` to `most`, or `otherwise`. A number written as text is not one. */
 const whole = (given: unknown, least: number, most: number, otherwise: number): number =>
@@ -663,7 +663,7 @@ const CELL: Record<string, Rule> = {
     given.every((width) => whole(width, 0, WIDTH_MOST, -1) === width)
       ? [...given]
       : null,
-  align: (given) => (ALIGNMENTS.includes(given) ? given : null),
+  align: (given) => (CELL_ALIGNMENTS.includes(given) ? given : null),
   // The sides of the cell that carry a border, in the order top, right, bottom, left ("" for none); null keeps
   // the table's own rules (row v4-table-lines).
   borders: (given) => (typeof given === 'string' && /^t?r?b?l?$/.test(given) ? given : null),
