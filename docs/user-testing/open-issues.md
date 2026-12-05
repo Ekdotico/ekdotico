@@ -271,7 +271,7 @@ Add an entry whenever the owner decides something provisionally. When a point ha
 
 **Where the behaviour lives:** `@ekdotico/domico`, the editor's table rules (slice D4b, Domico pull request 165, merged on 4 December 2026): an empty caption carries `data-caption-empty` and is hidden until its table carries `data-table-current` (or has focus inside it). The application writes those two attributes in a later slice, the table toolbar slice (A4); the file that will hold them does not exist yet.
 
-**Not in the application yet.** The behaviour arrives when the application takes the Domico release that carries the slice, proposed as 0.52.0 in Domico pull request 160 and not released. The application is on 0.51.0, so no build has it. Do not look for it in a test build until that release is taken.
+**Not in the application yet.** The behaviour arrives when the application takes the Domico release that carries the slice, proposed as 0.52.0 in Domico pull request 160 and not released. The application is on 0.51.1, so no build has it. Do not look for it in a test build until that release is taken.
 
 **What happens.** A table with no caption shows no caption line. When the cursor enters the table, the line opens below the table with its prompt, and it closes when the cursor leaves. Everything below the table moves down by about 36px, and back. With a mouse this happens at the press, so a writer who clicks the paragraph just under such a table sees it move under the pointer. A caption that has text never moves. The prototype (/4) does the same, but opens the caption above the table, so there the table itself moves.
 
@@ -294,7 +294,7 @@ Add an entry whenever the owner decides something provisionally. When a point ha
 
 **Where the behaviour lives:** `@ekdotico/domico`, the same slice (D4b, Domico pull request 165, merged on 4 December 2026): the table that carries `data-table-current` shows a faint grid. The application writes that attribute in the table toolbar slice (A4), which is not built.
 
-**Not in the application yet.** As above: it arrives with the Domico release proposed as 0.52.0 in pull request 160, not released, and the application is on 0.51.0.
+**Not in the application yet.** As above: it arrives with the Domico release proposed as 0.52.0 in pull request 160, not released, and the application is on 0.51.1.
 
 **What happens.** While the cursor is in a table, a faint grid shows where each cell ends. It stands out from the page by about 1.5 to 1 in all eight palettes. In a table with no lines of its own, the grid is the only thing that shows where an empty cell ends while it is being filled. The cursor and the frame round a selected cell are strong, and they are what show the writer where they are. Domico's line for controls stands out by about 3.8 to 1.
 
@@ -316,7 +316,7 @@ Add an entry whenever the owner decides something provisionally. When a point ha
 
 **Where the behaviour lives:** `@ekdotico/domico`, the toggle's pressed state (slice D5, Domico pull request 164, merged on 4 December 2026); in the application, the selection toolbar, `src/app/(app)/documents/[id]/selection-toolbar.tsx`, which draws the marks with `ToggleButton`.
 
-**Not in the application yet.** The new look arrives when the application takes the Domico release proposed as 0.52.0 in pull request 160, not released. The application is on 0.51.0, where a pressed button still has the outline.
+**Not in the application yet.** The new look arrives when the application takes the Domico release proposed as 0.52.0 in pull request 160, not released. The application is on 0.51.1, where a pressed button still has the outline.
 
 **What happens.** A pressed toolbar button shows a soft wash behind it and a short line under its icon. In the six other palettes the wash carries a tint of the accent, so it shows as a colour. In Mono light and Mono dark the wash has no hue: in Mono dark it is exactly the grey of the toolbar, and in Mono light it is a very pale grey, about 1.2 to 1 against the toolbar. There the line is the only clear sign that, say, Bold is on. The line looks much like the Underline button's own icon. It passes the accessibility rules in every palette, because the sign is a shape and not a colour alone. Before this, a pressed button had a thin outline all round it.
 
