@@ -191,7 +191,8 @@ test('the address is changed by a link sent to the new one, which is confirmed u
   await expect(mailbox.getByText(NAMES(next))).toBeVisible();
   // Nothing of the account but the new address: not the old one.
   await expect(mailbox.getByRole('main')).not.toContainText(person.email);
-  await expect(mailbox.getByRole('button')).toHaveText(['Confirm new address']);
+  // A button with a pending label holds both labels in its markup (Domico 0.52.0): read the one shown.
+  await expect(mailbox.getByRole('button')).toHaveText(['Confirm new address'], { useInnerText: true });
   await expect(mailbox.getByRole('textbox')).toHaveCount(0);
   await expectNoSidewaysScroll(mailbox);
   await screens(mailbox, 'confirm-address');

@@ -385,9 +385,10 @@ test('an account of the founding team meets the enrolment first, then the notice
     await page.goto(path);
     await expect(enrolment).toBeVisible();
     await expect(page.getByRole('link')).toHaveCount(0);
+    // A button with a pending label holds both labels in its markup (Domico 0.52.0): read the one shown.
     await expect(
-      page.getByRole('button').filter({ hasNotText: /^(Continue|Show current password)$/ }),
-    ).toHaveText(['Sign out']);
+      page.getByRole('button').filter({ hasNotText: /^(Continue(Continuing…)?|Show current password)$/ }),
+    ).toHaveText(['Sign out'], { useInnerText: true });
     // Nothing of the page it stands in place of was sent to the browser.
     expect(await page.content()).not.toContain('Account settings');
   }
