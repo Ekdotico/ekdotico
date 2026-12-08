@@ -152,7 +152,8 @@
   line-height: var(--lh-prose);
 }
 
-/* Greek never comes from the serif, which has no Greek (the package's AGENTS.md): the α of "Closed α" is the sans. */
+/* Greek in the interface is the sans (the package's AGENTS.md), so the α of "Closed α" is: the Greek serif that
+   layout.tsx loads is for the text a person writes. */
 .greek {
   font-family: var(--font-sans);
 }

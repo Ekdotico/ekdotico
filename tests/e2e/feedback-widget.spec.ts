@@ -41,24 +41,93 @@ async function fill(page: Page, text: string) {
   await dialog(page).getByRole('textbox', { name: WIDGET_TEXT.label }).fill(text);
 }
 
-test('opens by keyboard, puts focus on the first kind, stays inside, and returns focus on Escape', async ({
-  page,
-}) => {
-  await enter(page);
-  await control(page).focus();
-  await page.keyboard.press('Enter');
-  await expect(dialog(page)).toBeVisible();
-  await expect(dialog(page).getByRole('radio', { name: WIDGET_TEXT.kinds.problem })).toBeFocused();
-  // None is chosen in advance (FR-AU-65), and the group has its label.
-  await expect(dialog(page).getByRole('group', { name: WIDGET_TEXT.legend })).toBeVisible();
-  await expect(dialog(page).getByRole('radio', { checked: true })).toHaveCount(0);
-  // Tab stays in the dialog: it comes round to the first control again.
-  for (let i = 0; i < 12; i += 1) await page.keyboard.press('Tab');
-  expect(await page.evaluate(() => document.activeElement?.closest('dialog') !== null)).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect(dialog(page)).toBeHidden();
-  await expect(control(page)).toBeFocused();
-});
+/** What has the focus after a press of Tab. `name` is near enough to the accessible name to say which control. */
+type Stop = {
+  tag: string;
+  role: string | null;
+  name: string;
+  inside: boolean;
+  first: boolean;
+  hasFocus: boolean;
+};
+type Walk = Window & { whereFocusIs: () => Stop; outside: Stop[] };
+
+/** From now on, `window.whereFocusIs()` says it, and `window.outside` keeps all that took focus beyond a dialog. */
+const watchFocus = (page: Page) =>
+  page.evaluate(() => {
+    const walk = window as unknown as Walk;
+    const describe = (element: Element): Stop => ({
+      tag: element.tagName.toLowerCase(),
+      role: element.getAttribute('role'),
+      name:
+        element === document.body
+          ? ''
+          : (
+              element.getAttribute('aria-label') ??
+              (element as HTMLInputElement).labels?.[0]?.textContent ??
+              element.textContent ??
+              ''
+            )
+              .trim()
+              .slice(0, 60),
+      inside: element.closest('dialog[open]') !== null,
+      first: element.id === 'feedback-kind',
+      hasFocus: document.hasFocus(),
+    });
+    walk.whereFocusIs = () => describe(document.activeElement ?? document.body);
+    walk.outside = [];
+    document.addEventListener(
+      'focusin',
+      (event) => {
+        const stop = describe(event.target as Element);
+        if (!stop.inside) walk.outside.push(stop);
+      },
+      true,
+    );
+  });
+
+for (const entry of ['after its entry', 'without waiting for its entry'] as const) {
+  test(`opens by keyboard, puts focus on the first kind, stays inside, and returns focus on Escape (${entry})`, async ({
+    page,
+  }, testInfo) => {
+    await enter(page);
+    await control(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByRole('radio', { name: WIDGET_TEXT.kinds.problem })).toBeFocused();
+    // None is chosen in advance (FR-AU-65), and the group has its label.
+    await expect(dialog(page).getByRole('group', { name: WIDGET_TEXT.legend })).toBeVisible();
+    await expect(dialog(page).getByRole('radio', { checked: true })).toHaveCount(0);
+    if (entry === 'after its entry')
+      await dialog(page).evaluate((element) =>
+        Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+      );
+
+    // WCAG 2.1.2: Tab goes round the dialog and never to the page behind it. Walked and recorded rather than counted
+    // to one place: how long a round is belongs to the browser, whose own controls the page sees as `body`.
+    await watchFocus(page);
+    const trail: Stop[] = [];
+    for (let press = 0; press < 20; press += 1) {
+      await page.keyboard.press('Tab');
+      trail.push(await page.evaluate(() => (window as unknown as Walk).whereFocusIs()));
+    }
+    const outside = await page.evaluate(() => (window as unknown as Walk).outside);
+    const record = JSON.stringify({ entry, trail, outside });
+    // Printed as well as attached: a run keeps nothing of a test that passes.
+    console.log(`tab-trail ${record}`);
+    await testInfo.attach('tab-trail', { body: record, contentType: 'application/json' });
+    expect(outside).toEqual([]);
+    expect(trail.filter((stop) => !stop.inside && stop.tag !== 'body')).toEqual([]);
+    // It comes round to the first kind, with no more than one stop at `body` in a round.
+    const rounds = trail.map((stop) => (stop.first ? '|' : stop.inside ? '.' : 'b')).join('');
+    expect(rounds).toContain('|');
+    expect(rounds).not.toMatch(/b[^|]*b/);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeHidden();
+    await expect(control(page)).toBeFocused();
+  });
+}
 
 test('shows the notice above Send and gives the text area the notice and the count as its description', async ({
   page,

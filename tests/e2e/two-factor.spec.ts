@@ -53,9 +53,10 @@ const part = (page: Page) => page.getByRole('region', { name: 'Two-factor authen
  */
 async function expectShortLabel(button: Locator, seen: string, rest: string) {
   await expect(button).toHaveAccessibleName(`${seen} ${rest}`);
-  expect(await button.evaluate((element) => element.firstChild?.textContent)).toBe(seen);
-  const hidden = button.locator('span');
-  await expect(hidden).toHaveText(rest);
+  // What is shown, and not what is in the button: a pending label is in it too, not drawn until it is needed.
+  await expect(button).toHaveText(`${seen} ${rest}`, { useInnerText: true });
+  const hidden = button.getByText(rest, { exact: true });
+  expect(await hidden.evaluate((element) => element.previousSibling?.textContent)).toBe(seen);
   const box = await hidden.boundingBox();
   expect(box!.width).toBeLessThanOrEqual(1);
   expect(box!.height).toBeLessThanOrEqual(1);

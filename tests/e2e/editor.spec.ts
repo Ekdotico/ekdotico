@@ -1115,8 +1115,10 @@ test('the slash palette opens where the requirement says, filters by name and al
   // A slash that follows a space is a new request; one that follows a letter is none.
   await page.keyboard.type(' /');
   await expect(rows(page)).toHaveCount(LISTED.length);
-  // FR-ED-10: "or clicks outside it".
-  await page.getByRole('heading', { level: 1 }).click();
+  // FR-ED-10: "or clicks outside it". At the window's left edge, beside the column the list stands in: the list
+  // is tall enough to cover the title above a short text.
+  await page.mouse.click(5, page.viewportSize()!.height / 2);
+  await expect(doc).not.toBeFocused();
   await expect(list).toBeHidden();
   await expect(doc).toHaveText('/OLq /');
   await placeAtEnd(last);
