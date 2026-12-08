@@ -5437,13 +5437,19 @@ const lineStarts = (block: Locator) =>
   });
 
 // The package sets `white-space: pre-wrap` on the editor over the `break-spaces` that Tiptap injects (Domico
-// 0.53.0). Long runs of spaces tell the two apart at any width and in any font: where they wrap, they begin lines.
+// 0.53.0). The lines tell the two apart only where the browser hyphenates, which one without dictionaries does
+// not, so the value itself is held as well.
 test('no line of the text begins with a space', async ({ page }) => {
   await enter(page);
   await openNew(page);
+  await expect(text(page)).toHaveCSS('white-space', 'pre-wrap');
   await text(page).focus();
-  await page.keyboard.insertText(`letters${' '.repeat(12)}`.repeat(30).trimEnd());
-  for (const width of [320, 390, 768, 1280]) {
+  await page.keyboard.insertText(
+    'the letters from the archive were read twice by two readers who did not know of each other '
+      .repeat(6)
+      .trimEnd(),
+  );
+  for (const width of [390, 414, 540, 1024]) {
     await page.setViewportSize({ width, height: 800 });
     const found = await lineStarts(text(page).locator(':scope > p').first());
     expect(found.lines, `lines at ${width}px`).toBeGreaterThan(3);
