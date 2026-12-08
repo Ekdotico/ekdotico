@@ -338,10 +338,18 @@ test('the target of a marker does not take a click aimed at the words beside it,
   expect(stolen, measured.join('\n')).toEqual([]);
 });
 
-/** `arrow` where the package draws the arrow of a link, which it does with background images, else `none`. */
+/**
+ * `arrow` where the package draws the arrow of a link, else `none`. Both of these have to hold:
+ * the `::after` is generated, because a classless link to a path on the site is given the image wherever it stands;
+ * and it has a background image, because the editor's links generate one that holds the new-tab notice alone.
+ * It would also say `arrow` of a link to a path in the editable text, with nothing drawn; the editor takes none.
+ */
 const arrows = (links: Locator) =>
   links.evaluateAll((all) =>
-    all.map((each) => (getComputedStyle(each, '::after').backgroundImage === 'none' ? 'none' : 'arrow')),
+    all.map((each) => {
+      const after = getComputedStyle(each, '::after');
+      return after.content !== 'none' && after.backgroundImage !== 'none' ? 'arrow' : 'none';
+    }),
   );
 
 /** What holds the focus of the page: its name where it has one, else its role or its tag. */
