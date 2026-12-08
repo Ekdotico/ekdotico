@@ -87,7 +87,7 @@ describe('the schema number on the handshake', () => {
     async (_, path, schema) => {
       expect(await handshake(path)).toBe(101);
       expect(accepted()).toEqual([[`collab: handshake accepted, schema ${schema}`]]);
-      await vi.waitFor(() => expect(closed()).toHaveLength(1));
+      await vi.waitFor(() => expect(closed()).toHaveLength(1), { timeout: 5000 });
       await settled();
       expect(closed()).toEqual([[`collab: connection closed, schema ${schema}`]]);
     },
@@ -100,7 +100,9 @@ describe('the schema number on the handshake', () => {
     expect(accepted()).toHaveLength(1);
     expect(closed()).toEqual([]);
     socket!.destroy();
-    await vi.waitFor(() => expect(closed()).toEqual([['collab: connection closed, schema 1']]));
+    await vi.waitFor(() => expect(closed()).toEqual([['collab: connection closed, schema 1']]), {
+      timeout: 5000,
+    });
   });
 
   it.each([

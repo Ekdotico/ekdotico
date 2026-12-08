@@ -203,7 +203,7 @@ function CodeBlockView({ node, updateAttributes, editor, decorations, getPos }: 
 
 // ── Callout (FR-ED-04) ──────────────────────────────────────────────────────
 
-const CALLOUTS = {
+export const CALLOUTS = {
   note: { label: 'Note', Icon: StickyNoteIcon },
   warning: { label: 'Warning', Icon: TriangleAlertIcon },
   tip: { label: 'Tip', Icon: LightbulbIcon },
@@ -510,8 +510,8 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
 // The lines of a table (the /4 adoption, row v4-table-lines): its own rules at its head and foot (`frame`), and the
 // style of every line it draws, its rules and its cells' borders (`lineStyle`). The schema alone in this release:
 // nothing in the interface sets either (row v4-rollout-two-releases).
-const TABLE_FRAMES = ['both', 'top', 'bottom', 'none'] as const;
-const TABLE_LINE_STYLES = ['solid', 'dashed', 'dotted', 'double'] as const;
+export const TABLE_FRAMES = ['both', 'top', 'bottom', 'none'] as const;
+export const TABLE_LINE_STYLES = ['solid', 'dashed', 'dotted', 'double'] as const;
 /** What a table draws: a stored value, or the default where none is stored. */
 const tableFrame = (given: unknown) => oneOf(TABLE_FRAMES, given) ?? 'both';
 const tableLineStyle = (given: unknown) => oneOf(TABLE_LINE_STYLES, given) ?? 'solid';
@@ -637,14 +637,14 @@ const ImageBlock = Node.create<{ documentId: string | null; unreferencedDays: nu
 // The bounds are this file's: the Docs give none (reported for the register).
 // Those of a table, and of the tables in its cells, are ./table-bounds.ts.
 /** The most cells one cell may span, each way. */
-const SPAN_MOST = 100;
+export const SPAN_MOST = 100;
 export { TABLE_MOST };
 /** The widest column a cell may ask for, in CSS pixels. */
-const WIDTH_MOST = 2000;
+export const WIDTH_MOST = 2000;
 /** The highest number an ordered list may start at. */
-const START_MOST = 9999;
-const LIST_TYPES: readonly unknown[] = ['1', 'a', 'A', 'i', 'I'];
-const ALIGNMENTS: readonly unknown[] = ['left', 'center', 'right'];
+export const START_MOST = 9999;
+export const LIST_TYPES: readonly unknown[] = ['1', 'a', 'A', 'i', 'I'];
+export const CELL_ALIGNMENTS: readonly unknown[] = ['left', 'center', 'right'];
 
 /** A whole number from `least` to `most`, or `otherwise`. A number written as text is not one. */
 const whole = (given: unknown, least: number, most: number, otherwise: number): number =>
@@ -663,7 +663,7 @@ const CELL: Record<string, Rule> = {
     given.every((width) => whole(width, 0, WIDTH_MOST, -1) === width)
       ? [...given]
       : null,
-  align: (given) => (ALIGNMENTS.includes(given) ? given : null),
+  align: (given) => (CELL_ALIGNMENTS.includes(given) ? given : null),
   // The sides of the cell that carry a border, in the order top, right, bottom, left ("" for none); null keeps
   // the table's own rules (row v4-table-lines).
   borders: (given) => (typeof given === 'string' && /^t?r?b?l?$/.test(given) ? given : null),
@@ -682,7 +682,7 @@ function borderedCell(this: { parent?: (() => Attributes) | null }): Attributes 
 }
 
 /** The tallest a row may be set, in CSS pixels. */
-const HEIGHT_MOST = 2000;
+export const HEIGHT_MOST = 2000;
 
 /** A paragraph's or a heading's layout (./text-style.ts), each a name from its list and none otherwise; and its language (./languages.ts). */
 const LAYOUT: Record<string, Rule> = {
