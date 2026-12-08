@@ -5413,3 +5413,40 @@ test('each entry of the contents list leads to its heading, for an Editor and a 
   }
   await other.close();
 });
+
+/** How many lines the block is set in, and how many of them begin with a space. */
+const lineStarts = (block: Locator) =>
+  block.evaluate((element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let top = -Infinity;
+    let lines = 0;
+    let spaced = 0;
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      for (let at = 0; at < node.length; at += 1) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const box = range.getClientRects()[0];
+        if (!box || box.top < top + box.height / 2) continue;
+        top = box.top;
+        lines += 1;
+        if (node.data[at] === ' ') spaced += 1;
+      }
+    }
+    return { lines, spaced };
+  });
+
+// The package sets `white-space: pre-wrap` on the editor over the `break-spaces` that Tiptap injects (Domico
+// 0.53.0). Long runs of spaces tell the two apart at any width and in any font: where they wrap, they begin lines.
+test('no line of the text begins with a space', async ({ page }) => {
+  await enter(page);
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.insertText(`letters${' '.repeat(12)}`.repeat(30).trimEnd());
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const found = await lineStarts(text(page).locator(':scope > p').first());
+    expect(found.lines, `lines at ${width}px`).toBeGreaterThan(3);
+    expect(found.spaced, `lines that begin with a space at ${width}px`).toBe(0);
+  }
+});
