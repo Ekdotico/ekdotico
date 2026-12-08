@@ -28,7 +28,19 @@ export const COLLAB_PATH = '/collab';
  * of this release differently: a node, mark or attribute added, removed or
  * renamed; an attribute's accepted values or its default changed
  * (`ATTRIBUTE_RULES`, `addAttributes`); or a node's allowed content changed.
- * The fingerprint test in tests/unit/editor-schema.test.ts fails until it is.
+ * The fingerprint test in tests/unit/editor-schema.test.ts ("is the one its
+ * schema number was given for") fails for a change to a name, a default, a
+ * group, a content expression, a value list or bound named in its `LISTS`,
+ * `BOUNDS` or `LENGTHS`, or what a rule makes of one of its probes. It cannot
+ * see, and these are for the reviewer of the change:
+ * - a rule that changes which free-form values it accepts (a link's address,
+ *   an image's or a footnote's identifier);
+ * - a string value written inside a rule and not in an exported list (the
+ *   ordered list's `type` accepting `'x'` passes it);
+ * - a list or bound added later and not named in `LISTS`, `BOUNDS` or
+ *   `LENGTHS`;
+ * - what lies outside the specs and the rules: a plugin or a paste handler
+ *   that rewrites content, or the order of the schema's nodes.
  */
 export const SCHEMA = 1;
 

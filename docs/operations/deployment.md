@@ -112,15 +112,30 @@ A document page sends, on the collaboration handshake, the number of the documen
 - `collab: handshake accepted, schema <n>`: a socket was accepted. `<n>` is the number the page sent, or `null` for a page of a release before the number. No user, document or address is written.
 - `collab: connection closed, schema <n>`: that socket closed.
 
-**Read them as open sockets, not as a count of lines.** A page writes one line when it connects and nothing more while it stays connected, so a page left open on a desk writes `schema null` once at a restart and then nothing for days. A count of `schema null` lines, or a week without one, does not show that the old pages have gone. What does is the sockets open now for each schema: its accepted lines less its closed lines since the server last started, the last `collaboration server listening` line. As root, or a user in the group `systemd-journal`:
+**Read them as connected sockets, not as a count of lines.** A page writes one line when it connects and nothing more while it stays connected, so a page left open on a desk writes `schema null` once at a restart and then nothing for days. A count of `schema null` lines alone does not show that the old pages have gone. The sockets connected now for each schema are its accepted lines less its closed lines since the server last started, the last `collaboration server listening` line. As root, or a user in the group `systemd-journal`:
 
 ```sh
-start="$(journalctl -u ekdotico-collab.service -o short-unix --no-pager | grep 'collaboration server listening' | tail -n 1 | cut -d. -f1)"
-journalctl -u ekdotico-collab.service --since "@$start" -o cat --no-pager \
-  | awk '/^collab: handshake accepted, schema / { open[$NF]++ } /^collab: connection closed, schema / { open[$NF]-- } END { for (s in open) print "schema " s ": " open[s] " open" }'
+journalctl -u ekdotico-collab.service -o cat --no-pager \
+  | awk '/^collaboration server listening/ { split("", open); started = 1 } /^collab: handshake accepted, schema / { open[$NF]++ } /^collab: connection closed, schema / { open[$NF]-- } END { if (!started) { print "no start line in the journal: the count cannot be made"; exit 1 } if (!("null" in open)) open["null"] = 0; for (s in open) print "schema " s ": " open[s] " open" }'
 ```
 
-`schema null: 0 open` is the reading that the old pages have gone. The journal keeps 30 days (item 5 of the rules above). If the server has run longer than that, its start line is gone and the count cannot be made: restart `ekdotico-collab.service` alone, which makes every open page connect again and name its schema within a minute, and count after it. That restart is a gap of some seconds for everyone, and is stated before it is done. The measurement scripts (`scripts/measure/`) send the number of the build they come from. nginx's access log writes `$uri`, which has no query, so the number is in the journal alone.
+It counts from the last start line, so a close that the stopped server wrote in the same second as the new start is not counted. It always prints the `null` row, and with no start line it says so and exits 1.
+
+**Connected is not the same as open.** A page on a laptop that is asleep, or in a phone's browser in the background, has no socket: the server closed it when its pings went unanswered. It counts as gone, and it connects again on waking, with its old schema. So the old pages have gone only when both of these hold, and the team has been asked to reload every open document page:
+
+- the command above prints `schema null: 0 open`;
+- no page of a release before the number has connected in the last seven days, which this prints as `schema null handshakes in seven days: 0 of <n>`:
+
+  ```sh
+  journalctl -u ekdotico-collab.service --since -7d -o cat --no-pager \
+    | awk '/^collab: handshake accepted, schema / { all++; if ($NF == "null") old++ } END { if (!all) { print "no handshake read in seven days: check access to the journal"; exit 1 } print "schema null handshakes in seven days: " old + 0 " of " all }'
+  ```
+
+  `<n>` is every handshake it read in the seven days. Where it read none, it says so and exits 1: a team that uses the editor makes handshakes every day, so none at all most likely means the journal was not read (the user is not root and not in the group `systemd-journal`). Either way it cannot say that the old pages have gone.
+
+This is as far as the server can see. A device asleep for longer than seven days, holding a page of a release before the number that its owner did not reload, is not seen by either reading, and it writes with its old schema when it wakes. Nobody is refused for the number (the owner's answer to `v4w1-stale-tab-signal`), so that page is let in.
+
+The journal keeps 30 days (item 5 of the rules above). If the server has run longer than that, its start line is gone and the count cannot be made: restart `ekdotico-collab.service` alone, which makes every connected page connect again and name its schema, and count five minutes after it. Five, not one: a page tries again with a growing pause, and browsers slow the timers of a tab that is hidden (Chrome to once a minute after five minutes hidden). That restart is a gap of some seconds for everyone, and is stated before it is done. The measurement scripts (`scripts/measure/`) send the number of the build they come from. nginx's access log writes `$uri`, which has no query, so the number is in the journal alone.
 
 ## Deleted accounts
 

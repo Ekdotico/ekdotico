@@ -19,7 +19,16 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
+  CELL_ALIGNMENTS,
   ATTRIBUTE_RULES,
+  CALLOUTS,
+  HEIGHT_MOST,
+  LIST_TYPES,
+  SPAN_MOST,
+  START_MOST,
+  TABLE_FRAMES,
+  TABLE_LINE_STYLES,
+  WIDTH_MOST,
   TABLE_MOST,
   closeSchema,
   arrives,
@@ -38,7 +47,26 @@ import {
   limitRefusal,
   overLimits,
 } from '../../src/app/(app)/documents/[id]/block-limits.ts';
+import { LANGUAGE_TAGS } from '../../src/app/(app)/documents/[id]/languages.ts';
+import {
+  ALIGNMENTS as TEXT_ALIGNMENTS,
+  FIRST_LINES,
+  FONT_FACES,
+  FONT_SIZES,
+  HIGHLIGHT_TONES,
+  INDENTS,
+  LINE_SPACINGS,
+  SPACES_AFTER,
+  TEXT_TONES,
+} from '../../src/app/(app)/documents/[id]/text-style.ts';
 import { SCHEMA } from '../../src/lib/collab/protocol.ts';
+import { LANGUAGES } from '../../src/lib/editor/code-languages.ts';
+import {
+  IMAGE_ALT_MOST,
+  IMAGE_CAPTION_MOST,
+  IMAGE_WIDTH_LEAST,
+  IMAGE_WIDTH_MOST,
+} from '../../src/lib/images/node.ts';
 import { LIMITS, shapeOf } from '../../src/lib/collab/shape.ts';
 import { REMOVED } from '../../src/app/(app)/documents/[id]/shortcuts.ts';
 import { SLASH_COMMANDS } from '../../src/lib/editor/slash-commands.ts';
@@ -198,30 +226,45 @@ describe('the attributes of the schema', () => {
   // Question v4w1-stale-tab-signal: the number a tab sends on the handshake
   // (`SCHEMA`, src/lib/collab/protocol.ts) is raised whenever a tab of the
   // release before would write a document differently. A fingerprint of what
-  // decides that: each node's content and marks, and each attribute's default
-  // and what its rule makes of a fixed list of values.
+  // decides that: the value lists and bounds the rules read; each node's
+  // group, content, marks, and whether it is inline or an atom; each mark's
+  // group and what it excludes; and each attribute's default and what its rule
+  // makes of every listed value, each bound and the number past it, a text at
+  // each length bound and one past it, the cell's border letters, and a few
+  // values of the wrong kind. A numeric bound written inside a rule (the
+  // heading's levels, the depth of a table of contents) is seen through the
+  // numbers 0 to 5. What it cannot see is listed on `SCHEMA` in
+  // src/lib/collab/protocol.ts: a string value written inside a rule, for one
+  // (`orderedList.type` accepting `'x'` passes it).
   it('is the one its schema number was given for', () => {
+    const LISTS = {
+      TEXT_ALIGNMENTS,
+      LINE_SPACINGS,
+      SPACES_AFTER,
+      INDENTS,
+      FIRST_LINES,
+      TEXT_TONES,
+      HIGHLIGHT_TONES,
+      FONT_FACES,
+      FONT_SIZES,
+      LANGUAGE_TAGS,
+      TABLE_FRAMES,
+      TABLE_LINE_STYLES,
+      LIST_TYPES,
+      CELL_ALIGNMENTS,
+      CALLOUTS: Object.keys(CALLOUTS),
+      CODE_LANGUAGES: Object.keys(LANGUAGES),
+    };
+    const BOUNDS = { SPAN_MOST, WIDTH_MOST, START_MOST, HEIGHT_MOST, IMAGE_WIDTH_LEAST, IMAGE_WIDTH_MOST };
+    const LENGTHS = { IMAGE_ALT_MOST, IMAGE_CAPTION_MOST };
     const PROBES = [
-      ...[undefined, null, '', 0, 1, 2, 3, 40, 2000, 2001, -1, 1.5, true, false, [50], { a: 1 }],
-      ...['left', 'center', 'right', 'justify', 'both', 'top', 'bottom', 'none', 'outer', 'solid', 'dashed'],
-      ...[
-        'dotted',
-        'double',
-        'single',
-        '1',
-        '1.5',
-        '2',
-        'small',
-        'large',
-        'en',
-        'el',
-        'fr',
-        'de',
-        'it',
-        'es',
-      ],
-      ...['yellow', 'green', 'red', 'blue', 'grey', 'serif', 'sans', 'mono', 'a', 'A', 'i', 'I', 'info'],
-      ...['warning', 'typescript', 'plaintext', 'https://example.com/a', '0123456789abcdef01234567', 'tr'],
+      ...[undefined, null, '', -1, 0, 1, 2, 3, 4, 5, 1.5, '1.5', true, false, { a: 1 }, 'tr', 'outer'],
+      ...['https://example.com/a', '0123456789abcdef01234567'],
+      // The cell's border pattern, and the least of a column's width.
+      ...['trbl', 'b', 'l', 'lt', [0], [-1]],
+      ...Object.values(LISTS).flat(),
+      ...Object.values(BOUNDS).flatMap((most) => [most - 1, most, most + 1, [most], [most + 1]]),
+      ...Object.values(LENGTHS).flatMap((most) => ['x'.repeat(most), 'x'.repeat(most + 1)]),
     ];
     const attrsOf = (name: string, node: boolean, spec: Record<string, { default?: unknown }> = {}) =>
       Object.keys(spec)
@@ -232,19 +275,30 @@ describe('the attributes of the schema', () => {
           PROBES.map((probe) => made(name, node, { [key]: probe })[key]),
         ]);
     const print = JSON.stringify([
+      LISTS,
+      BOUNDS,
+      LENGTHS,
       Object.values(schema.nodes)
         .map(({ name, spec }) => [
           name,
+          spec.group ?? '',
+          Boolean(spec.inline),
+          Boolean(spec.atom),
           spec.content ?? '',
           spec.marks ?? null,
           attrsOf(name, true, spec.attrs),
         ])
         .sort(),
       Object.values(schema.marks)
-        .map(({ name, spec }) => [name, spec.excludes ?? null, attrsOf(name, false, spec.attrs)])
+        .map(({ name, spec }) => [
+          name,
+          spec.group ?? '',
+          spec.excludes ?? null,
+          attrsOf(name, false, spec.attrs),
+        ])
         .sort(),
     ]);
-    const KNOWN: Record<number, string> = { 1: '06babb70f170b4b4' };
+    const KNOWN: Record<number, string> = { 1: 'a893d63fd37378e0' };
     expect(
       createHash('sha256').update(print).digest('hex').slice(0, 16),
       'The schema changed: raise SCHEMA in src/lib/collab/protocol.ts by one and add the new fingerprint here under it',
