@@ -32,11 +32,20 @@ describe('the account menu', () => {
     expect(items(true)).toEqual(['Account settings', 'Appearance', 'Send feedback', 'Sign out']);
   });
 
-  it('is opened by a button named for the account', () => {
-    const markup = renderToStaticMarkup(
-      createElement(ShellHeader, { feedback: false, name: 'Eleni Markou' }),
-    );
-    expect(markup).toMatch(/<button[^>]*aria-label="Account: Eleni Markou"/);
+  // WCAG 2.5.3: a person who speaks to the page says what they see on the button, which is the avatar's letters, so
+  // the name begins with exactly those. A name that is missing reaches the header as an empty one (./layout.tsx):
+  // the picture is then blank, and the name says what the button is for.
+  it.each([
+    ['of two words', 'Eleni Markou', 'EM', 'EM Account: Eleni Markou'],
+    ['of one word', 'eleni', 'E', 'E Account: eleni'],
+    ['in Greek', 'Μαρία Παπαδοπούλου', 'ΜΠ', 'ΜΠ Account: Μαρία Παπαδοπούλου'],
+    // A space at either end is no part of a computed name.
+    ['that is empty or missing', '', '', ' Account: '],
+    ['of spaces alone', '  ', '', ' Account:   '],
+  ])('is opened by a button named for the account, for a name %s', (_, name, letters, label) => {
+    const markup = renderToStaticMarkup(createElement(ShellHeader, { feedback: false, name }));
+    expect(markup).toContain(`<span class="ekd-avatar-letters">${letters}</span>`);
+    expect(markup.match(/<button[^>]*aria-label="([^"]*Account:[^"]*)"/)?.[1]).toBe(label);
   });
 
   it("hangs the package's one appearance panel from that button, with no trigger of its own", () => {

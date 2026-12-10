@@ -3,7 +3,15 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { Avatar, Badge, ButtonLink, FormFault, Logo, MenuButton } from '@ekdotico/domico/components';
+import {
+  Avatar,
+  avatarInitials,
+  Badge,
+  ButtonLink,
+  FormFault,
+  Logo,
+  MenuButton,
+} from '@ekdotico/domico/components';
 import {
   BellIcon,
   FilesIcon,
@@ -191,7 +199,8 @@ export function ShellHeader({ feedback, name }: { feedback: boolean; name: strin
                 variant="quiet"
                 align="end"
                 label={<Avatar name={name} collaboratorSlot={1} size="sm" decorative />}
-                aria-label={SHELL_TEXT.account(name)}
+                // WCAG 2.5.3: the name begins with the letters the picture shows, from the function that draws them.
+                aria-label={`${avatarInitials(name)} ${SHELL_TEXT.account(name)}`}
                 disabled={!ready}
                 items={[
                   {

@@ -4,7 +4,7 @@
 // the intake (tests/e2e/intake-server.ts) in place of Praktico's host. The answers of `POST /api/feedback` are the test's
 // own (`page.route`), so nothing reaches the intake at all. What it cannot cover: a real screen reader, which no browser test can.
 import { expect, test, type Page } from './fixtures.ts';
-import { newPerson, signUp, accountMenu } from './account.ts';
+import { newPerson, signUp, accountMenu, ACCOUNT_BUTTON } from './account.ts';
 import { WIDGET_TEXT } from '../../src/lib/feedback/widget.ts';
 
 test.skip(process.env.E2E_FEEDBACK_WIDGET !== '1', 'the switch is off in this environment');
@@ -25,7 +25,7 @@ async function enter(page: Page, { acknowledged = true }: { acknowledged?: boole
   }
 }
 
-const control = (page: Page) => page.getByRole('button', { name: /^Account: / });
+const control = (page: Page) => page.getByRole('button', { name: ACCOUNT_BUTTON });
 const open = (page: Page) => accountMenu(page, WIDGET_TEXT.control);
 const dialog = (page: Page) => page.getByRole('dialog', { name: WIDGET_TEXT.title });
 const answer = (page: Page, status: number, body: unknown, headers: Record<string, string> = {}) =>

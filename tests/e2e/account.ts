@@ -262,15 +262,18 @@ export async function screens(page: Page, name: string): Promise<void> {
   await page.setViewportSize(size);
 }
 
+/** The account button's name: the letters of its picture, then `Account: {name}` (WCAG 2.5.3). */
+export const ACCOUNT_BUTTON = /^\S+ Account: /;
+
 /** D645: the account settings, the appearance, the feedback and Sign out are in the account menu. */
 export async function accountMenu(page: Page, item: string) {
-  await page.getByRole('button', { name: /^Account: / }).click();
+  await page.getByRole('button', { name: ACCOUNT_BUTTON }).click();
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
 /** Signs out: from the account menu, or by the button of a screen that stands in place of a page. */
 export async function signOut(page: Page) {
-  const account = page.getByRole('button', { name: /^Account: / });
+  const account = page.getByRole('button', { name: ACCOUNT_BUTTON });
   const own = page.getByRole('button', { name: 'Sign out', exact: true });
   await expect(account.or(own)).toBeVisible();
   if (await account.isVisible()) await accountMenu(page, 'Sign out');

@@ -15,6 +15,7 @@ import {
   watchOrigins,
   signOut,
   accountMenu,
+  ACCOUNT_BUTTON,
 } from './account.ts';
 import { APP_ORIGIN } from './origin.ts';
 import { shown } from './shown.ts';
@@ -352,7 +353,7 @@ test('a sign-out is held while it waits, and a refusal is stated under the bar u
     await waiting;
     await route.fulfill({ status: 500, json: { error: { code: 'internal', message: SERVER_FAULT } } });
   });
-  const account = page.getByRole('button', { name: /^Account: / });
+  const account = page.getByRole('button', { name: ACCOUNT_BUTTON });
   const out = page.getByRole('menuitem', { name: 'Sign out', exact: true });
 
   await accountMenu(page, 'Sign out');
