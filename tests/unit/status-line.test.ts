@@ -82,11 +82,19 @@ function page(lineHeight: number) {
     'status-room': room,
     'main-content': main,
   };
+  // Anything else the code looks up, the editor's root for one, is an element of its own, so a write to it is seen.
+  const strays: ReturnType<typeof element>[] = [];
+  const stray = () => {
+    const each = element(0);
+    strays.push(each);
+    return each;
+  };
   vi.stubGlobal('document', {
     documentElement: root,
     body,
-    querySelector: () => bar,
-    getElementById: (id: string) => byId[id],
+    querySelector: (selector: string) => (selector === 'header[data-page-bar]' ? bar : stray()),
+    querySelectorAll: () => [stray()],
+    getElementById: (id: string) => byId[id] ?? stray(),
   });
   vi.stubGlobal(
     'ResizeObserver',
@@ -95,7 +103,7 @@ function page(lineHeight: number) {
       disconnect() {}
     },
   );
-  return { root, body, main, room };
+  return { root, body, main, bar, line, room, strays };
 }
 
 describe('the line', () => {
@@ -141,13 +149,16 @@ describe('the line', () => {
   it('holds its height at desktop widths when the counts take two rows', () => {
     const css = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
     expect(css).toMatch(/\.inner \{[^}]*min-block-size: var\(--sp-7\);/);
-    expect(css).toMatch(/@media \(min-width: 760px\) \{\s*\.list \{\s*line-height: var\(--sp-4\);/);
+    // Of the text's own size, and not a fixed length: at 200% text the rows of a fixed 16px were drawn over each other.
+    expect(css).toMatch(/@media \(min-width: 760px\) \{\s*\.list \{\s*line-height: calc\(16 \/ 13\);/);
   });
 
   // With no least width the counts' column was 0px beside a long sentence, and the counts were drawn over it.
   it('keeps the counts a share of the row beside a long sentence', () => {
     const css = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
     expect(css).toMatch(/\.inner \{[^}]*grid-template-columns: minmax\(30%, 1fr\) auto;/);
+    // A count too wide for the column, at a large text size, breaks inside it and is not drawn past it.
+    expect(css).not.toContain('nowrap');
   });
 
   // Two faults pin this. A page opened at a heading's address lost it where the margin or padding of anything around
@@ -155,12 +166,13 @@ describe('the line', () => {
   // inherited by every element: in a table of 10,000 cells each write restyled them all, twice at every key. So the
   // two things written are the root's scroll padding and the height of one empty box after the document.
   it('makes its room by the height of one empty box after the document, and styles nothing around the text', () => {
-    const { root, body, main, room } = page(33);
+    const { root, body, main, bar, line, room, strays } = page(33);
     const done = keepClearOfBars();
     expect(room.style.blockSize).toBe('33px');
     expect(Object.keys(root.style)).toEqual(['setProperty', 'scrollPaddingBlockEnd']);
-    for (const each of [body, main]) expect(Object.keys(each.style)).toEqual(['setProperty']);
-    for (const each of [root, body, main, room]) expect(each.style.setProperty).not.toHaveBeenCalled();
+    const others = [body, main, bar, line, ...strays];
+    for (const each of others) expect(Object.keys(each.style)).toEqual(['setProperty']);
+    for (const each of [root, room, ...others]) expect(each.style.setProperty).not.toHaveBeenCalled();
     done();
     expect(room.style.blockSize).toBe('');
     vi.unstubAllGlobals();

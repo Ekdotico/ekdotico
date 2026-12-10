@@ -5543,25 +5543,47 @@ test('the status line keeps the counts clear of the longest sentence', async ({ 
     timeout: 20_000,
   });
   await expect(page.locator('#document-counts')).toContainText('11 words');
-  for (const width of [760, 1440]) {
-    await page.setViewportSize({ width, height: 800 });
-    const found = await page.evaluate(() => {
-      const of = (element: Element) => element.getBoundingClientRect();
-      const within = (inner: DOMRect, outer: DOMRect) =>
-        inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
-      const counts = of(document.getElementById('document-counts')!);
-      const words = of(document.querySelector('#sync-status button')!);
-      const items = [...document.querySelectorAll('#document-counts li')];
-      return {
-        over: items.filter((item) => of(item).right > words.left).length,
-        outside: items.filter((item) => {
+  // At the text's own size, and at 200% of it (WCAG 1.4.4).
+  for (const size of [100, 200]) {
+    await page.evaluate((size) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`html { font-size: ${size}% !important; }`);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    }, size);
+    for (const width of [760, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const found = await page.evaluate(() => {
+        const of = (element: Element) => element.getBoundingClientRect();
+        const within = (inner: DOMRect, outer: DOMRect) =>
+          inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+        const line = of(document.getElementById('status-line')!);
+        const counts = of(document.getElementById('document-counts')!);
+        const words = of(document.querySelector('#sync-status button')!);
+        const items = [...document.querySelectorAll('#document-counts li')];
+        const drawn = items.map((item) => {
           const range = document.createRange();
           range.selectNodeContents(item);
-          return !within(range.getBoundingClientRect(), of(item)) || !within(of(item), counts);
-        }).length,
-        rows: new Set(items.map((item) => Math.round(of(item).top))).size,
-      };
-    });
-    expect(found, `at ${width}px`).toEqual({ over: 0, outside: 0, rows: 2 });
+          return range.getBoundingClientRect();
+        });
+        // A box of text may stand a pixel or two proud of its row.
+        const meet = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2;
+        return {
+          over: items.filter((item) => of(item).right > words.left).length,
+          outside: items.filter((item, at) => !within(drawn[at]!, of(item)) || !within(of(item), counts))
+            .length,
+          crossed: drawn.filter((one, at) => drawn.slice(at + 1).some((other) => meet(one, other))).length,
+          cut: drawn.filter((one) => one.top < line.top - 2 || one.bottom > line.bottom + 2).length,
+          rows: new Set(items.map((item) => Math.round(of(item).top))).size,
+        };
+      });
+      expect(found, `at ${width}px, text at ${size}%`).toEqual({
+        over: 0,
+        outside: 0,
+        crossed: 0,
+        cut: 0,
+        rows: size === 100 ? 2 : expect.any(Number),
+      });
+    }
   }
 });

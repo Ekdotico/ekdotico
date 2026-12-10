@@ -1,6 +1,6 @@
 /* The status line of a document (D646), fixed to the foot of the window as the prototype /4 draws it: the
    counts at the sheet's start edge, the status of the connection at its end edge. In the package's tokens;
-   the literals are `1px`, the width of a rule, and the counts' share of the row. */
+   the literals are `1px`, the width of a rule, the counts' share of the row, and their leading. */
 
 .line {
   position: fixed;
@@ -48,7 +48,6 @@
   padding: var(--sp-0);
   list-style: none;
   color: var(--fg-3);
-  white-space: nowrap;
 }
 
 .sync {
@@ -59,11 +58,12 @@
   text-align: start;
 }
 
-/* The unsent sentence takes the counts onto a second row, at every key. Two rows of 16px are as high as the
-   status (`--sp-7`), so the line keeps its height, and the page its room for it. */
+/* The unsent sentence takes the counts onto a second row, at every key. Two rows of 16px at the text's 13px are as
+   high as the status (`--sp-7`), so the line keeps its height, and the page its room for it. A share of the text's
+   size and not a length, so that the rows grow with the text (WCAG 1.4.4). */
 @media (min-width: 760px) {
   .list {
-    line-height: var(--sp-4);
+    line-height: calc(16 / 13);
   }
 }
 
