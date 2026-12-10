@@ -227,7 +227,8 @@ test.describe('the account settings', () => {
       'Sessions',
       'Delete account',
     ]);
-    const sessions = page.getByRole('main').getByRole('listitem');
+    // The sessions' own list, by its section: the foot of the page has a list too, of the typefaces' licences.
+    const sessions = page.getByRole('region', { name: 'Sessions' }).getByRole('listitem');
     await expect(sessions).toHaveCount(2);
     // Which one is in use, in words; the browser and the system; no network address.
     await expect(sessions.filter({ hasText: 'This session' })).toHaveCount(1);
