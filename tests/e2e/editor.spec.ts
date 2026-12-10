@@ -1037,18 +1037,34 @@ test('the slash palette opens where the requirement says, filters by name and al
     page.getByRole('status').filter({ hasText: `${LISTED.length} blocks. Text first.` }),
   ).toBeAttached();
 
-  // FR-ED-11: "a maximum of eight results at a time and shall be scrollable".
-  const whole = () =>
+  // FR-ED-11: "a maximum of eight results at a time and shall be scrollable". The list keeps between the top bar
+  // and the status line, and shows fewer where that room cannot hold eight.
+  const shown = () =>
     list.evaluate((element) => {
       const box = element.getBoundingClientRect();
-      return [...element.querySelectorAll('[role="option"]')].filter((row) => {
-        const each = row.getBoundingClientRect();
-        return each.top >= box.top - 1 && each.bottom <= box.bottom + 1;
-      }).length;
+      const bar = document.querySelector('header[data-page-bar]')!.getBoundingClientRect().bottom;
+      const line = document.getElementById('status-line')!.getBoundingClientRect().top;
+      const whole = [...element.querySelectorAll('[role="option"]')]
+        .map((row) => row.getBoundingClientRect())
+        .filter((row) => row.top >= box.top - 1 && row.bottom <= box.bottom + 1);
+      return {
+        rows: whole.length,
+        clear: whole.every((row) => row.top >= bar && row.bottom <= line),
+        scrolls: element.scrollHeight > element.clientHeight,
+      };
     });
-  expect(await whole()).toBe(8);
-  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  // In this window, 720px high, there is room for seven.
+  const low = await shown();
+  expect(low.rows).toBeGreaterThanOrEqual(7);
+  expect(low.rows).toBeLessThanOrEqual(8);
+  expect(low).toMatchObject({ clear: true, scrolls: true });
   await expect(rows(page).nth(LISTED.length - 1)).not.toBeInViewport();
+  // Eight where there is room for them.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 800 });
+  await expect.poll(shown).toEqual({ rows: 8, clear: true, scrolls: true });
+  await page.setViewportSize(size);
+  await expect.poll(async () => (await shown()).clear).toBe(true);
 
   // The arrow keys move in the list, and the text then names the row; the cursor does not move.
   await page.keyboard.press('ArrowDown');

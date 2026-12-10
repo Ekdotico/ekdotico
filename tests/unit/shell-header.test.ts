@@ -85,10 +85,17 @@ describe('the stylesheet of the bar', () => {
     }
   });
 
-  it('is sticky, one bar high, by the token', () => {
+  it('is sticky, and the token is its whole height, its rule included', () => {
     expect(css).toMatch(/\.top \{\s*position: sticky;/);
-    expect(css).toContain('min-block-size: var(--topbar-h)');
-    expect(readFileSync('src/app/scale.css', 'utf8')).toContain('--topbar-h: calc(52px * var(--scale));');
+    expect(css).toContain('min-block-size: calc(var(--topbar-h) - 1px)');
+    expect(readFileSync('src/app/scale.css', 'utf8')).toContain(
+      '--topbar-h: calc(52px * var(--scale) + 1px);',
+    );
+  });
+
+  // WCAG 2.4.11: a fault inside the sticky bar covered focused controls.
+  it('states a refused sign-out outside the sticky bar', () => {
+    expect(tsx.indexOf('<FormFault')).toBeGreaterThan(tsx.indexOf('</header>'));
   });
 
   it('stands on the sheet’s edges on the page of a document', () => {

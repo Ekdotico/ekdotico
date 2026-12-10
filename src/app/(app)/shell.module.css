@@ -18,7 +18,8 @@
   gap: var(--sp-4);
   box-sizing: border-box;
   max-inline-size: calc(80rem * var(--scale));
-  min-block-size: var(--topbar-h);
+  /* The token is the whole bar, its rule included. */
+  min-block-size: calc(var(--topbar-h) - 1px);
   margin-inline: auto;
   padding-inline: var(--gutter);
 }
@@ -158,11 +159,17 @@
 .leaving > span {
   display: block;
   padding: var(--sp-2) var(--sp-3);
-  background: var(--bg-surface);
+  background: var(--bg-raised);
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-2);
   font-size: var(--fs-sm);
+}
+
+/* The fault of a sign-out, a strip of the page under the bar: it scrolls away with the page. */
+.faultStrip {
+  background: var(--bg-surface);
+  border-block-end: 1px solid var(--rule);
 }
 
 .fault {
@@ -236,7 +243,8 @@
 }
 
 @media print {
-  .top {
+  .top,
+  .faultStrip {
     display: none;
   }
 }

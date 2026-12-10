@@ -73,6 +73,12 @@ describe('the line', () => {
     ).toEqual(['2,300 words', '10 min read']);
   });
 
+  it('rounds the reading time to the nearest minute, and not up', () => {
+    const minutes = (words: number) => countItems({ words, tables: 0, images: 0, footnotes: 0 })[1]?.[0];
+    expect(minutes(344)).toBe('1 min read');
+    expect(minutes(345)).toBe('2 min read');
+  });
+
   it('is a list, adds nothing to the Tab order and announces nothing', () => {
     const markup = renderToStaticMarkup(
       createElement(CountList, { counts: { words: 4, tables: 0, images: 0, footnotes: 0 } }),

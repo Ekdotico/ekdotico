@@ -106,6 +106,12 @@ export function ShellHeader({ feedback, name }: { feedback: boolean; name: strin
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [fault, setFault] = useState<Fault | null>(null);
+  // A refusal goes with the page it is shown on.
+  const [faultPath, setFaultPath] = useState(pathname);
+  if (faultPath !== pathname) {
+    setFaultPath(pathname);
+    setFault(null);
+  }
 
   const current = (path: string) =>
     pathname === path || pathname.startsWith(`${path}/`) ? ('page' as const) : undefined;
@@ -215,13 +221,17 @@ export function ShellHeader({ feedback, name }: { feedback: boolean; name: strin
         <p aria-live="polite" className={styles.leaving}>
           {leaving ? <span>{SIGN_OUT_TEXT.pending}</span> : null}
         </p>
-        {fault ? (
+      </header>
+      {/* Outside the sticky bar, in the flow of the page, as /4 sets it: inside the bar it made the bar taller
+          than the room the page keeps for it, and covered a focused control (WCAG 2.4.11). */}
+      {fault ? (
+        <div className={styles.faultStrip}>
           <div className={styles.fault}>
             {/* Announced, and focus stays on the account button, whose menu is the way to try again. */}
             <FormFault title={fault.message} autoFocus={false} />
           </div>
-        ) : null}
-      </header>
+        </div>
+      ) : null}
       {/* The package's one appearance control, opened from the account menu and hung from its button. */}
       <AppearanceMenu open={appearance} onOpenChange={setAppearance} anchorRef={account} />
       {feedback ? <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} /> : null}

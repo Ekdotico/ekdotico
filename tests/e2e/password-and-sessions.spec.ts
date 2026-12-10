@@ -332,3 +332,50 @@ test.describe('the account settings', () => {
     expect(underneath).not.toContain('End session');
   });
 });
+
+// The server's own words for a fault (src/lib/http.ts), written out.
+const SERVER_FAULT =
+  'The request could not complete because of a fault on the server. Nothing was changed. Try again in a few minutes.';
+
+// FR-AU-84, from the account menu (D645): the wait of a sign-out and its refusal. The server of the run cannot be
+// made to give either, so the route is answered here.
+test('a sign-out is held while it waits, and a refusal is stated under the bar until the page changes', async ({
+  page,
+}) => {
+  await ready(page);
+  await page.goto('/settings');
+  let asked = 0;
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/auth/sign-out', async (route) => {
+    asked += 1;
+    await waiting;
+    await route.fulfill({ status: 500, json: { error: { code: 'internal', message: SERVER_FAULT } } });
+  });
+  const account = page.getByRole('button', { name: /^Account: / });
+  const out = page.getByRole('menuitem', { name: 'Sign out', exact: true });
+
+  await accountMenu(page, 'Sign out');
+  await expect(page.getByText('Signing out…')).toBeVisible();
+  // Held: the action is disabled, and a second press sends nothing.
+  await account.click();
+  await expect(out).toBeDisabled();
+  await out.click({ force: true });
+  await page.waitForTimeout(500);
+  expect(asked).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
+
+  answer();
+  // An alert, outside the sticky bar (WCAG 2.4.11), with the focus left where it was.
+  await expect(alertOn(page)).toContainText(SERVER_FAULT);
+  await expect(page.getByRole('banner').getByRole('alert')).toHaveCount(0);
+  await expect(account).toBeFocused();
+  await expect(page.getByText('Signing out…')).toHaveCount(0);
+
+  // Gone with the page it was said on.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Documents' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', firstScreen)).toBeVisible();
+  await expect(alertOn(page)).toHaveCount(0);
+});
