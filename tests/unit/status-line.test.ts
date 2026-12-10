@@ -5,7 +5,11 @@ import { Schema, type Node } from '@tiptap/pm/model';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { keepClearOfBars } from '../../src/app/(app)/documents/[id]/status-room.ts';
+import {
+  keepClearOfBars,
+  SCROLL_MARGIN,
+  SCROLL_THRESHOLD,
+} from '../../src/app/(app)/documents/[id]/status-room.ts';
 import { countsOf, wordsIn } from '../../src/lib/editor/counts.ts';
 
 const { CountList, countItems } = await import('../../src/app/(app)/documents/[id]/status-counts.tsx');
@@ -58,6 +62,29 @@ describe('the counts of a document', () => {
   });
 });
 
+/** A page with a top bar of 53px and a status line of the given height, as `keepClearOfBars` reads one. */
+function page(lineHeight: number) {
+  const element = (height: number) => ({
+    offsetHeight: Math.round(height),
+    getBoundingClientRect: () => ({ height }),
+    style: { setProperty: vi.fn(), removeProperty: vi.fn() } as Record<string, unknown>,
+  });
+  const [root, bar, line, main] = [element(0), element(53), element(lineHeight), element(0)];
+  vi.stubGlobal('document', {
+    documentElement: root,
+    querySelector: () => bar,
+    getElementById: (id: string) => (id === 'status-line' ? line : main),
+  });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  return { root, main };
+}
+
 describe('the line', () => {
   it('writes one and many, the thousands, and a minute at the least', () => {
     expect(countItems({ words: 1, tables: 1, images: 0, footnotes: 2 }).map(([words]) => words)).toEqual([
@@ -100,23 +127,7 @@ describe('the line', () => {
   // and the browser holds the place as the list grows. It does not where the margin or padding of anything around
   // the text changes in the same frame, so the line's room is made beside the text.
   it('makes its room at the page’s foot without a change to anything around the text', () => {
-    const element = (height: number) => ({
-      offsetHeight: height,
-      style: { setProperty: vi.fn(), removeProperty: vi.fn() } as Record<string, unknown>,
-    });
-    const [root, bar, line, main] = [element(0), element(53), element(33), element(0)];
-    vi.stubGlobal('document', {
-      documentElement: root,
-      querySelector: () => bar,
-      getElementById: (id: string) => (id === 'status-line' ? line : main),
-    });
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
+    const { root, main } = page(33);
     const done = keepClearOfBars();
     expect(root.style.setProperty).toHaveBeenCalledWith('--status-room', '33px');
     done();
@@ -127,6 +138,18 @@ describe('the line', () => {
     expect(readFileSync('src/app/pages.module.css', 'utf8')).toMatch(
       /\.page::after \{[^}]*block-size: var\(--status-room, var\(--sp-0\)\);/,
     );
+  });
+
+  // A line of 78.25px read as 78 puts the colouring's point at the foot on the line itself (./code-colours.ts).
+  it('keeps the whole of a height that is not a whole number of pixels', () => {
+    const { root } = page(78.25);
+    const done = keepClearOfBars();
+    expect(SCROLL_THRESHOLD).toMatchObject({ top: 53, bottom: 79 });
+    expect(SCROLL_MARGIN).toMatchObject({ top: 58, bottom: 84 });
+    expect(root.style.scrollPaddingBlockEnd).toBe('79px');
+    expect(root.style.setProperty).toHaveBeenCalledWith('--status-room', '79px');
+    done();
+    vi.unstubAllGlobals();
   });
 
   it('is kept clear of by the editor’s scrolling and the formatting toolbar', () => {

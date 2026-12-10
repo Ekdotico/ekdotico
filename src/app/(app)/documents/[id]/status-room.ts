@@ -14,8 +14,11 @@ export function keepClearOfBars(): () => void {
   const bar = document.querySelector<HTMLElement>('header[data-page-bar]');
   const line = document.getElementById(STATUS_LINE);
   const measure = () => {
-    const top = bar?.offsetHeight ?? 0;
-    const bottom = line?.offsetHeight ?? 0;
+    // Rounded up, and not `offsetHeight`, which rounds a line of 78.25px down and leaves a quarter of a pixel of it
+    // inside what is taken for clear.
+    const height = (element: HTMLElement | null) => Math.ceil(element?.getBoundingClientRect().height ?? 0);
+    const top = height(bar);
+    const bottom = height(line);
     Object.assign(SCROLL_THRESHOLD, { top, bottom });
     Object.assign(SCROLL_MARGIN, { top: top + 5, bottom: bottom + 5 });
     root.style.scrollPaddingBlockEnd = `${bottom}px`;
