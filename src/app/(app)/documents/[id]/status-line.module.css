@@ -77,8 +77,10 @@
   }
 }
 
+/* `.room` is the empty box after the document that keeps the line's height (./status-room.ts): none on paper. */
 @media print {
-  .line {
+  .line,
+  .room {
     display: none;
   }
 }

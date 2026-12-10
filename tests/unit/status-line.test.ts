@@ -67,13 +67,26 @@ function page(lineHeight: number) {
   const element = (height: number) => ({
     offsetHeight: Math.round(height),
     getBoundingClientRect: () => ({ height }),
-    style: { setProperty: vi.fn(), removeProperty: vi.fn() } as Record<string, unknown>,
+    style: { setProperty: vi.fn() } as Record<string, unknown>,
   });
-  const [root, bar, line, main] = [element(0), element(53), element(lineHeight), element(0)];
+  const [root, body, main, bar, line, room] = [0, 0, 0, 53, lineHeight, 0].map(element) as [
+    ReturnType<typeof element>,
+    ReturnType<typeof element>,
+    ReturnType<typeof element>,
+    ReturnType<typeof element>,
+    ReturnType<typeof element>,
+    ReturnType<typeof element>,
+  ];
+  const byId: Record<string, ReturnType<typeof element>> = {
+    'status-line': line,
+    'status-room': room,
+    'main-content': main,
+  };
   vi.stubGlobal('document', {
     documentElement: root,
+    body,
     querySelector: () => bar,
-    getElementById: (id: string) => (id === 'status-line' ? line : main),
+    getElementById: (id: string) => byId[id],
   });
   vi.stubGlobal(
     'ResizeObserver',
@@ -82,7 +95,7 @@ function page(lineHeight: number) {
       disconnect() {}
     },
   );
-  return { root, main };
+  return { root, body, main, room };
 }
 
 describe('the line', () => {
@@ -123,31 +136,39 @@ describe('the line', () => {
     expect(page.indexOf('id={COUNTS_SLOT}')).toBeLessThan(page.indexOf('id={STATUS_SLOT}'));
   });
 
-  // FR-ED-06: a document opened at a heading's address is scrolled there before the contents list above is drawn,
-  // and the browser holds the place as the list grows. It does not where the margin or padding of anything around
-  // the text changes in the same frame, so the line's room is made beside the text.
-  it('makes its room at the page’s foot without a change to anything around the text', () => {
-    const { root, main } = page(33);
+  // Two faults pin this. A page opened at a heading's address lost it where the margin or padding of anything around
+  // the text changed as the contents list above was drawn (FR-ED-06). And a custom property written on the root is
+  // inherited by every element: in a table of 10,000 cells each write restyled them all, twice at every key. So the
+  // two things written are the root's scroll padding and the height of one empty box after the document.
+  it('makes its room by the height of one empty box after the document, and styles nothing around the text', () => {
+    const { root, body, main, room } = page(33);
     const done = keepClearOfBars();
-    expect(root.style.setProperty).toHaveBeenCalledWith('--status-room', '33px');
+    expect(room.style.blockSize).toBe('33px');
+    expect(Object.keys(root.style)).toEqual(['setProperty', 'scrollPaddingBlockEnd']);
+    for (const each of [body, main]) expect(Object.keys(each.style)).toEqual(['setProperty']);
+    for (const each of [root, body, main, room]) expect(each.style.setProperty).not.toHaveBeenCalled();
     done();
-    expect(root.style.removeProperty).toHaveBeenCalledWith('--status-room');
-    expect(Object.keys(main.style)).toEqual(['setProperty', 'removeProperty']);
-    expect(main.style.setProperty).not.toHaveBeenCalled();
+    expect(room.style.blockSize).toBe('');
     vi.unstubAllGlobals();
-    expect(readFileSync('src/app/pages.module.css', 'utf8')).toMatch(
-      /\.page::after \{[^}]*block-size: var\(--status-room, var\(--sp-0\)\);/,
+    expect(readFileSync('src/app/(app)/documents/[id]/page.tsx', 'utf8')).toMatch(
+      /<\/Stack>\s*(\{\/\*(?:(?!\*\/)[\s\S])*\*\/\}\s*)?<div id=\{STATUS_ROOM\} className=\{line\.room\} aria-hidden="true" \/>\s*<\/>/,
+    );
+  });
+
+  it('leaves neither the line nor its room on paper', () => {
+    expect(readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8')).toMatch(
+      /@media print \{\s*\.line,\s*\.room \{\s*display: none;/,
     );
   });
 
   // A line of 78.25px read as 78 puts the colouring's point at the foot on the line itself (./code-colours.ts).
   it('keeps the whole of a height that is not a whole number of pixels', () => {
-    const { root } = page(78.25);
+    const { root, room } = page(78.25);
     const done = keepClearOfBars();
     expect(SCROLL_THRESHOLD).toMatchObject({ top: 53, bottom: 79 });
     expect(SCROLL_MARGIN).toMatchObject({ top: 58, bottom: 84 });
     expect(root.style.scrollPaddingBlockEnd).toBe('79px');
-    expect(root.style.setProperty).toHaveBeenCalledWith('--status-room', '79px');
+    expect(room.style.blockSize).toBe('79px');
     done();
     vi.unstubAllGlobals();
   });

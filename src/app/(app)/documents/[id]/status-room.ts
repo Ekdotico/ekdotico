@@ -1,4 +1,4 @@
-import { STATUS_LINE } from './people-slot.ts';
+import { STATUS_LINE, STATUS_ROOM } from './people-slot.ts';
 
 // WCAG 2.4.11: the caret is not left under the top bar or the status line. The editor's own scrolling reads
 // these two at each scroll and knows nothing of `scroll-padding`, so they are written to, not made anew.
@@ -13,6 +13,7 @@ export function keepClearOfBars(): () => void {
   const root = document.documentElement;
   const bar = document.querySelector<HTMLElement>('header[data-page-bar]');
   const line = document.getElementById(STATUS_LINE);
+  const room = document.getElementById(STATUS_ROOM);
   const measure = () => {
     // Rounded up, and not `offsetHeight`, which rounds a line of 78.25px down and leaves a quarter of a pixel of it
     // inside what is taken for clear.
@@ -22,10 +23,11 @@ export function keepClearOfBars(): () => void {
     Object.assign(SCROLL_THRESHOLD, { top, bottom });
     Object.assign(SCROLL_MARGIN, { top: top + 5, bottom: bottom + 5 });
     root.style.scrollPaddingBlockEnd = `${bottom}px`;
-    // The room at the foot is an empty box after the page's content (`.page::after`, src/app/pages.module.css), and
-    // not a margin of `main`: a change to the margin or padding of anything around the text stops the browser holding
-    // a reader's place in that frame, and a page opened at a heading lost it as the contents list above was drawn.
-    root.style.setProperty('--status-room', `${bottom}px`);
+    // The room at the foot is the height of an empty box after the document (./page.tsx). Not a margin of `main`: a
+    // change to the margin or padding of anything around the text stops the browser holding a reader's place in that
+    // frame, and a page opened at a heading lost it as the contents list above was drawn. And not a custom property on
+    // the root: every element inherits one, and in a table of 10,000 cells each write restyled them all.
+    if (room) room.style.blockSize = `${bottom}px`;
   };
   const observer = new ResizeObserver(measure);
   for (const element of [bar, line]) if (element) observer.observe(element);
@@ -35,6 +37,6 @@ export function keepClearOfBars(): () => void {
     Object.assign(SCROLL_THRESHOLD, { top: 0, bottom: 0 });
     Object.assign(SCROLL_MARGIN, { top: 5, bottom: 5 });
     root.style.scrollPaddingBlockEnd = '';
-    root.style.removeProperty('--status-room');
+    if (room) room.style.blockSize = '';
   };
 }

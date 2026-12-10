@@ -9,3 +9,6 @@ export const PEOPLE_SLOT = 'people-present';
 export const STATUS_LINE = 'status-line';
 export const COUNTS_SLOT = 'document-counts';
 export const STATUS_SLOT = 'sync-status';
+
+// An empty box after the document, as high as the line, so that the end of the text can be scrolled clear of it.
+export const STATUS_ROOM = 'status-room';
