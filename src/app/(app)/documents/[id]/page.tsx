@@ -25,7 +25,8 @@ import { NOT_RECORDED, NOT_RECORDED_EXPLANATION } from '../../not-recorded.ts';
 import { DocumentTitle } from './document-title.tsx';
 import { DocumentView } from './document-view.tsx';
 import { ExportDraft } from './export-draft.tsx';
-import { PEOPLE_SLOT, STATUS_SLOT } from './people-slot.ts';
+import { COUNTS_SLOT, PEOPLE_SLOT, STATUS_LINE, STATUS_SLOT } from './people-slot.ts';
+import line from './status-line.module.css';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -53,9 +54,8 @@ export default async function DocumentPage({ params }: Props) {
   const { document, role } = access;
   return (
     <Stack gap={5}>
-      {/* Modernisation A2: the title on its own line, then one row of quiet controls from the left edge, so that the
-          status stays last in the row in the 760px column whatever the title's length. Tab order: title, mark,
-          Sharing, Export, status. */}
+      {/* The title on its own line, then one row of quiet controls from the left edge. Tab order: title, mark,
+          Sharing, Export, people, status. */}
       <Stack gap={3}>
         {/* The title is text, whatever it holds (NFR-SE-08). */}
         {/* FR-ED-35: an account that may rename the document renames it here, where the title stands. */}
@@ -88,8 +88,14 @@ export default async function DocumentPage({ params }: Props) {
           ) : null}
           {/* FR-ED-17: the people who have the document open, which the editor draws here once it is connected. */}
           <span id={PEOPLE_SLOT} className={styles.peopleSlot} />
-          {/* The status of the connection, after the people (modernisation A2). */}
-          <span id={STATUS_SLOT} className={`${styles.peopleSlot} ${styles.statusSlot}`} />
+          {/* D646: the status line, fixed to the foot of the window. It stands here in the page so that the status
+              of the connection follows the people in the Tab order. */}
+          <div id={STATUS_LINE} className={line.line} data-page-bar="">
+            <div className={line.inner}>
+              <div id={COUNTS_SLOT} className={line.counts} />
+              <div id={STATUS_SLOT} className={line.sync} />
+            </div>
+          </div>
         </div>
       </Stack>
       <DocumentView

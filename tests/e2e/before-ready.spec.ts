@@ -6,7 +6,7 @@
 // so a press waits and then works once; left enabled, the press did nothing,
 // or the form posted itself to the address of its page.
 import { expect, test, type Page } from './fixtures.ts';
-import { NOTICE_TITLE, invite, newPerson } from './account.ts';
+import { NOTICE_TITLE, invite, newPerson, accountMenu } from './account.ts';
 
 const HELD_MS = 1500;
 
@@ -45,10 +45,10 @@ test('the controls of the first screens work when they are pressed before the pa
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  // The first screen, loaded again by the notice: the way to sign out.
+  // The first screen, loaded again by the notice: the way to sign out, in the account menu.
   await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Account: / })).toBeDisabled();
+  await accountMenu(page, 'Sign out');
   await expect(page).toHaveURL('/sign-in');
 
   // Every request that changed something was made by the page's script, to a route.

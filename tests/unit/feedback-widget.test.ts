@@ -220,15 +220,14 @@ describe('the screen in the source', () => {
     expect(dialog).not.toMatch(/randomUUID|crypto\./);
   });
 
-  it('is the one dialog of the header, beside two controls the CSS shows one of', () => {
+  it('is the one dialog of the header, opened from the account menu (D645)', () => {
     expect(header.match(/<FeedbackDialog/g)).toHaveLength(1);
-    expect(header).toMatch(/links\(false\)/);
-    expect(header).toMatch(/links\(true\)/);
+    expect(header.match(/label: WIDGET_TEXT\.control,/g)).toHaveLength(1);
   });
 
   it('is absent while the switch is off, and the header is not rendered under the Closed α notice (FR-AU-61)', () => {
-    expect(layout).toMatch(/<ShellHeader feedback=\{feedbackIntakeEnabled\(\)\} \/>/);
-    expect(header).toMatch(/\{feedback \? \(\s*<Button/);
+    expect(layout).toMatch(/<ShellHeader feedback=\{feedbackIntakeEnabled\(\)\} name=/);
+    expect(header).toMatch(/\.\.\.\(feedback\s*\? \[/);
     expect(header).toMatch(/\{feedback \? <FeedbackDialog/);
     // The notice returns before the header is reached.
     expect(layout.indexOf('<ClosedAlphaNotice')).toBeLessThan(layout.indexOf('<ShellHeader'));

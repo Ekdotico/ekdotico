@@ -1,8 +1,8 @@
 /* The placement of the pages, and nothing else. Every control is the package's
    (FR-AU-88), the heading of a page among them, and every value here is one of
    its tokens, with no fallback and no token declared (@ekdotico/domico
-   AGENTS.md, rules 1 to 3), but for one literal: `1px`, the width of the
-   header's rule. The catalogue gives a rule no width token and says "Always
+   AGENTS.md, rules 1 to 3), but for one literal: `1px`, the width of a
+   rule. The catalogue gives a rule no width token and says "Always
    `1px`" (design-tokens.md, "Rule"). The width of the form column is
    `--form-w`, which the package has from 0.27.0.
    The properties are logical ones (NFR-I18-07). */
@@ -24,65 +24,6 @@
   padding: var(--sp-9) var(--gutter);
 }
 
-/* The rule runs the width of the screen; the row inside it is capped at --page-w and centred (the owner's answer ui-mod-width = header-1180: the logo sits left of the narrower content column)
-   (modernisation A3). One row of the bar's height at every width: below the breakpoint of the package's
-   drawer trigger (920px, which the package sets) the links are in the drawer. */
-.header {
-  border-block-end: 1px solid var(--rule);
-}
-
-.headerRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  box-sizing: border-box;
-  max-inline-size: var(--page-w);
-  min-block-size: var(--topbar-h);
-  margin-inline: auto;
-  padding-inline: var(--gutter);
-}
-
-.headerEnd {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-/* The links in the row, from the width at which the package's drawer trigger goes. */
-.inlineNav {
-  display: none;
-}
-
-@media (min-width: 921px) {
-  .inlineNav {
-    display: block;
-  }
-
-  .drawerOnly {
-    display: none;
-  }
-}
-
-/* The links in the drawer, one under another. */
-.drawerNav {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-9) var(--sp-2) var(--sp-4);
-}
-
-/* The package leaves the navigation inside its drawer to the application. A link takes the horizontal
-   padding of the package's quiet button, so that Sign out and the links start at one edge. */
-.drawerNav a {
-  padding: var(--sp-2) var(--sp-3);
-}
-
-.fault {
-  padding: var(--sp-3) var(--gutter) var(--sp-0);
-}
-
 .page {
   inline-size: 100%;
   max-inline-size: calc(var(--content-w) + 2 * var(--gutter));
@@ -98,6 +39,23 @@
   font-weight: var(--fw-semi);
   line-height: var(--lh-snug);
   color: var(--fg-1);
+}
+
+/* The notice of the typefaces' licences, ruled off at the foot of the account settings. */
+.licences {
+  padding-block-start: var(--sp-4);
+  border-block-start: 1px solid var(--rule-soft);
+}
+
+.licenceList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+  margin: var(--sp-0);
+  padding: var(--sp-0);
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--fg-3);
 }
 
 /* A form inside a wide page keeps the width of the form pages. */
@@ -125,12 +83,6 @@
   margin: var(--sp-0);
   font-size: var(--fs-sm);
   color: var(--fg-3);
-}
-
-/* The product's name as a link: classed, so that it carries no underline
-   (the package underlines a link written in copy, and this one is chrome). */
-.home {
-  display: inline-flex;
 }
 
 /* A paragraph of a page. One may name an email address, which has no place to
@@ -201,26 +153,7 @@
   min-block-size: var(--sp-7);
 }
 
-/* The status of the connection takes what the row leaves and wraps inside it, so that a long label ("Syncing.
-   ..." while a change is unsent) never pushes the status onto a second row of the header: the row would then
-   lose a line when the label turns to "In sync", and the page below it would move under the pointer.
-
-   It is never narrower than the longest word of any label with its mark: where the row leaves less (320 wide,
-   with people present), the status takes a line of its own, and the label wraps there. The floor is one size
-   for every label, so the status is on the same line whatever it says. With no floor it was squeezed to less
-   than a word and ran past the screen. */
-.statusSlot {
-  flex: 1 1 0;
-  min-inline-size: var(--sp-12);
-  /* Two lines of the status's own control (its padding and 1px border, and two lines of the label), kept from the
-     first paint: the label "Syncing. Changes that are not yet sent are lost if this tab is closed." takes two
-     lines in the row's width, and it comes and goes with every change that is sent, so a row that kept one
-     line's height moved the text down and up by a line each time. A label longer than that (a lost connection)
-     is a change of state and may still make the row taller. */
-  min-block-size: calc(2 * var(--fs-sm) * var(--lh-normal) + 2 * (var(--sp-1) + 1px));
-}
-
-/* The row of quiet controls under a document's title ("Not recorded", Sharing, Export, the people, the status).
+/* The row of quiet controls under a document's title ("Not recorded", Sharing, Export, the people).
    At phone width it is one control to a line, so that every line starts on one edge with one gap between lines;
    wrapped, its lines began at different edges and ran to three lines of uneven breadth (narrow-widths walk,
    N-4). The row's layout is the app's own, not the package's Cluster, which sets `align-items` by its own
@@ -252,10 +185,6 @@
   .quietEdge {
     display: block;
     margin-inline-start: calc(-1 * (var(--sp-3) + 1px));
-  }
-
-  .statusSlot {
-    margin-inline-start: calc(-1 * (var(--sp-2) + 1px));
   }
 }
 

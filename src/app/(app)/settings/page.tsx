@@ -5,6 +5,7 @@
 // specification names one.
 import Link from 'next/link';
 import { PageHeading, Stack } from '@ekdotico/domico/components';
+import { fontLicences } from '@ekdotico/domico/fonts';
 import { listSessions } from '../../../lib/auth/session-list.ts';
 import { ofFoundingTeam } from '../../../lib/auth/two-factor.ts';
 import { db } from '../../../lib/db.ts';
@@ -114,6 +115,15 @@ export default async function AccountSettings() {
           </p>
         </Stack>
       </section>
+      {/* The faces the pages are set in and the licence of each, as the package names them (the owner's answer
+          `v4a0-font-licence-notice`), where a person looking for legal notices looks: at the foot of the settings. */}
+      <footer className={styles.licences}>
+        <ul className={styles.licenceList}>
+          {Object.entries(fontLicences).map(([face, licence]) => (
+            <li key={face}>{`${face}, ${licence}`}</li>
+          ))}
+        </ul>
+      </footer>
     </Stack>
   );
 }

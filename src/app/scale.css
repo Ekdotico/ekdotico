@@ -16,6 +16,12 @@
   --scale-end: 2560px;
 }
 
+/* The top bar is 52px (D645), one of the three chrome dimensions an application may declare again. The
+   package's `scroll-padding-block-start` follows it, so a focused control is not left under the bar. */
+:root {
+  --topbar-h: calc(52px * var(--scale));
+}
+
 @supports (width: calc(1px * tan(atan2(1px, 1px)))) {
   :root {
     --scale: clamp(

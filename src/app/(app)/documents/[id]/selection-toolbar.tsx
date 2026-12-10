@@ -36,6 +36,7 @@ import { toolbarSide } from '../../../../lib/editor/toolbar-side.ts';
 import styles from './editor.module.css';
 import { Editable } from './extensions.tsx';
 import { EDIT_LINK } from './shortcuts.ts';
+import { SCROLL_THRESHOLD } from './status-room.ts';
 
 // FR-ED-02, in its order: the name of each mark in the schema, the name of its
 // control, and its icon. The hyperlink is the eighth and has its own control.
@@ -221,7 +222,9 @@ export function SelectionToolbar({
       const left = Math.max(0, Math.min(start.left - box.left, room));
       // The gap is the row's own margin below (editor.module.css), so the one value serves both sides.
       const gap = parseFloat(getComputedStyle(rowRef.current).marginBlockEnd) || 0;
-      const side = toolbarSide(start.top - box.top, rowRef.current.offsetHeight, gap);
+      // The top bar lies over what is scrolled under it, so the room ends at its foot.
+      const roomTop = Math.max(box.top, SCROLL_THRESHOLD.top);
+      const side = toolbarSide(start.top - roomTop, rowRef.current.offsetHeight, gap);
       // Below, it stands under the line the selection starts on.
       setPlace({
         top: (side === 'above' ? start.top : start.bottom) - box.top,

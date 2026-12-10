@@ -1,7 +1,6 @@
 // The signed-in pages. The screen that turns two-factor authentication on,
-// alone (FR-AU-83); or the Closed α notice, alone (FR-AU-55); or a header and
-// the page. The header is the product's name and the way to sign out:
-// navigation joins it with the pages it leads to.
+// alone (FR-AU-83); or the Closed α notice, alone (FR-AU-55); or the top bar
+// and the page (D645).
 import { SkipLink } from '@ekdotico/domico/components';
 import { feedbackIntakeEnabled } from '../../lib/account/feedback-step.ts';
 import { db } from '../../lib/db.ts';
@@ -43,12 +42,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       />
     );
   }
+  // For the avatar and the name of the account menu.
+  const account = await reading(() =>
+    db().user.findUnique({ where: { id: userId }, select: { name: true } }),
+  );
   return (
     <>
       <SkipLink />
-      {/* FR-AU-60, FR-AU-61: the control is in the header only where the switch is on, and the header is not rendered
-          while the Closed α notice shows. The one switch governs the control, the route and step (c) of a deletion. */}
-      <ShellHeader feedback={feedbackIntakeEnabled()} />
+      {/* FR-AU-60, FR-AU-61: the control is in the account menu only where the switch is on, and the header is not
+          rendered while the Closed α notice shows. The one switch governs the control, the route and step (c) of a
+          deletion. */}
+      <ShellHeader feedback={feedbackIntakeEnabled()} name={account?.name ?? ''} />
       <main id="main-content" className={styles.page}>
         {children}
       </main>

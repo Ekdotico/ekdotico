@@ -2,7 +2,7 @@
 // (ux-3, 25 November 2026). The texts are written out here from each question's `what` and the chosen option,
 // and not taken from the code under test: a word changed there fails here until the owner has approved it.
 // The other approved texts are pinned in account-answers, block-names, documents-statements, editor,
-// editor-answers, ended-text, error-page, presence, proxy-limit-page, shell-header-phone and visitors.
+// editor-answers, ended-text, error-page, presence, proxy-limit-page, shell-header and visitors.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { syncStatus } from '../../src/lib/collab/client.ts';

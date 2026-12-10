@@ -1,0 +1,242 @@
+/* The top bar of the signed-in pages (D645, D667, D668), set out as the prototype /4 draws it, in the
+   package's tokens. Literals, for which the package has no token: `1px`, the width of a rule; `80rem`, the
+   width of the bar away from a document (the owner's answer `v4w1-header-width`); `11.5rem`, the least
+   column that holds the running head's two rules and a few words. */
+
+.top {
+  position: sticky;
+  z-index: 40;
+  inset-block-start: 0;
+  background: var(--bg-surface);
+  border-block-end: 1px solid var(--rule);
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-4);
+  box-sizing: border-box;
+  max-inline-size: calc(80rem * var(--scale));
+  min-block-size: var(--topbar-h);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* On a document, the bar's ends stand on the sheet's edges: the sheet fills the page's column. */
+.top[data-document] .bar {
+  max-inline-size: calc(var(--content-w) + 2 * var(--gutter));
+}
+
+.home {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--sp-8);
+  margin-inline-start: calc(var(--sp-1) / -2);
+  padding-inline: calc(var(--sp-1) / 2);
+  border-radius: var(--radius-md);
+  color: var(--fg-1);
+  text-decoration: none;
+}
+
+/* The running head, centred between the logo and the navigation: a picture of the page's heading, which a
+   screen reader has already, so it is hidden from one. */
+.head {
+  grid-column: 2;
+  grid-row: 1;
+  min-inline-size: 0;
+  container-type: inline-size;
+  pointer-events: none;
+}
+
+.headRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-soft);
+}
+
+.head[data-shown] .headRow {
+  opacity: 1;
+}
+
+.headText {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-inline-size: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-wrap: balance;
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tr-label);
+  line-height: var(--lh-snug);
+  color: var(--fg-3);
+}
+
+.headRule {
+  flex: none;
+  inline-size: var(--sp-6);
+  block-size: 1px;
+  background: var(--rule-control);
+}
+
+@container (max-width: 11.5rem) {
+  .headRow {
+    visibility: hidden;
+  }
+}
+
+.end {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* A page's own tools in the bar. None yet: the box is not drawn while it is empty. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.tools:empty {
+  display: none;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.glyph {
+  color: var(--fg-3);
+}
+
+.badge {
+  display: inline-flex;
+  margin-inline-start: calc(var(--sp-1) / 2);
+}
+
+.divider {
+  inline-size: 1px;
+  block-size: var(--sp-5);
+  background: var(--rule);
+}
+
+.account {
+  display: inline-flex;
+  margin-inline-start: calc(-1 * var(--sp-2));
+}
+
+/* While a person writes, the words fold to their icons, at once; the names stay for a screen reader. */
+.top[data-writing] .word {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The wait of a sign-out, under the bar's end, over the page: nothing moves for it. */
+.leaving {
+  position: absolute;
+  margin: var(--sp-0);
+  inset-block-start: calc(100% + var(--sp-2));
+  inset-inline-end: var(--gutter);
+}
+
+.leaving > span {
+  display: block;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+}
+
+.fault {
+  max-inline-size: calc(80rem * var(--scale));
+  margin-inline: auto;
+  padding: var(--sp-2) var(--gutter);
+}
+
+@media (min-width: 921px) {
+  .tools:not(:empty) {
+    block-size: var(--sp-5);
+    padding-inline-end: var(--sp-2);
+    border-inline-end: 1px solid var(--rule);
+  }
+}
+
+/* A phone keeps the icons; the names stay for a screen reader, and the running head goes. */
+@media (max-width: 759.98px) {
+  .bar,
+  .fault {
+    padding-inline: var(--sp-4);
+  }
+
+  .leaving {
+    inset-inline-end: var(--sp-4);
+  }
+
+  .headRow {
+    visibility: hidden;
+  }
+
+  .word {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .end,
+  .nav {
+    gap: calc(var(--sp-1) / 2);
+  }
+
+  .badge {
+    margin-inline-start: 0;
+  }
+
+  .divider {
+    margin-inline: calc(var(--sp-1) / 2);
+  }
+}
+
+/* A narrow phone: the controls stand shoulder to shoulder, each still a full target. */
+@media (max-width: 519.98px) {
+  .end,
+  .nav {
+    gap: 0;
+  }
+
+  .divider {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .headRow {
+    transition: none;
+  }
+}
+
+@media print {
+  .top {
+    display: none;
+  }
+}

@@ -22,6 +22,7 @@ import {
   signUp,
   watchOrigins,
   type Person,
+  signOut,
 } from './account.ts';
 import { freshCode, wrongCode } from './totp.ts';
 
@@ -150,8 +151,8 @@ async function enrol(page: Page, person: Person, within = page.locator('body'), 
   return { secret, recoveryCodes };
 }
 
-async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+async function signedOut(page: Page) {
+  await signOut(page);
   await expect(page).toHaveURL('/sign-in');
 }
 
@@ -182,7 +183,7 @@ test('two-factor authentication is turned on in the settings, asked for at each 
 
   // FR-AU-81, FR-AU-83: the password is followed by the second step, and the
   // session begins only after it.
-  await signOut(page);
+  await signedOut(page);
   await signIn(page, person);
   await expect(page).toHaveURL('/sign-in/two-factor?return=%2F');
   await expect(page).toHaveTitle('Enter code – Ekdotico');
@@ -206,7 +207,7 @@ test('two-factor authentication is turned on in the settings, asked for at each 
   await expect(page.getByRole('heading', firstScreen)).toBeVisible();
 
   // "A recovery code is accepted in its place and is then spent."
-  await signOut(page);
+  await signedOut(page);
   await signIn(page, person);
   await page.getByRole('button', { name: 'Use recovery code' }).click();
   const recovery = page.getByLabel('Recovery code');
@@ -214,7 +215,7 @@ test('two-factor authentication is turned on in the settings, asked for at each 
   await screens(page, 'second-step-recovery-code');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', firstScreen)).toBeVisible();
-  await signOut(page);
+  await signedOut(page);
   await signIn(page, person);
   await page.getByRole('button', { name: 'Use recovery code' }).click();
   await page.getByLabel('Recovery code').fill(recoveryCodes[0]!);
@@ -271,7 +272,7 @@ test('two-factor authentication is turned on in the settings, asked for at each 
   await mailFor(person.email, OFF_EMAIL);
 
   // A sign-in is no longer asked for a code.
-  await signOut(page);
+  await signedOut(page);
   await signIn(page, person);
   await expect(page.getByRole('heading', firstScreen)).toBeVisible();
   // FR-AU-88: no request went to any other origin.
@@ -287,7 +288,7 @@ test('a sign-in whose second step is abandoned begins again with the password', 
   await page.goto('/settings');
   const { secret } = await enrol(page, person, part(page));
   await part(page).getByRole('button', { name: 'Continue' }).click();
-  await signOut(page);
+  await signedOut(page);
 
   await signIn(page, person);
   await expect(page.getByRole('heading', secondStep)).toBeVisible();
