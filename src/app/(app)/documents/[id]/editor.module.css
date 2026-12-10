@@ -61,14 +61,15 @@
   margin-block-end: var(--sp-2);
 }
 
-/* Phone width: the row stays one row and scrolls sideways when the surface is narrower than it (narrow-widths
-   walk N-3, the owner's choice `scroll`). From 768px up the two wrappers are not boxes, so nothing changes there
-   and W-8's rule above is what holds.
+/* Narrow window: the row stays one row and scrolls sideways when the surface is narrower than it (narrow-widths
+   walk N-3, the owner's choice `scroll`). Up to 459px the design package wraps a toolbar over a selection into
+   rows of five (0.52.0), so there is nothing to scroll and the wrappers are not boxes; nor are they from 768px
+   up, where W-8's rule above is what holds.
 
    The track is as wide as the row at one line, so the package's toolbar, whose own cap is its container, never
    wraps; the scroller is the surface's width and scrolls it. The scroller's padding, taken back by its negative
-   margin, keeps room above and below inside the clip for the package's tooltips and the toolbar's shadow, which
-   a scrolling box would otherwise cut; it takes no pointer, so the text beneath stays reachable. The cue that
+   margin, keeps room above and below inside the clip for the toolbar's shadow, which a scrolling box would
+   otherwise cut; it takes no pointer, so the text beneath stays reachable. The cue that
    there is more is the last control fading out at the end edge, and the end padding keeps the last control clear
    of the fade when the row is scrolled to the end. The browser scrolls the focused control into view. */
 .toolbarScroll,
@@ -76,7 +77,7 @@
   display: contents;
 }
 
-@media (max-width: 767.98px) {
+@media (min-width: 459.02px) and (max-width: 767.98px) {
   .toolbarScroll {
     --toolbar-room: var(--sp-9);
     display: block;
@@ -209,11 +210,6 @@
    piece began, and threw the reader to the end of the document. */
 .code {
   overflow-anchor: none;
-}
-
-/* A table with its caption: the browser's own margins of a figure are not the document's. */
-.table {
-  margin: var(--sp-0);
 }
 
 /* The cursor of another person (FR-ED-17), drawn by the application from the

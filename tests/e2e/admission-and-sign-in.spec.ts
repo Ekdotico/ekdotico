@@ -112,7 +112,8 @@ test('from an invitation to the first screen, out, and in again', async ({ page 
   // FR-AU-56: focus moves into it, and nothing outside it takes focus.
   await expect(title).toBeFocused();
   // FR-AU-55: one control, "Continue", and beside it only the means to sign out.
-  await expect(page.getByRole('button')).toHaveText(['Continue', 'Sign out']);
+  // A button with a pending label holds both labels in its markup (Domico 0.52.0): read the one shown.
+  await expect(page.getByRole('button')).toHaveText(['Continue', 'Sign out'], { useInnerText: true });
   await expect(page.getByRole('link')).toHaveCount(0);
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await expectNoSidewaysScroll(page);

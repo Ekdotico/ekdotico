@@ -74,9 +74,9 @@
 }
 
 /* The package leaves the navigation inside its drawer to the application. A link takes the horizontal
-   padding of the package's button, so that Sign out and the links start at one edge. */
+   padding of the package's quiet button, so that Sign out and the links start at one edge. */
 .drawerNav a {
-  padding: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
 }
 
 .fault {
@@ -152,7 +152,8 @@
   line-height: var(--lh-prose);
 }
 
-/* Greek never comes from the serif, which has no Greek (the package's AGENTS.md): the α of "Closed α" is the sans. */
+/* Greek in the interface is the sans (the package's AGENTS.md), so the α of "Closed α" is: the Greek serif that
+   layout.tsx loads is for the text a person writes. */
 .greek {
   font-family: var(--font-sans);
 }
@@ -250,7 +251,7 @@
      row. The box, press area and focus ring keep their size and reach that far into the page's gutter. */
   .quietEdge {
     display: block;
-    margin-inline-start: calc(-1 * (var(--sp-4) + 1px));
+    margin-inline-start: calc(-1 * (var(--sp-3) + 1px));
   }
 
   .statusSlot {

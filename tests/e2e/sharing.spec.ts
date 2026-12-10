@@ -319,6 +319,8 @@ test('the Owner changes a role and removes a collaborator, a collaborator leaves
   const leaving = theirs.getByRole('dialog', { name: 'Leave document' });
   await expect(leaving.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await leaving.getByRole('button', { name: 'Cancel' }).click();
+  // The dialog is drawn while it leaves, and Playwright counts its heading although it is inert.
+  await expect(leaving).toBeHidden();
   await expect(theirs.getByRole('heading', { level: 2, name: 'Leave document' })).toBeVisible();
   await theirs.getByRole('button', { name: 'Leave document' }).click();
   await leaving.getByRole('button', { name: 'Leave document' }).click();

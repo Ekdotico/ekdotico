@@ -85,7 +85,8 @@ test('a locked account is refused like any other, and the link of the email sign
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
   await expect(page.getByText(NAMES(person.email))).toBeVisible();
   await expect(page.getByText(OTHER_ACCOUNT)).toHaveCount(0);
-  await expect(page.getByRole('button')).toHaveText(['Sign in']);
+  // A button with a pending label holds both labels in its markup (Domico 0.52.0): read the one shown.
+  await expect(page.getByRole('button')).toHaveText(['Sign in'], { useInnerText: true });
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await expect(page.getByRole('link')).toHaveCount(0);
   await expectNoSidewaysScroll(page);

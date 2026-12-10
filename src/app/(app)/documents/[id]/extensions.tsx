@@ -479,8 +479,8 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
   return (
     <NodeViewWrapper
       as="figure"
-      // `ekd-table` is the block's name for the design package, as `renderHTML` draws it (D4 defines its rules).
-      className={`ekd-table ${styles.table}`}
+      // `ekd-table` is the block's name for the design package, as `renderHTML` draws it: its rules are the package's.
+      className="ekd-table"
       data-frame={frame === 'both' ? undefined : frame}
       data-line-style={lineStyle === 'solid' ? undefined : lineStyle}
       aria-label={caption || undefined}

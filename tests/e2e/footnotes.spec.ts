@@ -338,9 +338,19 @@ test('the target of a marker does not take a click aimed at the words beside it,
   expect(stolen, measured.join('\n')).toEqual([]);
 });
 
-/** The `content` of the ::after of each element: `""` where the package draws the arrow of a link, else `none`. */
+/**
+ * `arrow` where the package draws the arrow of a link, else `none`. Both of these have to hold:
+ * the `::after` is generated, because a classless link to a path on the site is given the image wherever it stands;
+ * and it has a background image, because the editor's links generate one that holds the new-tab notice alone.
+ * It would also say `arrow` of a link to a path in the editable text, with nothing drawn; the editor takes none.
+ */
 const arrows = (links: Locator) =>
-  links.evaluateAll((all) => all.map((each) => getComputedStyle(each, '::after').content));
+  links.evaluateAll((all) =>
+    all.map((each) => {
+      const after = getComputedStyle(each, '::after');
+      return after.content !== 'none' && after.backgroundImage !== 'none' ? 'arrow' : 'none';
+    }),
+  );
 
 /** What holds the focus of the page: its name where it has one, else its role or its tag. */
 const focused = (page: Page) =>
@@ -530,7 +540,8 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   }
 
   // A link in a paragraph, put in by the writer: the arrow of the package is drawn in a document that cannot be
-  // edited and not in one that can (0.41.0: [contenteditable="true"] and what is in it have none).
+  // edited and not in one that can (0.41.0: [contenteditable="true"] and what is in it have none). In both, the
+  // link opens a new tab and its name says so, in the words the package generates (0.53.0).
   await page.evaluate(() => {
     const view = document.querySelector('[role="textbox"]') as unknown as {
       editor: { chain(): { insertContent(html: string): { run(): boolean } } };
@@ -540,10 +551,12 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   const written = text(page).locator('p a[href="https://example.org/x"]');
   await expect(written).toHaveCount(1);
   expect(await arrows(written)).toEqual(['none']);
+  await expect(written).toHaveAccessibleName('linked words (opens in a new tab)');
   const read = text(theirs).locator('p a[href="https://example.org/x"]');
   await expect(read).toHaveCount(1);
   await expect(text(theirs)).toHaveAttribute('contenteditable', 'false');
-  expect(await arrows(read)).toEqual(['""']);
+  expect(await arrows(read)).toEqual(['arrow']);
+  await expect(read).toHaveAccessibleName('linked words (opens in a new tab)');
   // The links of the header carry none.
   const header = await arrows(page.getByRole('banner').getByRole('link'));
   expect(header.length).toBeGreaterThan(0);

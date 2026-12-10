@@ -19,11 +19,15 @@ describe('the row under the title (N-4)', () => {
     expect(sheet).toMatch(/\.writable \{\s*padding-inline-end: var\(--sp-8\);/);
   });
 
-  it('scrolls the toolbar sideways below 768px, and leaves W-8 alone above it (N-3)', () => {
+  // Up to 459px the package wraps the toolbar itself (0.52.0), so the app's scroller starts above that.
+  it('scrolls the toolbar sideways from 460px to 767px, and leaves W-8 alone above it (N-3)', () => {
     const sheet = readFileSync('src/app/(app)/documents/[id]/editor.module.css', 'utf8');
     const tsx = readFileSync('src/app/(app)/documents/[id]/selection-toolbar.tsx', 'utf8');
     expect(sheet).toMatch(/\.toolbarScroll,\s*\.toolbarTrack \{\s*display: contents;/);
-    const phone = /@media \(max-width: 767\.98px\) \{\s*\.toolbarScroll \{([^}]*)\}/.exec(sheet)?.[1] ?? '';
+    const phone =
+      /@media \(min-width: 459\.02px\) and \(max-width: 767\.98px\) \{\s*\.toolbarScroll \{([^}]*)\}/.exec(
+        sheet,
+      )?.[1] ?? '';
     expect(phone).toMatch(/overflow-x: auto/);
     expect(phone).toMatch(/mask-image: linear-gradient/);
     expect(sheet).toMatch(/inline-size: max-content;\s*max-inline-size: 100%;/);
@@ -58,7 +62,7 @@ describe('the row under the title (N-4)', () => {
     expect(base).toBeLessThan(phone);
     const media = css.slice(phone, css.indexOf('\n}\n', phone));
     expect(media).toMatch(
-      /\.quietEdge \{\s*display: block;\s*margin-inline-start: calc\(-1 \* \(var\(--sp-4\) \+ 1px\)\);/,
+      /\.quietEdge \{\s*display: block;\s*margin-inline-start: calc\(-1 \* \(var\(--sp-3\) \+ 1px\)\);/,
     );
     expect(media).toMatch(/\.statusSlot \{\s*margin-inline-start: calc\(-1 \* \(var\(--sp-2\) \+ 1px\)\);/);
     expect(css).not.toMatch(/\.ekd-/);

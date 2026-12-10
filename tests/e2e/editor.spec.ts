@@ -1115,8 +1115,10 @@ test('the slash palette opens where the requirement says, filters by name and al
   // A slash that follows a space is a new request; one that follows a letter is none.
   await page.keyboard.type(' /');
   await expect(rows(page)).toHaveCount(LISTED.length);
-  // FR-ED-10: "or clicks outside it".
-  await page.getByRole('heading', { level: 1 }).click();
+  // FR-ED-10: "or clicks outside it". At the window's left edge, beside the column the list stands in: the list
+  // is tall enough to cover the title above a short text.
+  await page.mouse.click(5, page.viewportSize()!.height / 2);
+  await expect(doc).not.toBeFocused();
   await expect(list).toBeHidden();
   await expect(doc).toHaveText('/OLq /');
   await placeAtEnd(last);
@@ -5410,4 +5412,47 @@ test('each entry of the contents list leads to its heading, for an Editor and a 
     close();
   }
   await other.close();
+});
+
+/** How many lines the block is set in, and how many of them begin with a space. */
+const lineStarts = (block: Locator) =>
+  block.evaluate((element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let top = -Infinity;
+    let lines = 0;
+    let spaced = 0;
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      for (let at = 0; at < node.length; at += 1) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const box = range.getClientRects()[0];
+        if (!box || box.top < top + box.height / 2) continue;
+        top = box.top;
+        lines += 1;
+        if (node.data[at] === ' ') spaced += 1;
+      }
+    }
+    return { lines, spaced };
+  });
+
+// The package sets `white-space: pre-wrap` on the editor over the `break-spaces` that Tiptap injects (Domico
+// 0.53.0). The lines tell the two apart only where the browser hyphenates, which one without dictionaries does
+// not, so the value itself is held as well.
+test('no line of the text begins with a space', async ({ page }) => {
+  await enter(page);
+  await openNew(page);
+  await expect(text(page)).toHaveCSS('white-space', 'pre-wrap');
+  await text(page).focus();
+  await page.keyboard.insertText(
+    'the letters from the archive were read twice by two readers who did not know of each other '
+      .repeat(6)
+      .trimEnd(),
+  );
+  for (const width of [390, 414, 540, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    const found = await lineStarts(text(page).locator(':scope > p').first());
+    expect(found.lines, `lines at ${width}px`).toBeGreaterThan(3);
+    expect(found.spaced, `lines that begin with a space at ${width}px`).toBe(0);
+  }
 });

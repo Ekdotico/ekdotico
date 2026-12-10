@@ -4,7 +4,7 @@ import './scale.css';
 import '@ekdotico/domico/styles/frame.css';
 
 import type { Metadata } from 'next';
-import { Crimson_Pro, Commissioner, Fira_Code } from 'next/font/google';
+import { Crimson_Pro, Gentium_Book_Plus, Commissioner, Fira_Code } from 'next/font/google';
 import { cookies, headers } from 'next/headers';
 import { AppearanceProvider, themeInitScript } from '@ekdotico/domico/theme';
 import { appearanceAttributes, appearanceState } from '@ekdotico/domico/theme/server';
@@ -17,6 +17,16 @@ const serif = Crimson_Pro({
   display: 'swap',
   variable: '--font-crimson-pro',
   style: ['normal', 'italic'],
+});
+// The serif's Greek, which Crimson Pro lacks: `--font-serif` names it by family. `preload: false`, so it is
+// fetched only where Greek is set.
+const greekSerif = Gentium_Book_Plus({
+  subsets: ['greek', 'greek-ext'],
+  display: 'swap',
+  preload: false,
+  weight: ['400', '700'],
+  style: ['normal', 'italic'],
+  variable: '--font-gentium-book-plus',
 });
 const sans = Commissioner({ subsets: ['latin'], display: 'swap', variable: '--font-commissioner' });
 const mono = Fira_Code({ subsets: ['latin'], display: 'swap', variable: '--font-fira-code' });
@@ -37,7 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html
       lang="en"
       {...appearanceAttributes(store)}
-      className={`${serif.variable} ${sans.variable} ${mono.variable}`}
+      className={`${serif.variable} ${greekSerif.variable} ${sans.variable} ${mono.variable}`}
       suppressHydrationWarning
     >
       <head>

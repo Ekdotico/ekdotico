@@ -329,7 +329,9 @@ test('sets the width by the select, by the keys of the handle, and by dragging i
   const grip = (await handle(page).boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
-  await page.mouse.move(parent.x + parent.width * 0.3, grip.y + grip.height / 2, { steps: 8 });
+  // The frame is centred and the width changes by twice the pointer's travel (Domico 0.52.0), so the end edge
+  // stays under the pointer: that of a centred frame of 30% is at 65% of the column.
+  await page.mouse.move(parent.x + parent.width * 0.65, grip.y + grip.height / 2, { steps: 8 });
   await expect(handle(page)).not.toHaveAttribute('aria-valuenow', '100');
   // Shown, and not yet decided: the select, which reads the node, still says 100.
   await expect(widthSelect(page)).toHaveValue('100');
