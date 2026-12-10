@@ -5513,3 +5513,55 @@ test('the status line keeps its height while a person types', async ({ page }) =
     expect([...new Set(seen.map(([, height]) => height))], `heights at ${width}px`).toEqual([33]);
   }
 });
+
+// D646, FR-ED-18: the longest sentence of the status wraps beside the counts, and no count is drawn over it.
+test('the status line keeps the counts clear of the longest sentence', async ({ page }) => {
+  // Between the page and the collaboration server: from a moment the test chooses, no connection is made.
+  let down = false;
+  const routes: WebSocketRoute[] = [];
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      if (down) return void socket.close();
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      server.onMessage((message) => socket.send(message));
+      routes.push(socket);
+    },
+  );
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('One two three four five six seven eight nine ten.');
+  await expect(status(page, 'In sync')).toBeVisible();
+  down = true;
+  for (const route of routes.splice(0)) await route.close();
+  // Typed while reconnecting (FR-ED-18), so that the error state also says that the change is not yet sent.
+  await expect(status(page, /^Restoring the connection\./)).toBeVisible();
+  await page.keyboard.type(' More.');
+  await expect(status(page, /^Not connected\..* lost if this tab is closed\.$/)).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.locator('#document-counts')).toContainText('11 words');
+  for (const width of [760, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const found = await page.evaluate(() => {
+      const of = (element: Element) => element.getBoundingClientRect();
+      const within = (inner: DOMRect, outer: DOMRect) =>
+        inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+      const counts = of(document.getElementById('document-counts')!);
+      const words = of(document.querySelector('#sync-status button')!);
+      const items = [...document.querySelectorAll('#document-counts li')];
+      return {
+        over: items.filter((item) => of(item).right > words.left).length,
+        outside: items.filter((item) => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return !within(range.getBoundingClientRect(), of(item)) || !within(of(item), counts);
+        }).length,
+        rows: new Set(items.map((item) => Math.round(of(item).top))).size,
+      };
+    });
+    expect(found, `at ${width}px`).toEqual({ over: 0, outside: 0, rows: 2 });
+  }
+});

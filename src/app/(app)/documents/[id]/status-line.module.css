@@ -1,6 +1,6 @@
 /* The status line of a document (D646), fixed to the foot of the window as the prototype /4 draws it: the
    counts at the sheet's start edge, the status of the connection at its end edge. In the package's tokens;
-   the one literal is `1px`, the width of a rule. */
+   the literals are `1px`, the width of a rule, and the counts' share of the row. */
 
 .line {
   position: fixed;
@@ -23,7 +23,9 @@
 
 .inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* The counts keep this share of the row at least: a long sentence wraps beside them and is never under them.
+     The short sentences are narrower than what is left, so they lie as they would without it. */
+  grid-template-columns: minmax(30%, 1fr) auto;
   align-items: center;
   column-gap: var(--sp-4);
   box-sizing: border-box;

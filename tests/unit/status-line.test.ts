@@ -144,6 +144,12 @@ describe('the line', () => {
     expect(css).toMatch(/@media \(min-width: 760px\) \{\s*\.list \{\s*line-height: var\(--sp-4\);/);
   });
 
+  // With no least width the counts' column was 0px beside a long sentence, and the counts were drawn over it.
+  it('keeps the counts a share of the row beside a long sentence', () => {
+    const css = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
+    expect(css).toMatch(/\.inner \{[^}]*grid-template-columns: minmax\(30%, 1fr\) auto;/);
+  });
+
   // Two faults pin this. A page opened at a heading's address lost it where the margin or padding of anything around
   // the text changed as the contents list above was drawn (FR-ED-06). And a custom property written on the root is
   // inherited by every element: in a table of 10,000 cells each write restyled them all, twice at every key. So the
