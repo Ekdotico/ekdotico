@@ -54,6 +54,7 @@ import { common } from 'lowlight';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { SCROLL_THRESHOLD } from './status-room.ts';
 
 /**
  * The colourer: highlight.js, pinned exactly (D193), with the languages of
@@ -645,8 +646,10 @@ function watch(view: EditorView) {
       if (close || (waits && block.shown)) near.push(block.pos);
       else if (block.shown && !block.failed) far = true;
       if (!code || !box || waits) continue;
-      const top = Math.max(box.top, 0);
-      const bottom = Math.min(box.bottom, height);
+      // What a person sees lies between the two bars (./status-room.ts). A point asked for under one of them is not
+      // on the text, and `posAtCoords` then tries a text node a character at a time: seconds in a long block.
+      const top = Math.max(box.top, SCROLL_THRESHOLD.top);
+      const bottom = Math.min(box.bottom, height - SCROLL_THRESHOLD.bottom);
       if (bottom <= top) continue;
       const first = view.posAtCoords({ left: box.left + 1, top: top + 1 });
       const last = view.posAtCoords({ left: box.right - 1, top: bottom - 1 });

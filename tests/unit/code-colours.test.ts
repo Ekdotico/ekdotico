@@ -27,6 +27,7 @@ import {
   type Meta,
 } from '../../src/app/(app)/documents/[id]/code-colours.ts';
 import { closeSchema, codeLanguage, extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
+import { SCROLL_THRESHOLD } from '../../src/app/(app)/documents/[id]/status-room.ts';
 
 const all = extensions(new Y.Doc());
 const schema: Schema = closeSchema(getSchema(all));
@@ -591,6 +592,39 @@ describe('a code block whose grammar throws', () => {
     state = typed(state, 0, 3, 'y');
     expect(slow).toBe(1);
     expect(failedMark(state, 1)).toBe(true);
+  });
+});
+
+// The shell's top bar and status line cover the top and the foot of the window. A point asked for under one of them
+// sends the view to search the block's text a character at a time: seconds, on the main thread, in a long block.
+describe('the part of a block a person sees', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.assign(SCROLL_THRESHOLD, { top: 0, bottom: 0 });
+  });
+
+  it('is asked for between the two bars, and not under them', () => {
+    // A block that runs from far above the window to far below it.
+    class Shown {
+      querySelector = () => null;
+      getBoundingClientRect = () => ({ top: -1000, bottom: 5000, left: 0, right: 600 });
+    }
+    vi.stubGlobal('HTMLElement', Shown);
+    vi.stubGlobal('window', { innerHeight: 720, addEventListener: () => {}, removeEventListener: () => {} });
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => (run(), 1));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.stubGlobal('requestIdleCallback', () => 1);
+    vi.stubGlobal('cancelIdleCallback', () => {});
+    Object.assign(SCROLL_THRESHOLD, { top: 53, bottom: 33 });
+    const asked: number[] = [];
+    const view = {
+      state: open(['javascript', 'const a = 1;\n']),
+      nodeDOM: () => new Shown(),
+      posAtCoords: ({ top }: { top: number }) => (asked.push(top), null),
+      dispatch: () => {},
+    };
+    plugin.spec.view!(view as never).destroy!();
+    expect(asked).toEqual([54, 686]);
   });
 });
 
