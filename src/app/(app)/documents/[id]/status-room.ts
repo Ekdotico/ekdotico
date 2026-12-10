@@ -13,14 +13,16 @@ export function keepClearOfBars(): () => void {
   const root = document.documentElement;
   const bar = document.querySelector<HTMLElement>('header[data-page-bar]');
   const line = document.getElementById(STATUS_LINE);
-  const main = document.getElementById('main-content');
   const measure = () => {
     const top = bar?.offsetHeight ?? 0;
     const bottom = line?.offsetHeight ?? 0;
     Object.assign(SCROLL_THRESHOLD, { top, bottom });
     Object.assign(SCROLL_MARGIN, { top: top + 5, bottom: bottom + 5 });
     root.style.scrollPaddingBlockEnd = `${bottom}px`;
-    if (main) main.style.marginBlockEnd = `${bottom}px`;
+    // The room at the foot is an empty box after the page's content (`.page::after`, src/app/pages.module.css), and
+    // not a margin of `main`: a change to the margin or padding of anything around the text stops the browser holding
+    // a reader's place in that frame, and a page opened at a heading lost it as the contents list above was drawn.
+    root.style.setProperty('--status-room', `${bottom}px`);
   };
   const observer = new ResizeObserver(measure);
   for (const element of [bar, line]) if (element) observer.observe(element);
@@ -30,6 +32,6 @@ export function keepClearOfBars(): () => void {
     Object.assign(SCROLL_THRESHOLD, { top: 0, bottom: 0 });
     Object.assign(SCROLL_MARGIN, { top: 5, bottom: 5 });
     root.style.scrollPaddingBlockEnd = '';
-    if (main) main.style.marginBlockEnd = '';
+    root.style.removeProperty('--status-room');
   };
 }

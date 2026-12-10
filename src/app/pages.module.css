@@ -31,6 +31,14 @@
   padding: var(--sp-8) var(--gutter);
 }
 
+/* The room of a document's status line, which sets the property (documents/[id]/status-room.ts, where it says why
+   this is a box after the content and not a margin). No height anywhere else. */
+.page::after {
+  content: '';
+  display: block;
+  block-size: var(--status-room, var(--sp-0));
+}
+
 /* The heading of a part of a page. */
 .heading {
   margin: var(--sp-0);

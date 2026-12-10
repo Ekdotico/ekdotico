@@ -5,6 +5,7 @@ import { Schema, type Node } from '@tiptap/pm/model';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { keepClearOfBars } from '../../src/app/(app)/documents/[id]/status-room.ts';
 import { countsOf, wordsIn } from '../../src/lib/editor/counts.ts';
 
 const { CountList, countItems } = await import('../../src/app/(app)/documents/[id]/status-counts.tsx');
@@ -93,6 +94,39 @@ describe('the line', () => {
     expect(css).toMatch(/\.line \{\s*position: fixed;/);
     expect(page).toMatch(/<div id=\{STATUS_LINE\} className=\{line\.line\} data-page-bar="">/);
     expect(page.indexOf('id={COUNTS_SLOT}')).toBeLessThan(page.indexOf('id={STATUS_SLOT}'));
+  });
+
+  // FR-ED-06: a document opened at a heading's address is scrolled there before the contents list above is drawn,
+  // and the browser holds the place as the list grows. It does not where the margin or padding of anything around
+  // the text changes in the same frame, so the line's room is made beside the text.
+  it('makes its room at the page’s foot without a change to anything around the text', () => {
+    const element = (height: number) => ({
+      offsetHeight: height,
+      style: { setProperty: vi.fn(), removeProperty: vi.fn() } as Record<string, unknown>,
+    });
+    const [root, bar, line, main] = [element(0), element(53), element(33), element(0)];
+    vi.stubGlobal('document', {
+      documentElement: root,
+      querySelector: () => bar,
+      getElementById: (id: string) => (id === 'status-line' ? line : main),
+    });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const done = keepClearOfBars();
+    expect(root.style.setProperty).toHaveBeenCalledWith('--status-room', '33px');
+    done();
+    expect(root.style.removeProperty).toHaveBeenCalledWith('--status-room');
+    expect(Object.keys(main.style)).toEqual(['setProperty', 'removeProperty']);
+    expect(main.style.setProperty).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    expect(readFileSync('src/app/pages.module.css', 'utf8')).toMatch(
+      /\.page::after \{[^}]*block-size: var\(--status-room, var\(--sp-0\)\);/,
+    );
   });
 
   it('is kept clear of by the editor’s scrolling and the formatting toolbar', () => {
