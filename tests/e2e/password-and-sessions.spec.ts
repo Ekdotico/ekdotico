@@ -366,10 +366,17 @@ test('a sign-out is held while it waits, and a refusal is stated under the bar u
   await page.keyboard.press('Escape');
   await expect(account).toBeFocused();
 
+  // The person has gone to the foot of the page while it waits.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(500);
+
   answer();
-  // An alert, outside the sticky bar (WCAG 2.4.11), with the focus left where it was.
+  // An alert, outside the sticky bar (WCAG 2.4.11), brought into view below it, with the focus left where it was.
   await expect(alertOn(page)).toContainText(SERVER_FAULT);
   await expect(page.getByRole('banner').getByRole('alert')).toHaveCount(0);
+  await expect(alertOn(page)).toBeInViewport({ ratio: 1 });
+  const bar = (await page.getByRole('banner').boundingBox())!;
+  expect((await alertOn(page).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   await expect(account).toBeFocused();
   await expect(page.getByText('Signing out…')).toHaveCount(0);
 

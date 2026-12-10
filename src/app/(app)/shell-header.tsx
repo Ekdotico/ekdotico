@@ -85,6 +85,10 @@ export function NotificationsName({ unread }: { unread: number }) {
 const DocumentsGlyph = (props: IconProps) => <FilesIcon {...props} size={18} className={styles.glyph} />;
 const NotificationsGlyph = (props: IconProps) => <BellIcon {...props} size={18} className={styles.glyph} />;
 
+// A refusal on a page scrolled down would be drawn out of sight, and the session it left standing unnoticed.
+// Instant, and under the bar by the page's scroll padding. Declared here, so it runs once for each strip.
+const intoView = (strip: HTMLElement | null) => strip?.scrollIntoView({ block: 'nearest' });
+
 /**
  * The header of the signed-in pages: the product's name, which leads to the
  * list of documents; the page's title once its heading has gone; that list and
@@ -225,7 +229,7 @@ export function ShellHeader({ feedback, name }: { feedback: boolean; name: strin
       {/* Outside the sticky bar, in the flow of the page, as /4 sets it: inside the bar it made the bar taller
           than the room the page keeps for it, and covered a focused control (WCAG 2.4.11). */}
       {fault ? (
-        <div className={styles.faultStrip}>
+        <div ref={intoView} className={styles.faultStrip}>
           <div className={styles.fault}>
             {/* Announced, and focus stays on the account button, whose menu is the way to try again. */}
             <FormFault title={fault.message} autoFocus={false} />
