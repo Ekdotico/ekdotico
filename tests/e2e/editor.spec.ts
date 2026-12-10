@@ -5473,3 +5473,43 @@ test('no line of the text begins with a space', async ({ page }) => {
     expect(found.spaced, `lines that begin with a space at ${width}px`).toBe(0);
   }
 });
+
+// D646: the unsent sentence takes the counts of the status line onto a second row, at every key. The line is no
+// higher for it at desktop widths, so the page's room for it does not change while a person types.
+test('the status line keeps its height while a person types', async ({ page }) => {
+  await enter(page);
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.type('One two three four five six seven eight nine ten.');
+  await expect(page.locator('#document-counts')).toContainText('10 words');
+  for (const width of [760, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(status(page, 'In sync')).toBeVisible();
+    // Read at each change of the line, so that the state that lasts a few milliseconds is read too.
+    await page.evaluate(() => {
+      const line = document.getElementById('status-line')!;
+      const seen: [string, number][] = [];
+      Object.assign(window, { seen });
+      const read = () =>
+        seen.push([
+          line.querySelector('#sync-status [data-state]')!.getAttribute('data-state')!,
+          Math.round(line.getBoundingClientRect().height),
+        ]);
+      read();
+      new MutationObserver(read).observe(line, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
+    });
+    await page.keyboard.type('abc', { delay: 300 });
+    await expect(status(page, 'In sync')).toBeVisible();
+    const seen = await page.evaluate(() => (window as unknown as { seen: [string, number][] }).seen);
+    expect(
+      seen.map(([state]) => state),
+      `states at ${width}px`,
+    ).toContain('syncing');
+    expect([...new Set(seen.map(([, height]) => height))], `heights at ${width}px`).toEqual([33]);
+  }
+});

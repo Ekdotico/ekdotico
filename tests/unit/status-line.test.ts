@@ -136,6 +136,14 @@ describe('the line', () => {
     expect(page.indexOf('id={COUNTS_SLOT}')).toBeLessThan(page.indexOf('id={STATUS_SLOT}'));
   });
 
+  // The unsent sentence and the counts do not share one row of the column, so the counts take two while a change is
+  // unsent, which is at every key. Two rows of 16px are the status's own 32px, so the line does not grow.
+  it('holds its height at desktop widths when the counts take two rows', () => {
+    const css = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
+    expect(css).toMatch(/\.inner \{[^}]*min-block-size: var\(--sp-7\);/);
+    expect(css).toMatch(/@media \(min-width: 760px\) \{\s*\.list \{\s*line-height: var\(--sp-4\);/);
+  });
+
   // Two faults pin this. A page opened at a heading's address lost it where the margin or padding of anything around
   // the text changed as the contents list above was drawn (FR-ED-06). And a custom property written on the root is
   // inherited by every element: in a table of 10,000 cells each write restyled them all, twice at every key. So the

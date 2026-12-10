@@ -57,6 +57,14 @@
   text-align: start;
 }
 
+/* The unsent sentence takes the counts onto a second row, at every key. Two rows of 16px are as high as the
+   status (`--sp-7`), so the line keeps its height, and the page its room for it. */
+@media (min-width: 760px) {
+  .list {
+    line-height: var(--sp-4);
+  }
+}
+
 @media (max-width: 759.98px) {
   .inner {
     display: flex;
