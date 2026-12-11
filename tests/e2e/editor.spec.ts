@@ -7,6 +7,7 @@ import type { WebSocketRoute } from '@playwright/test';
 import { expect, test, type Locator, type Page } from './fixtures.ts';
 import * as Y from 'yjs';
 import {
+  ACCOUNT_BUTTON,
   expectNoSidewaysScroll,
   mailFor,
   newPerson,
@@ -248,7 +249,7 @@ test('a press in the sheet below the text puts the cursor at the end of it', asy
 
 // WCAG 2.4.11. The row stays under the top bar and the page's scroll padding counts it, so that nothing scrolled to
 // lands under it; and for that same padding the browser would scroll the page for a control of the row itself.
-test('the row under the title stays over the text: its controls do not move the page, and a heading opened by its address is clear of it', async ({
+test('the row under the title stays over the text: its controls do not move the page, the account menu opens under its button, and a heading opened by its address is clear of the row', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -272,6 +273,16 @@ test('the row under the title stays over the text: its controls do not move the 
   await page.keyboard.press('Tab');
   await expect(row.getByRole('button', { name: 'Export as Markdown' })).toBeFocused();
   expect(await held()).toBe(before);
+
+  // On the scrolled document the menu of the account opens under its button, over the row, as on /4.
+  const account = page.getByRole('button', { name: ACCOUNT_BUTTON });
+  await account.click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  const [button, list] = [await account.boundingBox(), await menu.boundingBox()];
+  // About 17px at rest; a row taken for a bar would send it past 60.
+  expect(list!.y - (button!.y + button!.height)).toBeLessThan(32);
+  await page.keyboard.press('Escape');
 
   await page.goto('/documents');
   await page.goto(`/documents/${id}#heading-1`);

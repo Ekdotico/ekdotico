@@ -46,6 +46,13 @@ describe('the document sheet (/4 adoption A3)', () => {
     expect(css.match(/position: sticky/g)).toHaveLength(1);
   });
 
+  // The package places its menus and lists between the elements marked `data-page-bar`. A row so marked sent the
+  // account's menu below it, away from its button; /4 opens that menu and the list of blocks over the row.
+  it("is not one of the bars the package's menus are placed between", () => {
+    expect(page).toContain('<div className={editor.working} data-working-row="">');
+    expect(page.match(/data-page-bar=""/g)).toHaveLength(1);
+  });
+
   // Over the text, on the sheet's ground to the sheet's edges; and a control of it does not move the page.
   it('draws the stuck row over the text, and keeps its own controls from scrolling it', () => {
     const stuck =

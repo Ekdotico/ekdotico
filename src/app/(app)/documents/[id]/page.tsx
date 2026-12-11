@@ -81,8 +81,10 @@ export default async function DocumentPage({ params }: Props) {
           />
           {/* What the export says: above the row and not in it, since the row stays over the text as it scrolls. */}
           <div id={EXPORT_SAYS} className={editor.says} />
-          {/* One ruled row under the title. Tab order: title, mark, Sharing, Export, status. */}
-          <div className={editor.working} data-page-bar="" data-working-row="">
+          {/* One ruled row under the title. Tab order: title, mark, Sharing, Export, status. It is not marked
+              `data-page-bar`: as on /4, the top bar's menu and the list of blocks may open over it. The text is kept
+              clear of it by status-room.ts. */}
+          <div className={editor.working} data-working-row="">
             {document.recording === 'UNRECORDED' ? (
               <Tooltip content={NOT_RECORDED_EXPLANATION}>{NOT_RECORDED}</Tooltip>
             ) : null}
