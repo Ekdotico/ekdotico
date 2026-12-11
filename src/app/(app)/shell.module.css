@@ -24,9 +24,28 @@
   padding-inline: var(--gutter);
 }
 
-/* On a document, the bar's ends stand on the sheet's edges: the sheet fills the page's column. */
-.top[data-document] .bar {
-  max-inline-size: calc(var(--content-w) + 2 * var(--gutter));
+/* On a document, the bar's ends stand on the sheet's edges. The sheet is 64 characters of the writing serif and
+   its room (the design package's `ekd-sheet`: 64px a side, 40px under 1100px, 24px left beside it), so the bar
+   measures in that face and its parts take the interface's again. In the stylesheet and not by a script, so that
+   nothing moves after the page is drawn. */
+@media (min-width: 760px) {
+  .top[data-document] .bar {
+    max-inline-size: min(calc(64ch + 4 * var(--sp-7)), calc(100% - 2 * var(--sp-6)));
+    padding-inline: var(--sp-0);
+    font-family: var(--font-serif);
+    font-size: var(--fs-writing);
+  }
+
+  :where(.top[data-document] .bar > *) {
+    font-family: var(--font-sans);
+    font-size: var(--fs-base);
+  }
+}
+
+@media (min-width: 760px) and (max-width: 1099px) {
+  .top[data-document] .bar {
+    max-inline-size: min(calc(64ch + 2 * var(--sp-8)), calc(100% - 2 * var(--sp-6)));
+  }
 }
 
 .home {

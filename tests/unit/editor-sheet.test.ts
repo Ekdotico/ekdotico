@@ -3,46 +3,49 @@ import { describe, expect, it } from 'vitest';
 
 const dir = 'src/app/(app)/documents/[id]/';
 const css = readFileSync(`${dir}editor.module.css`, 'utf8');
-const tsx = readFileSync(`${dir}editor.tsx`, 'utf8');
+const page = readFileSync(`${dir}page.tsx`, 'utf8');
+const title = readFileSync(`${dir}document-title.tsx`, 'utf8');
+const editor = readFileSync(`${dir}editor.tsx`, 'utf8');
+const pages = readFileSync('src/app/pages.module.css', 'utf8');
 
-/** The body of the first rule whose selector is exactly `selector`, outside any at-rule. */
-function rule(source: string, selector: string): string {
-  const match = new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')} \\{([^}]*)\\}`).exec(source);
-  expect(match, `${selector} rule`).not.toBeNull();
-  return match![1]!;
-}
-
-describe('the document sheet (modernisation A1)', () => {
-  const sheet = rule(css, '.sheet');
-
-  it('is a surface with a hairline, the large radius and the resting shadow, by tokens', () => {
-    expect(sheet).toContain('background-color: var(--bg-surface)');
-    expect(sheet).toContain('border: 1px solid var(--rule-soft)');
-    expect(sheet).toContain('border-radius: var(--radius-lg)');
-    expect(sheet).toContain('box-shadow: var(--shadow-1)');
+describe('the document sheet (/4 adoption A3)', () => {
+  it("is the design package's sheet and title, and the app draws no sheet of its own", () => {
+    expect(page).toContain('<div className="ekd-sheet" data-sheet="">');
+    expect(title).toContain("const TITLE = 'ekd-document-title';");
+    expect(css).not.toMatch(/\.sheet\b/);
+    expect(css + pages).not.toMatch(/\.ekd-|--ekd-sheet/);
   });
 
-  it('pads --sp-4 at phone width and --sp-8 from 768px', () => {
-    expect(sheet).toContain('padding: var(--sp-4)');
-    expect(css).toMatch(/@media \(min-width: 768px\) \{\s*\.sheet \{\s*padding: var\(--sp-8\);/);
+  // The sheet's width is 64 characters of the face it sets, so what is drawn in it must be given the interface's.
+  it("puts the interface's type back inside the sheet", () => {
+    expect(page).toMatch(/data-sheet="">\s*<div className=\{editor\.within\}>/);
+    expect(css).toMatch(/\.within \{\s*font-family: var\(--font-sans\);\s*font-size: var\(--fs-base\);/);
   });
 
-  it('has no shadow in print', () => {
-    expect(css).toMatch(/@media print \{\s*\.sheet \{[^}]*box-shadow: none;/);
+  it('stands in the middle of a page that is not held to the column of the other pages', () => {
+    expect(pages).toMatch(/\.page:has\(> \[data-sheet\]\) \{\s*max-inline-size: none;/);
+    expect(pages).toMatch(/\.page > \[data-sheet\] \{\s*margin-inline: auto;/);
   });
 
-  it('sets no width, so the column and the measure are unchanged, and no literal', () => {
-    expect(sheet).not.toMatch(/(?:inline-size|width)/);
-    expect(sheet).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+  // W-15. The sheet is the page's element, so the editor listens to it.
+  it('takes a press under the text as a press on the text, with no role or tab stop', () => {
+    expect(editor).toContain("closest<HTMLElement>('[data-sheet]')");
+    expect(editor).toContain('!target.contains(text)');
+    expect(editor).toContain('event.clientY < text.getBoundingClientRect().top');
+    expect(page).not.toMatch(/data-sheet=""[^>]*(role|tabIndex)=/);
   });
 
-  it('wraps the hint, the picker and the surface, with no role or tab stop', () => {
-    const open = tsx.indexOf('className={styles.sheet}');
-    expect(open).toBeGreaterThan(0);
-    const inside = tsx.slice(open, tsx.indexOf('</Editable.Provider>'));
-    expect(inside).toContain('{KEYS}');
-    expect(inside).toContain('IMAGE_TEXT.choose');
-    expect(inside).toContain('ref={surface}');
-    expect(tsx.slice(open - 40, open + 30)).not.toMatch(/role=|tabIndex/);
+  // WCAG 1.4.10, 2.4.11: three bars would leave a narrow or a low window little of the text.
+  it('keeps the row under the top bar only where the window has room for it', () => {
+    expect(css).toMatch(
+      /@media screen and \(min-width: 760px\) and \(min-height: 30rem\) \{\s*\.working \{\s*position: sticky;/,
+    );
+    expect(css.match(/position: sticky/g)).toHaveLength(1);
+  });
+
+  it('prints the mark and neither the controls nor the hint', () => {
+    expect(css).toMatch(
+      /\.working > \.people,\s*\.working > \.workingEnd,\s*\.hint,\s*\.reader,\s*\.picker \{\s*display: none;/,
+    );
   });
 });

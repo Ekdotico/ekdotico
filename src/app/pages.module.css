@@ -153,43 +153,26 @@
   min-block-size: var(--sp-7);
 }
 
-/* The row of quiet controls under a document's title ("Not recorded", Sharing, Export, the people).
-   At phone width it is one control to a line, so that every line starts on one edge with one gap between lines;
-   wrapped, its lines began at different edges and ran to three lines of uneven breadth (narrow-widths walk,
-   N-4). The row's layout is the app's own, not the package's Cluster, which sets `align-items` by its own
-   selector and so could not be told to start the lines at one edge: from 768px up it is what the Cluster
-   (gap 3, centred) drew, and below it is a column. */
-.titleRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
+/* The page of a document: the sheet is as wide as the design package makes it, in the middle, 24px from the
+   sides of the window and 32px under the top bar; under 760px it is the window. */
+.page:has(> [data-sheet]) {
+  max-inline-size: none;
+  padding: var(--sp-7) var(--sp-6) var(--sp-0);
 }
 
-/* A quiet control's wrapper: no box of its own from 768 px up, so the row is drawn as before. Before the
-   phone rule below, which gives it one. */
-.quietEdge {
-  display: contents;
+.page > [data-sheet] {
+  margin-inline: auto;
 }
 
-@media (max-width: 767.98px) {
-  .titleRow {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  /* In the column every control leads its line, so its text, not its box, stands on the title's edge: the
-     margin is what lies between the box and the text (padding and the 1px border), as Domico's
-     `data-edge="start"` takes it, but only here, since from 768 px up the controls follow one another in a
-     row. The box, press area and focus ring keep their size and reach that far into the page's gutter. */
-  .quietEdge {
-    display: block;
-    margin-inline-start: calc(-1 * (var(--sp-3) + 1px));
+/* With no margin beside the text, a collaborator's name at the end of a line does not widen the page. */
+@media (max-width: 1099px) {
+  .page > [data-sheet] {
+    overflow-x: clip;
   }
 }
 
-/* The same, of a title set as the heading of its page. */
-.breakable {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
+@media (max-width: 759.98px) {
+  .page:has(> [data-sheet]) {
+    padding: var(--sp-0);
+  }
 }

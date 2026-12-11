@@ -13,9 +13,12 @@
 'use client';
 
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button, FormFault } from '@ekdotico/domico/components';
+import { DownloadIcon } from '@ekdotico/domico/icons';
 import { useReady } from '../../../../components/ready.ts';
 import pageStyles from '../../../pages.module.css';
+import { EXPORT_SAYS } from './people-slot.ts';
 
 const LABEL = 'Export as Markdown';
 const WORKING = 'Preparing the export…';
@@ -96,20 +99,10 @@ export function ExportDraft({ documentId }: { documentId: string }) {
     }
   }
 
-  return (
-    // Beside the title and the link to the sharing settings, in the header's row, which wraps where a statement is long.
+  // What it says stands above the row, in the place the page keeps for it, once there is a document to find it in.
+  const says = ready ? document.getElementById(EXPORT_SAYS) : null;
+  const said = (
     <>
-      <span className={pageStyles.quietEdge}>
-        <Button
-          variant="quiet"
-          disabled={!ready}
-          pending={working}
-          pendingLabel={WORKING}
-          onClick={() => void run()}
-        >
-          {LABEL}
-        </Button>
-      </span>
       {fault ? <FormFault title={fault} focusKey={attempt} /> : null}
       {/* Present before it has anything to say, so that what it says is announced. A live region and not
           `role="status"`: the end-to-end tests of the editor find the editor's own region as the first status
@@ -117,6 +110,22 @@ export function ExportDraft({ documentId }: { documentId: string }) {
       <p aria-live="polite" className={saved > 0 && !fault && !working ? pageStyles.text : 'sr-only'}>
         {saved > 0 && !fault && !working ? READY : ''}
       </p>
+    </>
+  );
+
+  return (
+    <>
+      <Button
+        variant="quiet"
+        icon={DownloadIcon}
+        disabled={!ready}
+        pending={working}
+        pendingLabel={WORKING}
+        onClick={() => void run()}
+      >
+        {LABEL}
+      </Button>
+      {says ? createPortal(said, says) : said}
     </>
   );
 }

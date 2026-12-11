@@ -107,10 +107,19 @@ describe('the stylesheet of the bar', () => {
     expect(tsx.indexOf('<FormFault')).toBeGreaterThan(tsx.indexOf('</header>'));
   });
 
-  it('stands on the sheet’s edges on the page of a document', () => {
-    expect(css).toMatch(
-      /\.top\[data-document\] \.bar \{\s*max-inline-size: calc\(var\(--content-w\) \+ 2 \* var\(--gutter\)\);/,
-    );
+  // The sheet's width: 64 characters of the writing serif and its room, which the status line's row states alike.
+  it('stands on the sheet’s edges on the page of a document, as the status line does', () => {
+    const line = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
+    for (const width of [
+      'max-inline-size: min(calc(64ch + 4 * var(--sp-7)), calc(100% - 2 * var(--sp-6)));',
+      'max-inline-size: min(calc(64ch + 2 * var(--sp-8)), calc(100% - 2 * var(--sp-6)));',
+    ]) {
+      expect(css).toContain(width);
+      expect(line).toContain(width);
+    }
+    for (const sheet of [css, line]) {
+      expect(sheet).toMatch(/font-family: var\(--font-serif\);\s*font-size: var\(--fs-writing\);/);
+    }
   });
 
   it('stills the fade of the running head for a person who asks for less motion', () => {

@@ -2,38 +2,123 @@
    the toolbar, and every control are drawn by the package's own stylesheets
    (@ekdotico/domico, "The editor"); every value here is one of its tokens. */
 
-/* The sheet the document is written on (modernisation A1): a surface on the page, with the hint and the
-   image picker at its top edge. Decoration only: no role, no tab stop. It fills the column, so the page's
-   width and the prose measure are unchanged. */
-.sheet {
-  padding: var(--sp-4);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--rule-soft);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-1);
+/* The page of a document, round the editor. The sheet itself, its width, its room and its title are the design
+   package's (`ekd-sheet`, `ekd-document-title`); what stands where on it is the app's.
+
+   The sheet sets the writing serif, which its width is measured in. This box inside it is the interface's
+   again, so that a control, a statement or a dialog is drawn as everywhere else. */
+.within {
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
 }
 
-@media (min-width: 768px) {
-  .sheet {
-    padding: var(--sp-8);
+/* Under 760px the sheet is the window: its ground is the page's, down to the foot of a short document. */
+@media screen and (max-width: 759.98px) {
+  :global(body):has(.within) {
+    background: var(--bg-surface);
   }
 }
 
-/* Phone width: half the side room, so the text takes the sheet's width more evenly (narrow-widths walk N-2).
-   The surface keeps the end room of the Insert control (`.writable`); only the sheet's own padding narrows. */
-@media (max-width: 767.98px) {
-  .sheet {
-    padding-inline: var(--sp-2);
+/* What the export says. The region that is only heard takes no room. */
+.says > :not(:global(.sr-only)) {
+  margin-block-start: var(--sp-4);
+}
+
+/* One ruled row under the title: the mark and the people, and at its end what is done with the document. */
+.working {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-block-start: var(--sp-7);
+  padding-block: calc(var(--sp-1) / 2);
+  border-block: 1px solid var(--rule);
+}
+
+.people {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-end: auto;
+}
+
+.workingEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-inline-start: auto;
+}
+
+/* The row stays under the top bar while the text scrolls. Not in a narrow or a low window, where it is more than
+   one line high and, with the bar and the status line, would leave little of the text (WCAG 1.4.10, 2.4.11). The
+   room it takes is kept for scrolling and for a focused element by status-room.ts. Its ground runs to the edges of
+   the sheet, so that nothing in the sheet's margins passes beside it. */
+@media screen and (min-width: 760px) and (min-height: 30rem) {
+  .working {
+    position: sticky;
+    z-index: 15;
+    /* Its rule goes under the bar's, so that the two are one line. */
+    inset-block-start: calc(var(--topbar-h) - 1px);
+    background: var(--bg-surface);
+  }
+
+  .working::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset-block: 0;
+    inset-inline: calc(-1 * var(--sp-8));
+    background: var(--bg-surface);
   }
 }
 
-/* Paper has no shadow, hairline or inset. */
+/* The sheet's own margin there: two steps of 32px. */
+@media screen and (min-width: 1100px) {
+  .working::before {
+    inset-inline: calc(-2 * var(--sp-7));
+  }
+}
+
+.view {
+  margin-block-start: var(--sp-6);
+}
+
+/* The hint and "Choose an image" are one strip over one hairline; a reader's line is its own. */
+.hint {
+  line-height: var(--lh-normal);
+  text-wrap: pretty;
+}
+
+.reader {
+  padding-block-end: var(--sp-3);
+  border-block-end: 1px solid var(--rule);
+}
+
+.picker {
+  margin-block-start: var(--sp-1);
+  padding-block-end: var(--sp-2);
+  border-block-end: 1px solid var(--rule);
+}
+
+/* On paper: the title, the mark and the text. */
 @media print {
-  .sheet {
-    padding: var(--sp-0);
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
+  .working {
+    margin-block-start: var(--sp-2);
+    padding-block: var(--sp-0);
+    border-block: 0;
+  }
+
+  .view {
+    margin-block-start: var(--sp-0);
+  }
+
+  .working > .people,
+  .working > .workingEnd,
+  .hint,
+  .reader,
+  .picker {
+    display: none;
   }
 }
 
@@ -41,7 +126,7 @@
 .surface {
   position: relative;
   /* The space between the lines above the text (the reader line, or the hint and the picker) and the text. */
-  margin-block-start: var(--sp-4);
+  margin-block-start: var(--sp-7);
 }
 
 /* Where the toolbar goes is the application's (the package's contract): over
@@ -115,6 +200,8 @@
    for a person who may edit: the control is absolute, so that it moves nothing as the cursor moves. */
 .writable {
   padding-inline-end: var(--sp-8);
+  /* That room hangs in the sheet's own margin, so that a writer's measure is a reader's (64 characters). */
+  margin-inline-end: calc(-1 * var(--sp-8));
   /* The Insert control's box and its gap from the cursor: its one copy. On an empty block the control stands
      at the start of the line and the placeholder begins after it, by the property the design package reads
      (`--ekd-editor-placeholder-offset`, from 0.44.0; harmless before). Set only here, where the control is.
@@ -123,6 +210,20 @@
   --insert-box: calc(20px * var(--scale));
   --insert-gap: var(--sp-2);
   --ekd-editor-placeholder-offset: calc(var(--insert-box) + var(--insert-gap));
+}
+
+/* Under 760px the sheet's margin is 16px: the room takes what there is, and the rest from the line. */
+@media (max-width: 759.98px) {
+  .writable {
+    margin-inline-end: calc(-1 * var(--sp-4));
+  }
+}
+
+@media print {
+  .writable {
+    margin-inline-end: var(--sp-0);
+    padding-inline-end: var(--sp-0);
+  }
 }
 
 /* The Insert control: a plus a step of space to the right of the cursor, centred on the cursor's line (the

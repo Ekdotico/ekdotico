@@ -9,8 +9,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EditableTitle, PageHeading } from '@ekdotico/domico/components';
 import { send } from '../../../../components/send.ts';
-import styles from '../../../pages.module.css';
 import { RENAMED_STATEMENT } from '../../renamed-statement.ts';
+
+// The design package's title of a document, on the heading and on the field.
+const TITLE = 'ekd-document-title';
 
 // As `Heard` of the editor: the region is in the page throughout, emptied and
 // then written, so that the same words can be spoken twice (WCAG 4.1.3).
@@ -41,7 +43,7 @@ export function DocumentTitle({
   }, [said]);
 
   // The title is text, whatever it holds (NFR-SE-08).
-  if (!canRename) return <PageHeading className={styles.breakable}>{title}</PageHeading>;
+  if (!canRename) return <PageHeading className={TITLE}>{title}</PageHeading>;
 
   async function save(next: string) {
     setPending(true);
@@ -67,7 +69,7 @@ export function DocumentTitle({
         onSave={save}
         pending={pending}
         error={error}
-        className={styles.breakable}
+        className={TITLE}
       />
       <span ref={region} role="status" className="sr-only" data-heard="title" />
     </>
