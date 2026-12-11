@@ -13,6 +13,9 @@ import {
   signIn,
   signUp,
   watchOrigins,
+  signOut,
+  accountMenu,
+  ACCOUNT_BUTTON,
 } from './account.ts';
 import { APP_ORIGIN } from './origin.ts';
 import { shown } from './shown.ts';
@@ -51,7 +54,7 @@ test('a password is reset by an emailed link, which works once, and the old pass
   test.slow();
   const elsewhere = watchOrigins(page);
   const person = await ready(page);
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut(page);
   await expect(page).toHaveURL('/sign-in');
 
   // FR-AU-86: from the sign-in page to the reset page, which needs no session.
@@ -139,7 +142,7 @@ test('a link that was used while its page was open is answered with the statemen
   browser,
 }) => {
   const person = await ready(page);
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut(page);
   await expect(page).toHaveURL('/sign-in');
   await page.goto('/reset-password');
   await page.getByLabel('Email address').fill(person.email);
@@ -213,7 +216,7 @@ test.describe('the account settings', () => {
     await other.goto('/settings');
 
     // FR-AU-85: from the header to the settings, which list both sessions.
-    await page.getByRole('link', { name: 'Account settings' }).click();
+    await accountMenu(page, 'Account settings');
     await expect(page).toHaveURL('/settings');
     await expect(page).toHaveTitle('Account settings – Ekdotico');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Account settings');
@@ -225,7 +228,8 @@ test.describe('the account settings', () => {
       'Sessions',
       'Delete account',
     ]);
-    const sessions = page.getByRole('main').getByRole('listitem');
+    // The sessions' own list, by its section: the foot of the page has a list too, of the typefaces' licences.
+    const sessions = page.getByRole('region', { name: 'Sessions' }).getByRole('listitem');
     await expect(sessions).toHaveCount(2);
     // Which one is in use, in words; the browser and the system; no network address.
     await expect(sessions.filter({ hasText: 'This session' })).toHaveCount(1);
@@ -301,7 +305,7 @@ test.describe('the account settings', () => {
     // The session in use stands, and the new password signs in.
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Account settings');
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await signOut(page);
     await expect(page).toHaveURL('/sign-in');
     await signIn(page, person);
     await expect(alertOn(page)).toHaveText(SIGN_IN_REFUSED);
@@ -328,4 +332,58 @@ test.describe('the account settings', () => {
     expect(underneath).not.toContain('Change password');
     expect(underneath).not.toContain('End session');
   });
+});
+
+// The server's own words for a fault (src/lib/http.ts), written out.
+const SERVER_FAULT =
+  'The request could not complete because of a fault on the server. Nothing was changed. Try again in a few minutes.';
+
+// FR-AU-84, from the account menu (D645): the wait of a sign-out and its refusal. The server of the run cannot be
+// made to give either, so the route is answered here.
+test('a sign-out is held while it waits, and a refusal is stated under the bar until the page changes', async ({
+  page,
+}) => {
+  await ready(page);
+  await page.goto('/settings');
+  let asked = 0;
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/auth/sign-out', async (route) => {
+    asked += 1;
+    await waiting;
+    await route.fulfill({ status: 500, json: { error: { code: 'internal', message: SERVER_FAULT } } });
+  });
+  const account = page.getByRole('button', { name: ACCOUNT_BUTTON });
+  const out = page.getByRole('menuitem', { name: 'Sign out', exact: true });
+
+  await accountMenu(page, 'Sign out');
+  await expect(page.getByText('Signing out…')).toBeVisible();
+  // Held: the action is disabled, and a second press sends nothing.
+  await account.click();
+  await expect(out).toBeDisabled();
+  await out.click({ force: true });
+  await page.waitForTimeout(500);
+  expect(asked).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
+
+  // The person has gone to the foot of the page while it waits.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(500);
+
+  answer();
+  // An alert, outside the sticky bar (WCAG 2.4.11), brought into view below it, with the focus left where it was.
+  await expect(alertOn(page)).toContainText(SERVER_FAULT);
+  await expect(page.getByRole('banner').getByRole('alert')).toHaveCount(0);
+  await expect(alertOn(page)).toBeInViewport({ ratio: 1 });
+  const bar = (await page.getByRole('banner').boundingBox())!;
+  expect((await alertOn(page).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  await expect(account).toBeFocused();
+  await expect(page.getByText('Signing out…')).toHaveCount(0);
+
+  // Gone with the page it was said on.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Documents' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', firstScreen)).toBeVisible();
+  await expect(alertOn(page)).toHaveCount(0);
 });

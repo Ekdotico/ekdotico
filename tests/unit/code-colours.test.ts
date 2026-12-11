@@ -27,6 +27,7 @@ import {
   type Meta,
 } from '../../src/app/(app)/documents/[id]/code-colours.ts';
 import { closeSchema, codeLanguage, extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
+import { SCROLL_THRESHOLD } from '../../src/app/(app)/documents/[id]/status-room.ts';
 
 const all = extensions(new Y.Doc());
 const schema: Schema = closeSchema(getSchema(all));
@@ -591,6 +592,89 @@ describe('a code block whose grammar throws', () => {
     state = typed(state, 0, 3, 'y');
     expect(slow).toBe(1);
     expect(failedMark(state, 1)).toBe(true);
+  });
+});
+
+// The shell's top bar and status line cover the top and the foot of the window, and other things come and go over the
+// text. A point asked for under any of them sends the view to search the block's text a character at a time: seconds,
+// on the main thread, in a long block.
+describe('the part of a block a person sees', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.assign(SCROLL_THRESHOLD, { top: 0, bottom: 0 });
+  });
+
+  // 48,000 characters in a block 6,000px high that begins 3,000px above the window: an eighth of a pixel each.
+  const LONG = 'a = 10;\n'.repeat(6000);
+
+  /** One measure of the page: the heights asked of the view, and the part of the block the plugin is told of. */
+  function measured({
+    box = { top: -3000, bottom: 3000 },
+    height = 720,
+    bars = [53, 33] as [number, number],
+    covered = (() => false) as (y: number) => boolean,
+  } = {}) {
+    class Shown {
+      querySelector = () => null;
+      contains = (other: unknown) => other === this;
+      getBoundingClientRect = () => ({ ...box, left: 0, right: 300 });
+    }
+    const shown = new Shown();
+    vi.stubGlobal('HTMLElement', Shown);
+    vi.stubGlobal('window', {
+      innerHeight: height,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal('document', { elementFromPoint: (_: number, y: number) => (covered(y) ? {} : shown) });
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => (run(), 1));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.stubGlobal('requestIdleCallback', () => 1);
+    vi.stubGlobal('cancelIdleCallback', () => {});
+    Object.assign(SCROLL_THRESHOLD, { top: bars[0], bottom: bars[1] });
+    const asked: number[] = [];
+    let seen: { from: number; to: number } | undefined;
+    const y = (pos: number) => box.top + (pos - 1) / 8;
+    const view = {
+      state: open(['javascript', LONG]),
+      nodeDOM: () => shown,
+      posAtCoords: ({ top }: { top: number }) => (asked.push(top), { pos: 1 + (top - box.top) * 8 }),
+      coordsAtPos: (pos: number) => ({ top: y(pos), bottom: y(pos + 1) }),
+      dispatch: (tr: { getMeta: (key: typeof codeColoursKey) => unknown }) => {
+        seen = (tr.getMeta(codeColoursKey) as { visible: { from: number; to: number }[] }).visible[0];
+      },
+    };
+    plugin.spec.view!(view as never).destroy!();
+    return { asked, seen };
+  }
+
+  it('is asked for between the two bars, and not under them', () => {
+    expect(measured().asked).toEqual([54, 686]);
+  });
+
+  it('is asked for at the block’s own ends where the block is shorter than that', () => {
+    expect(measured({ box: { top: 100, bottom: 300 } }).asked).toEqual([101, 299]);
+  });
+
+  // 320 and 390 wide, 640 high: the status line has two rows and begins at 561.75.
+  const twoRows = (y: number) => y >= 561.75;
+
+  it('is asked for above a status line of two rows', () => {
+    expect(measured({ height: 640, bars: [53, 79], covered: twoRows }).asked).toEqual([54, 560]);
+  });
+
+  it('is found without asking, at a point the line has grown over before its height is read again', () => {
+    const { asked, seen } = measured({ height: 640, bars: [53, 62], covered: twoRows });
+    expect(asked).toEqual([54]);
+    // To the stored foot of the band, 578: under the line, and so no less than is seen.
+    expect(seen).toMatchObject({ from: 24_432, to: 28_624 });
+  });
+
+  it('is found without asking where something lies over the whole window', () => {
+    const { asked, seen } = measured({ covered: () => true });
+    expect(asked).toEqual([]);
+    // The lines at 53 and at 687, the two feet of the bars.
+    expect(seen).toMatchObject({ from: 24_424, to: 29_496 });
   });
 });
 

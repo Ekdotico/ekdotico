@@ -4,7 +4,7 @@
 // the intake (tests/e2e/intake-server.ts) in place of Praktico's host. The answers of `POST /api/feedback` are the test's
 // own (`page.route`), so nothing reaches the intake at all. What it cannot cover: a real screen reader, which no browser test can.
 import { expect, test, type Page } from './fixtures.ts';
-import { newPerson, signUp } from './account.ts';
+import { newPerson, signUp, accountMenu, ACCOUNT_BUTTON } from './account.ts';
 import { WIDGET_TEXT } from '../../src/lib/feedback/widget.ts';
 
 test.skip(process.env.E2E_FEEDBACK_WIDGET !== '1', 'the switch is off in this environment');
@@ -25,7 +25,8 @@ async function enter(page: Page, { acknowledged = true }: { acknowledged?: boole
   }
 }
 
-const control = (page: Page) => page.getByRole('button', { name: WIDGET_TEXT.control, exact: true }).first();
+const control = (page: Page) => page.getByRole('button', { name: ACCOUNT_BUTTON });
+const open = (page: Page) => accountMenu(page, WIDGET_TEXT.control);
 const dialog = (page: Page) => page.getByRole('dialog', { name: WIDGET_TEXT.title });
 const answer = (page: Page, status: number, body: unknown, headers: Record<string, string> = {}) =>
   page.route('**/api/feedback', (route) =>
@@ -91,8 +92,9 @@ for (const entry of ['after its entry', 'without waiting for its entry'] as cons
     page,
   }, testInfo) => {
     await enter(page);
+    // By keyboard: the account menu, then its third action.
     await control(page).focus();
-    await page.keyboard.press('Enter');
+    for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByRole('radio', { name: WIDGET_TEXT.kinds.problem })).toBeFocused();
     // None is chosen in advance (FR-AU-65), and the group has its label.
@@ -133,7 +135,7 @@ test('shows the notice above Send and gives the text area the notice and the cou
   page,
 }) => {
   await enter(page);
-  await control(page).click();
+  await open(page);
   const field = dialog(page).getByRole('textbox', { name: WIDGET_TEXT.label });
   await expect(field).toHaveAccessibleDescription(/Your message goes to the Ekdotico team\./);
   await expect(field).toHaveAccessibleDescription(/characters remaining/);
@@ -147,7 +149,7 @@ test('shows the feedback notice first, before the kind and the message, and the 
   page,
 }) => {
   await enter(page, { acknowledged: false });
-  await control(page).click();
+  await open(page);
   // The notice is announced and "Continue" takes the focus; no kind or message is shown yet, and there is no tick box.
   await expect(dialog(page).locator('#feedback-notice-text')).toBeVisible();
   const proceed = dialog(page).getByRole('button', { name: 'Continue', exact: true });
@@ -163,20 +165,20 @@ test('shows the feedback notice first, before the kind and the message, and the 
   );
   // Closing before "Continue" records nothing: the notice is shown again.
   await page.keyboard.press('Escape');
-  await control(page).click();
+  await open(page);
   await expect(proceed).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(dialog(page).getByRole('radio', { name: WIDGET_TEXT.kinds.problem })).toBeFocused();
   await expect(proceed).toHaveCount(0);
   // Acknowledged on the server, so a reload shows the form at once.
   await page.reload();
-  await control(page).click();
+  await open(page);
   await expect(dialog(page).getByRole('radio', { name: WIDGET_TEXT.kinds.problem })).toBeVisible();
 });
 
 test('counts in code points: 4,000 emoji are 0 remaining, not 8,000 over', async ({ page }) => {
   await enter(page);
-  await control(page).click();
+  await open(page);
   await dialog(page).getByRole('textbox', { name: WIDGET_TEXT.label }).fill('😀'.repeat(4000));
   // The visible count: the screen reader's own copy (sr-only, aria-live) is not the one a person reads.
   await expect(dialog(page).locator('.ekd-field-count')).toHaveText('0 characters remaining');
@@ -186,7 +188,7 @@ test('asks for a kind and a message in text beside the field, and moves focus to
   page,
 }) => {
   await enter(page);
-  await control(page).click();
+  await open(page);
   await dialog(page).getByRole('button', { name: WIDGET_TEXT.send }).click();
   await expect(dialog(page).getByText(WIDGET_TEXT.noKind)).toBeVisible();
   await expect(dialog(page).getByText(WIDGET_TEXT.empty)).toBeVisible();
@@ -206,7 +208,7 @@ test('leaves focus where the refusal puts it, and never moves it back to the fir
       }),
     }),
   );
-  await control(page).click();
+  await open(page);
   await fill(page, 'a message the server refuses');
   await dialog(page).getByRole('button', { name: WIDGET_TEXT.send }).click();
   // A 422 for the message: focus goes to the message, the field with the fault, and not to the first kind.
@@ -224,7 +226,7 @@ test('leaves focus where the refusal puts it, and never moves it back to the fir
 
 test('refuses a hidden character by its own sentence, and keeps the text', async ({ page }) => {
   await enter(page);
-  await control(page).click();
+  await open(page);
   await fill(page, 'a‮b');
   await dialog(page).getByRole('button', { name: WIDGET_TEXT.send }).click();
   await expect(dialog(page).getByText(WIDGET_TEXT.refusedCharacter)).toBeVisible();
@@ -247,7 +249,7 @@ test('says not sent, keeps the text, and sends the same identifier for the same 
       }),
     });
   });
-  await control(page).click();
+  await open(page);
   await fill(page, 'first words');
   await dialog(page).getByRole('button', { name: WIDGET_TEXT.send }).click();
   await expect(dialog(page).getByRole('alert')).toHaveText(WIDGET_TEXT.notSent);
@@ -279,7 +281,7 @@ test('sends route and viewport, announces that it was sent, and keeps the statem
       body: JSON.stringify({ sent: true }),
     });
   });
-  await control(page).click();
+  await open(page);
   await fill(page, 'a thought');
   await dialog(page).getByRole('button', { name: WIDGET_TEXT.send }).click();
   await expect(dialog(page).getByRole('status')).toHaveText(WIDGET_TEXT.sent);
@@ -293,16 +295,16 @@ test('sends route and viewport, announces that it was sent, and keeps the statem
   await expect(dialog(page)).toBeHidden();
   await expect(control(page)).toBeFocused();
   // The next opening is the empty form again.
-  await control(page).click();
+  await open(page);
   await expect(dialog(page).getByRole('textbox', { name: WIDGET_TEXT.label })).toHaveValue('');
 });
 
 test('keeps a half-written message when the dialog is closed and opened again', async ({ page }) => {
   await enter(page);
-  await control(page).click();
+  await open(page);
   await fill(page, 'half a thought');
   await page.keyboard.press('Escape');
-  await control(page).click();
+  await open(page);
   await expect(dialog(page).getByRole('textbox', { name: WIDGET_TEXT.label })).toHaveValue('half a thought');
 });
 
@@ -314,7 +316,7 @@ test('says when sending is possible again, and keeps the text, on a 429', async 
     { error: { code: 'rate_limited', message: '', retryAfterSeconds: 300 } },
     { 'Retry-After': '300' },
   );
-  await control(page).click();
+  await open(page);
   await fill(page, 'too soon');
   await dialog(page).getByRole('button', { name: WIDGET_TEXT.send }).click();
   await expect(dialog(page).getByRole('alert')).toContainText('You have sent too much feedback for now.');
@@ -328,7 +330,7 @@ test('says when sending is possible again, and keeps the text, on a 429', async 
 test('says not sent when the network is gone', async ({ page }) => {
   await enter(page);
   await page.route('**/api/feedback', (route) => route.abort('internetdisconnected'));
-  await control(page).click();
+  await open(page);
   await fill(page, 'offline');
   await dialog(page).getByRole('button', { name: WIDGET_TEXT.send }).click();
   await expect(dialog(page).getByRole('alert')).toHaveText(WIDGET_TEXT.notSent);
@@ -339,37 +341,27 @@ test('has targets of at least 24 by 24 CSS pixels, and 44 on a phone', async ({ 
   const box = await control(page).boundingBox();
   expect(box?.width).toBeGreaterThanOrEqual(24);
   expect(box?.height).toBeGreaterThanOrEqual(24);
-  await control(page).click();
+  await open(page);
   for (const name of [WIDGET_TEXT.send, WIDGET_TEXT.close]) {
     const target = await dialog(page).getByRole('button', { name, exact: true }).boundingBox();
     expect(target?.height).toBeGreaterThanOrEqual(24);
   }
 });
 
-test('is in the drawer below 921px, opens from it, and returns focus to the drawer’s trigger', async ({
-  page,
-}) => {
+test('is in the account menu on a phone, and returns focus to the menu’s button', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await enter(page);
-  await page.getByRole('button', { name: 'Menu' }).click();
-  const inDrawer = page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('button', { name: WIDGET_TEXT.control });
-  await inDrawer.click();
+  await open(page);
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeFocused();
+  await expect(control(page)).toBeFocused();
 });
 
 test('is usable at 320 CSS pixels without a second scroll', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await enter(page);
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('button', { name: WIDGET_TEXT.control })
-    .click();
+  await open(page);
   const sideways = await dialog(page).evaluate((element) => element.scrollWidth > element.clientWidth);
   expect(sideways).toBe(false);
 });

@@ -13,6 +13,7 @@ import {
   signIn,
   signUp,
   watchOrigins,
+  accountMenu,
 } from './account.ts';
 import { APP_ORIGIN } from './origin.ts';
 
@@ -48,7 +49,7 @@ async function enter(page: Page) {
 }
 
 async function openTheScreen(page: Page) {
-  await page.getByRole('link', { name: 'Account settings' }).click();
+  await accountMenu(page, 'Account settings');
   await expect(page.getByRole('heading', { level: 1, name: 'Account settings' })).toBeVisible();
   const section = page.getByRole('region', { name: 'Delete account' });
   await expect(section.getByRole('paragraph').first()).toHaveText(

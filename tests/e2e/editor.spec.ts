@@ -17,6 +17,7 @@ import {
   storeState,
   watchOrigins,
   type Person,
+  signOut,
 } from './account.ts';
 import { COLLAB_PATH, FRAGMENT_NAME } from '../../src/lib/collab/protocol.ts';
 import { connectAs, startCollab, stopCollab } from './collab.ts';
@@ -1036,18 +1037,34 @@ test('the slash palette opens where the requirement says, filters by name and al
     page.getByRole('status').filter({ hasText: `${LISTED.length} blocks. Text first.` }),
   ).toBeAttached();
 
-  // FR-ED-11: "a maximum of eight results at a time and shall be scrollable".
-  const whole = () =>
+  // FR-ED-11: "a maximum of eight results at a time and shall be scrollable". The list keeps between the top bar
+  // and the status line, and shows fewer where that room cannot hold eight.
+  const shown = () =>
     list.evaluate((element) => {
       const box = element.getBoundingClientRect();
-      return [...element.querySelectorAll('[role="option"]')].filter((row) => {
-        const each = row.getBoundingClientRect();
-        return each.top >= box.top - 1 && each.bottom <= box.bottom + 1;
-      }).length;
+      const bar = document.querySelector('header[data-page-bar]')!.getBoundingClientRect().bottom;
+      const line = document.getElementById('status-line')!.getBoundingClientRect().top;
+      const whole = [...element.querySelectorAll('[role="option"]')]
+        .map((row) => row.getBoundingClientRect())
+        .filter((row) => row.top >= box.top - 1 && row.bottom <= box.bottom + 1);
+      return {
+        rows: whole.length,
+        clear: whole.every((row) => row.top >= bar && row.bottom <= line),
+        scrolls: element.scrollHeight > element.clientHeight,
+      };
     });
-  expect(await whole()).toBe(8);
-  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  // In this window, 720px high, there is room for seven.
+  const low = await shown();
+  expect(low.rows).toBeGreaterThanOrEqual(7);
+  expect(low.rows).toBeLessThanOrEqual(8);
+  expect(low).toMatchObject({ clear: true, scrolls: true });
   await expect(rows(page).nth(LISTED.length - 1)).not.toBeInViewport();
+  // Eight where there is room for them.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 800 });
+  await expect.poll(shown).toEqual({ rows: 8, clear: true, scrolls: true });
+  await page.setViewportSize(size);
+  await expect.poll(async () => (await shown()).clear).toBe(true);
 
   // The arrow keys move in the list, and the text then names the row; the cursor does not move.
   await page.keyboard.press('ArrowDown');
@@ -4271,7 +4288,7 @@ test('a session that has ended is stated once, and the page does not connect aga
   const id = await openNew(page);
   const other = await context.newPage();
   await other.goto('/');
-  await other.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut(other);
   await expect(other).toHaveURL(/\/sign-in/);
 
   // The connection is lost here, at once: the server's re-check (FR-ED-41, 3 seconds in these
@@ -4764,7 +4781,7 @@ test('the re-check ends the connection of a session that was ended in another ta
 
   const other = await context.newPage();
   await other.goto('/');
-  await other.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut(other);
   await expect(other).toHaveURL(/\/sign-in/);
 
   // No handshake was refused and no socket lost: the server closed the connection, as session-ended.
@@ -5305,7 +5322,7 @@ test.describe('a change acts on an open page within 5 seconds (FR-ED-40)', () =>
     const sockets = countSockets(theirs);
     const other = await context.newPage();
     await other.goto('/');
-    await other.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await signOut(other);
     await expect(other).toHaveURL(/\/sign-in/);
     const statement = theirs.getByRole('status').filter({ hasText: 'The session has ended' });
     await expect(statement).toBeVisible({ timeout: 5000 });
@@ -5454,5 +5471,119 @@ test('no line of the text begins with a space', async ({ page }) => {
     const found = await lineStarts(text(page).locator(':scope > p').first());
     expect(found.lines, `lines at ${width}px`).toBeGreaterThan(3);
     expect(found.spaced, `lines that begin with a space at ${width}px`).toBe(0);
+  }
+});
+
+// D646: the unsent sentence takes the counts of the status line onto a second row, at every key. The line is no
+// higher for it at desktop widths, so the page's room for it does not change while a person types.
+test('the status line keeps its height while a person types', async ({ page }) => {
+  await enter(page);
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.type('One two three four five six seven eight nine ten.');
+  await expect(page.locator('#document-counts')).toContainText('10 words');
+  for (const width of [760, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(status(page, 'In sync')).toBeVisible();
+    // Read at each change of the line, so that the state that lasts a few milliseconds is read too.
+    await page.evaluate(() => {
+      const line = document.getElementById('status-line')!;
+      const seen: [string, number][] = [];
+      Object.assign(window, { seen });
+      const read = () =>
+        seen.push([
+          line.querySelector('#sync-status [data-state]')!.getAttribute('data-state')!,
+          Math.round(line.getBoundingClientRect().height),
+        ]);
+      read();
+      new MutationObserver(read).observe(line, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
+    });
+    await page.keyboard.type('abc', { delay: 300 });
+    await expect(status(page, 'In sync')).toBeVisible();
+    const seen = await page.evaluate(() => (window as unknown as { seen: [string, number][] }).seen);
+    expect(
+      seen.map(([state]) => state),
+      `states at ${width}px`,
+    ).toContain('syncing');
+    expect([...new Set(seen.map(([, height]) => height))], `heights at ${width}px`).toEqual([33]);
+  }
+});
+
+// D646, FR-ED-18: the longest sentence of the status wraps beside the counts, and no count is drawn over it.
+test('the status line keeps the counts clear of the longest sentence', async ({ page }) => {
+  // Between the page and the collaboration server: from a moment the test chooses, no connection is made.
+  let down = false;
+  const routes: WebSocketRoute[] = [];
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      if (down) return void socket.close();
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      server.onMessage((message) => socket.send(message));
+      routes.push(socket);
+    },
+  );
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('One two three four five six seven eight nine ten.');
+  await expect(status(page, 'In sync')).toBeVisible();
+  down = true;
+  for (const route of routes.splice(0)) await route.close();
+  // Typed while reconnecting (FR-ED-18), so that the error state also says that the change is not yet sent.
+  await expect(status(page, /^Restoring the connection\./)).toBeVisible();
+  await page.keyboard.type(' More.');
+  await expect(status(page, /^Not connected\..* lost if this tab is closed\.$/)).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.locator('#document-counts')).toContainText('11 words');
+  // At the text's own size, and at 200% of it (WCAG 1.4.4).
+  for (const size of [100, 200]) {
+    await page.evaluate((size) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`html { font-size: ${size}% !important; }`);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    }, size);
+    for (const width of [760, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const found = await page.evaluate(() => {
+        const of = (element: Element) => element.getBoundingClientRect();
+        const within = (inner: DOMRect, outer: DOMRect) =>
+          inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+        const line = of(document.getElementById('status-line')!);
+        const counts = of(document.getElementById('document-counts')!);
+        const words = of(document.querySelector('#sync-status button')!);
+        const items = [...document.querySelectorAll('#document-counts li')];
+        const drawn = items.map((item) => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return range.getBoundingClientRect();
+        });
+        // A box of text may stand a pixel or two proud of its row.
+        const meet = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2;
+        return {
+          over: items.filter((item) => of(item).right > words.left).length,
+          outside: items.filter((item, at) => !within(drawn[at]!, of(item)) || !within(of(item), counts))
+            .length,
+          crossed: drawn.filter((one, at) => drawn.slice(at + 1).some((other) => meet(one, other))).length,
+          cut: drawn.filter((one) => one.top < line.top - 2 || one.bottom > line.bottom + 2).length,
+          rows: new Set(items.map((item) => Math.round(of(item).top))).size,
+        };
+      });
+      expect(found, `at ${width}px, text at ${size}%`).toEqual({
+        over: 0,
+        outside: 0,
+        crossed: 0,
+        cut: 0,
+        rows: size === 100 ? 2 : expect.any(Number),
+      });
+    }
   }
 });

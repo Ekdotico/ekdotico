@@ -29,7 +29,7 @@ import { KINDS, MAX_MESSAGE_CODE_POINTS, type Kind } from '../../lib/feedback/va
 
 /**
  * The Feedback Widget (FR-AU-59 to FR-AU-80): one modal dialog, built from the package's own components and nothing else.
- * The header holds it once and opens it from whichever of its two controls is on screen. The dialog keeps its children
+ * The header holds it once and opens it from its account menu. The dialog keeps its children
  * mounted, so a message half written survives Escape, and this component sits in the header, which stays when the page
  * changes, so it survives a change of page as well (FR-AU-80 (f)).
  *

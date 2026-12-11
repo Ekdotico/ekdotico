@@ -40,6 +40,8 @@ import { HISTORY_DONE, SYNC_HELP } from './spoken.ts';
 import { signInAgainHref } from './sign-in-return.ts';
 import { SelectionToolbar } from './selection-toolbar.tsx';
 import { SlashPaletteList } from './slash-palette.tsx';
+import { StatusCounts } from './status-counts.tsx';
+import { SCROLL_MARGIN, SCROLL_THRESHOLD } from './status-room.ts';
 
 // The fixed texts, word for word.
 const IN_SYNC = 'Document autosaves. The working version is in sync.'; // FR-ED-24
@@ -313,6 +315,9 @@ function Text({
     enableInputRules: [MARKDOWN_INPUT],
     enablePasteRules: false,
     editorProps: {
+      // WCAG 2.4.11: the caret is scrolled clear of the top bar and the status line (./status-room.ts).
+      scrollThreshold: SCROLL_THRESHOLD,
+      scrollMargin: SCROLL_MARGIN,
       // NFR-IC-19: the region has a role and a name, says whether it can be
       // edited, and stays in the Tab order when it cannot.
       attributes: () => ({
@@ -448,6 +453,8 @@ function Text({
           {editor ? <SlashPaletteList editor={editor} /> : null}
           {/* After the text in the Tab order: Tab from the text reaches it. Not for a person who can only read. */}
           {editor && editable && !reads ? <InsertButton editor={editor} surface={surface} /> : null}
+          {/* D646: drawn in the status line at the foot of the window. */}
+          {editor ? <StatusCounts editor={editor} /> : null}
         </div>
       </div>
     </Editable.Provider>
@@ -629,7 +636,7 @@ function OpenDocument({
   }
 
   const place = document.getElementById(STATUS_SLOT);
-  const placeInHeader = (node: ReactNode) => (place ? createPortal(node, place) : node);
+  const placeInLine = (node: ReactNode) => (place ? createPortal(node, place) : node);
   const status = syncStatus(state);
   // FR-ED-40 (b), FR-ED-41: what the server says the connection may do, at each handshake and at each change of role; until it has said, what the page was opened with.
   const mayEdit = state.canEdit ?? canEdit;
@@ -667,9 +674,9 @@ function OpenDocument({
           <p>{AT_CAPACITY}</p>
         </FormFault>
       ) : (
-        // Modernisation A2: in the header's row after the people, where the page has made the place (the editor is
-        // made in the browser alone); inline where it has not.
-        placeInHeader(
+        // D646: in the status line at the foot, where the page has made the place (the editor is made in the
+        // browser alone); inline where it has not.
+        placeInLine(
           <>
             <SyncStatus
               state={status.state}

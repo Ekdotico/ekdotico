@@ -1,11 +1,14 @@
 // UI audit F04, F21, F15: the words the owner approved on 17 November 2026 (ui-t1-sharing, ui-t2-nav),
-// written out here and not taken from the code under test, and the appearance control in the header.
+// written out here and not taken from the code under test.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 let current = '/';
-vi.mock('next/navigation', () => ({ usePathname: () => current, useRouter: () => ({ refresh: () => {} }) }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => current,
+  useRouter: () => ({ push: () => {}, refresh: () => {} }),
+}));
 
 const { SharingHead } = await import('../../src/app/(app)/documents/[id]/sharing/sharing-head.tsx');
 const { ShellHeader } = await import('../../src/app/(app)/shell-header.tsx');
@@ -30,35 +33,30 @@ describe('the top of the Sharing page', () => {
 describe('the header', () => {
   const shown = (path: string) => {
     current = path;
-    return renderToStaticMarkup(createElement(ShellHeader));
+    return renderToStaticMarkup(createElement(ShellHeader, { feedback: false, name: 'Eleni Markou' }));
+  };
+  // The links of the one navigation, each with its attributes and its words.
+  const links = (path: string) => {
+    const nav = /<nav aria-label="Main"[^>]*>(.*?)<\/nav>/s.exec(shown(path))?.[1] ?? '';
+    return [...nav.matchAll(/<a ([^>]*)>(.*?)<\/a>/gs)].map((each) => ({
+      attributes: each[1] ?? '',
+      words: (each[2] ?? '').replace(/<[^>]*>/g, ''),
+    }));
   };
 
-  it('holds its links in a landmark named "Main", with a link "Documents" to the list', () => {
-    // Modernisation A3: the same links twice, in the row (from 921px) and in the drawer (below it); CSS shows one
-    // at each width, so a screen reader meets one landmark. Each must hold the whole set.
-    const navs = [...shown('/').matchAll(/<nav aria-label="Main"[^>]*>(.*?)<\/nav>/gs)].map(
-      (each) => each[1] ?? '',
-    );
-    expect(navs).toHaveLength(2);
-    for (const nav of navs) {
-      expect(nav).toMatch(/<a [^>]*href="\/"[^>]*>Documents<\/a>/);
-      expect(nav).toContain('Account settings');
-    }
+  it('holds its links in one landmark named "Main", with a link "Documents" to the list', () => {
+    expect(shown('/').match(/<nav /g)).toHaveLength(1);
+    expect(links('/').map((link) => link.words)).toEqual(['Documents', 'Notifications']);
+    expect(links('/')[0]?.attributes).toContain('href="/"');
   });
 
   it('marks the link of the current page, and no other', () => {
-    // One mark in each of the two copies of the navigation, so one for a reader at any width.
-    expect(shown('/').match(/aria-current="page"/g)).toHaveLength(2);
-    expect(shown('/').match(/aria-current="page"[^>]*>Documents</g)).toHaveLength(2);
-    expect(shown('/settings').match(/aria-current="page"[^>]*>Account settings</g)).toHaveLength(2);
-    expect(shown('/documents/abc/sharing')).not.toContain('aria-current');
-  });
-
-  it('carries the design system\'s appearance control, named "Appearance"', () => {
-    const markup = shown('/');
-    // The menu's trigger of the phone header (A3) is the other button that can expand: it is named "Menu".
-    const triggers = markup.match(/<button[^>]*aria-expanded="false"[^>]*>(?:(?!<\/button>).)*/gs) ?? [];
-    expect(triggers.filter((each) => /Appearance/.test(each))).toHaveLength(1);
-    expect(triggers.filter((each) => /Menu/.test(each))).toHaveLength(1);
+    const marked = (path: string) =>
+      links(path)
+        .filter((link) => link.attributes.includes('aria-current="page"'))
+        .map((link) => link.words);
+    expect(marked('/')).toEqual(['Documents']);
+    expect(marked('/notifications')).toEqual(['Notifications']);
+    expect(marked('/documents/abc/sharing')).toEqual([]);
   });
 });

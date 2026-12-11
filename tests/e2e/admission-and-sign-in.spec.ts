@@ -16,6 +16,7 @@ import {
   signIn,
   signUp,
   watchOrigins,
+  signOut,
 } from './account.ts';
 
 const noticeTitle = { level: 1, name: NOTICE_TITLE } as const;
@@ -171,7 +172,7 @@ test('from an invitation to the first screen, out, and in again', async ({ page 
   await page.goto('/');
 
   // FR-AU-84: signing out ends the session at once.
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut(page);
   await expect(page).toHaveURL('/sign-in');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
   expect((await page.request.get('/api/anything')).status()).toBe(401);

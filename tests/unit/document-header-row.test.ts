@@ -15,7 +15,7 @@ describe('the document header row (modernisation A2)', () => {
     expect(exportDraft).toContain("const LABEL = 'Export as Markdown';");
   });
 
-  it('keeps the order title, Sharing, Export, people, status on one baseline', () => {
+  it('keeps the order title, Sharing, Export, people, then the status line (D646)', () => {
     // The title is its own line, the controls one row under it. The row is the app's own box (`titleRow`), a
     // column below 768px only (narrow-widths walk N-4); the one row from 768px up is what the pin guards.
     expect(page).toMatch(
@@ -32,15 +32,7 @@ describe('the document header row (modernisation A2)', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it('lets the status wrap inside the row, so that a long label never adds a row', () => {
-    expect(page).toContain('styles.statusSlot');
-    const css = readFileSync('src/app/pages.module.css', 'utf8');
-    // A floor of one size for every label, never one taken from the label: the status is then on the same line
-    // whatever it says, and is never squeezed to less than a word (it ran past a 320 screen with a floor of 0).
-    expect(css).toMatch(/\.statusSlot\s*\{[^}]*flex:\s*1 1 0;[^}]*min-inline-size:\s*var\(--sp-12\);/);
-  });
-
-  it('puts the sync status in its slot in the header', () => {
+  it('puts the sync status in its place in the status line', () => {
     expect(editor).toContain('document.getElementById(STATUS_SLOT)');
   });
 });

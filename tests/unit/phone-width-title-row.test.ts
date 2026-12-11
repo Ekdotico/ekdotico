@@ -64,7 +64,6 @@ describe('the row under the title (N-4)', () => {
     expect(media).toMatch(
       /\.quietEdge \{\s*display: block;\s*margin-inline-start: calc\(-1 \* \(var\(--sp-3\) \+ 1px\)\);/,
     );
-    expect(media).toMatch(/\.statusSlot \{\s*margin-inline-start: calc\(-1 \* \(var\(--sp-2\) \+ 1px\)\);/);
     expect(css).not.toMatch(/\.ekd-/);
   });
 });

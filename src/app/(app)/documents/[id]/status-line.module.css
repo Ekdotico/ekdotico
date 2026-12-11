@@ -1,0 +1,96 @@
+/* The status line of a document (D646), fixed to the foot of the window as the prototype /4 draws it: the
+   counts at the sheet's start edge, the status of the connection at its end edge. In the package's tokens;
+   the literals are `1px`, the width of a rule, the counts' share of the row, and their leading. */
+
+.line {
+  position: fixed;
+  z-index: 30;
+  inset-inline: 0;
+  inset-block-end: 0;
+  padding-block-end: env(safe-area-inset-bottom);
+  background: var(--bg-surface);
+  border-block-start: 1px solid var(--rule);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Nothing in either place: no line (a document that has ended). */
+.line:not(:has(.counts > *, .sync > *)) {
+  display: none;
+}
+
+.inner {
+  display: grid;
+  /* The counts keep this share of the row at least: a long sentence wraps beside them and is never under them.
+     The short sentences are narrower than what is left, so they lie as they would without it. */
+  grid-template-columns: minmax(30%, 1fr) auto;
+  align-items: center;
+  column-gap: var(--sp-4);
+  box-sizing: border-box;
+  max-inline-size: calc(var(--content-w) + 2 * var(--gutter));
+  min-block-size: var(--sp-7);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.counts {
+  grid-column: 1;
+  min-inline-size: 0;
+}
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-3);
+  margin: var(--sp-0);
+  padding: var(--sp-0);
+  list-style: none;
+  color: var(--fg-3);
+}
+
+.sync {
+  grid-column: 2;
+  display: flex;
+  justify-content: flex-end;
+  min-inline-size: 0;
+  text-align: start;
+}
+
+/* The unsent sentence takes the counts onto a second row, at every key. Two rows of 16px at the text's 13px are as
+   high as the status (`--sp-7`), so the line keeps its height, and the page its room for it. A share of the text's
+   size and not a length, so that the rows grow with the text (WCAG 1.4.4). */
+@media (min-width: 760px) {
+  .list {
+    line-height: calc(16 / 13);
+  }
+}
+
+@media (max-width: 759.98px) {
+  .inner {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--sp-3);
+    min-block-size: calc(var(--sp-8) + var(--sp-1));
+    padding-inline: var(--sp-4);
+  }
+
+  /* A label that says more than "In sync" takes a line of its own. */
+  .sync {
+    flex: 1 1 100%;
+  }
+
+  .sync:has([data-state='synced']) {
+    flex: 0 1 auto;
+    margin-inline-start: auto;
+  }
+}
+
+/* `.room` is the empty box after the document that keeps the line's height (./status-room.ts): none on paper. */
+@media print {
+  .line,
+  .room {
+    display: none;
+  }
+}

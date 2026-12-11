@@ -54,6 +54,7 @@ import { common } from 'lowlight';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { SCROLL_THRESHOLD } from './status-room.ts';
 
 /**
  * The colourer: highlight.js, pinned exactly (D193), with the languages of
@@ -618,6 +619,16 @@ export function collectAll(state: EditorState) {
     while (!block.failed && block.restarts.collecting) block.restarts.step();
 }
 
+/** The first position in [from, to) for which `past` holds, or `to`: found by halving, as it holds from there on. */
+function firstWhere(from: number, to: number, past: (pos: number) => boolean) {
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (past(middle)) to = middle;
+    else from = middle + 1;
+  }
+  return from;
+}
+
 function watch(view: EditorView) {
   let frame = 0;
   let stopped: ReturnType<typeof setTimeout> | undefined;
@@ -645,14 +656,25 @@ function watch(view: EditorView) {
       if (close || (waits && block.shown)) near.push(block.pos);
       else if (block.shown && !block.failed) far = true;
       if (!code || !box || waits) continue;
-      const top = Math.max(box.top, 0);
-      const bottom = Math.min(box.bottom, height);
+      // What a person sees lies between the two bars (./status-room.ts).
+      const top = Math.max(box.top, SCROLL_THRESHOLD.top);
+      const bottom = Math.min(box.bottom, height - SCROLL_THRESHOLD.bottom);
       if (bottom <= top) continue;
-      const first = view.posAtCoords({ left: box.left + 1, top: top + 1 });
-      const last = view.posAtCoords({ left: box.right - 1, top: bottom - 1 });
-      if (!first || !last) continue;
-      const inside = (pos: number) => Math.min(Math.max(pos - block.pos - 1, 0), block.text.length);
-      const seen = { pos: block.pos, from: inside(first.pos), to: inside(last.pos) };
+      // Where something lies over a point, `posAtCoords` finds no text there and tries a text node a character at a
+      // time: seconds in a long block. So it is asked only where the block is what lies at the point, which a bar not
+      // yet measured, a toolbar or a dialog may not leave so; otherwise the position is found the other way round.
+      const clear = (left: number, y: number) => code.contains(document.elementFromPoint(left, y));
+      const start = block.pos + 1;
+      const end = start + block.text.length;
+      const first = clear(box.left + 1, top + 1)
+        ? view.posAtCoords({ left: box.left + 1, top: top + 1 })?.pos
+        : firstWhere(start, end, (pos) => view.coordsAtPos(pos).bottom > top);
+      const last = clear(box.right - 1, bottom - 1)
+        ? view.posAtCoords({ left: box.right - 1, top: bottom - 1 })?.pos
+        : firstWhere(start, end, (pos) => view.coordsAtPos(pos).top >= bottom);
+      if (first === undefined || last === undefined) continue;
+      const inside = (pos: number) => Math.min(Math.max(pos - start, 0), block.text.length);
+      const seen = { pos: block.pos, from: inside(first), to: inside(last) };
       if ((!block.shown && !block.failed) || moved(block, seen.from, seen.to)) visible.push(seen);
     }
     if (visible.length || far)
