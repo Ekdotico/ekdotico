@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // Source pins for the narrow widths. No phone project exists in the end-to-end suite. The row under the title is
-// /4's wrapping row at every width (it replaces the one-control-to-a-line column of the narrow-widths walk, N-4),
-// and the room round the text on a phone is the design package's sheet (it replaces N-2's padding).
+// /4's wrapping row at every width, and under 760px each of its lines starts at the text's edge (the owner's choice,
+// 11 December 2026, which keeps the edge of the narrow-widths walk, N-4, and not its one control to a line). The
+// room round the text on a phone is the design package's sheet (it replaces N-2's padding).
 const sheet = readFileSync('src/app/(app)/documents/[id]/editor.module.css', 'utf8');
 const page = readFileSync('src/app/(app)/documents/[id]/page.tsx', 'utf8');
 
@@ -20,6 +21,22 @@ describe('the document page at narrow widths', () => {
     const end = /\n\.workingEnd \{([^}]*)\}/.exec(sheet)?.[1] ?? '';
     expect(end).toMatch(/flex-wrap: wrap;/);
     expect(end).toMatch(/margin-inline-start: auto;/);
+  });
+
+  it("starts each line of the row at the text's edge on a phone", () => {
+    expect(sheet).toMatch(
+      /@media screen and \(max-width: 759px\) \{\s*\.workingEnd \{\s*justify-content: flex-start;\s*margin-inline-start: var\(--sp-0\);\s*\}\s*\}/,
+    );
+    // Whichever control begins a line has what is seen of it on the edge, by the package's own `edge`; and the gap
+    // gives the second back what it gave up beside the first.
+    const dir = 'src/app/(app)/documents/[id]/';
+    expect(readFileSync(`${dir}sharing-link.tsx`, 'utf8')).toMatch(
+      /<ButtonLink variant="quiet" edge="start"/,
+    );
+    expect(readFileSync(`${dir}export-draft.tsx`, 'utf8')).toMatch(
+      /<Button\s+variant="quiet"\s+edge="start"/,
+    );
+    expect(sheet).toContain('gap: var(--sp-3) calc(var(--sp-3) * 2 + 1px);');
   });
 
   // The writer's measure is the reader's: the Insert control's room hangs in the sheet's margin.

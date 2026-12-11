@@ -117,6 +117,7 @@ export function ExportDraft({ documentId }: { documentId: string }) {
     <>
       <Button
         variant="quiet"
+        edge="start"
         icon={DownloadIcon}
         disabled={!ready}
         pending={working}

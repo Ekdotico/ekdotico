@@ -47,8 +47,19 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--sp-3);
+  /* Each control gives up its start padding (`edge="start"`), so that whichever begins a line has what is seen of it
+     on the title's edge. Beside the first, the second is given back what it gave up (12px and its 1px border), so
+     that the two stand 12px apart. */
+  gap: var(--sp-3) calc(var(--sp-3) * 2 + 1px);
   margin-inline-start: auto;
+}
+
+/* On a phone the row wraps as /4's does, and each of its lines starts at the text's edge. */
+@media screen and (max-width: 759px) {
+  .workingEnd {
+    justify-content: flex-start;
+    margin-inline-start: var(--sp-0);
+  }
 }
 
 /* The row stays under the top bar while the text scrolls. Not in a narrow or a low window, where it is more than

@@ -7,7 +7,7 @@ import { UsersIcon } from '@ekdotico/domico/icons';
 
 export function SharingLink({ documentId }: { documentId: string }) {
   return (
-    <ButtonLink variant="quiet" icon={UsersIcon} href={`/documents/${documentId}/sharing`}>
+    <ButtonLink variant="quiet" edge="start" icon={UsersIcon} href={`/documents/${documentId}/sharing`}>
       Sharing
     </ButtonLink>
   );

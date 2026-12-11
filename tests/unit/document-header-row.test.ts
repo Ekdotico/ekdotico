@@ -10,7 +10,7 @@ const editor = readFileSync(`${dir}editor.tsx`, 'utf8');
 describe('the document header row (/4 adoption A3)', () => {
   it('draws Sharing as a quiet ButtonLink and Export as a quiet Button, with the labels unchanged', () => {
     expect(sharing).toMatch(
-      /<ButtonLink variant="quiet" icon=\{UsersIcon\} href=\{`\/documents\/\$\{documentId\}\/sharing`\}>\s*Sharing\s*<\/ButtonLink>/,
+      /<ButtonLink variant="quiet" edge="start" icon=\{UsersIcon\} href=\{`\/documents\/\$\{documentId\}\/sharing`\}>\s*Sharing\s*<\/ButtonLink>/,
     );
     expect(exportDraft).toMatch(/<Button\s+variant="quiet"/);
     expect(exportDraft).toContain("const LABEL = 'Export as Markdown';");
