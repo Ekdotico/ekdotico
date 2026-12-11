@@ -228,7 +228,14 @@ test.describe('the account settings', () => {
       'Sessions',
       'Delete account',
     ]);
-    // The sessions' own list, by its section: the foot of the page has a list too, of the typefaces' licences.
+    // The foot of the page has the notice of the typefaces' licences (`v4a2-new-words`): a line and its link.
+    await expect(
+      page
+        .getByRole('listitem')
+        .filter({ hasText: 'Crimson Pro, SIL Open Font License 1.1' })
+        .getByRole('link', { name: 'SIL Open Font License 1.1 (opens in a new tab)', exact: true }),
+    ).toBeVisible();
+    // The sessions' own list, by its section, for the notice is a list too.
     const sessions = page.getByRole('region', { name: 'Sessions' }).getByRole('listitem');
     await expect(sessions).toHaveCount(2);
     // Which one is in use, in words; the browser and the system; no network address.

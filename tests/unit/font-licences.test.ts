@@ -1,5 +1,6 @@
 // The font licence notice at the foot of the account settings (the owner's answers `v4a0-font-licence-notice`
 // and `v4a2-new-words`): each face the package names, with its licence in words, linked to the licence's text.
+import { fontLicences } from '@ekdotico/domico/fonts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -13,9 +14,8 @@ const line = (face: string) =>
 describe('the font licence notice', () => {
   it('reads one line for each face, with the licence in words as an external link', () => {
     const html = renderToStaticMarkup(createElement(FontLicences));
-    expect(html.match(/<li>.*?<\/li>/g)).toEqual(
-      ['Crimson Pro', 'Gentium Book Plus', 'Commissioner', 'Fira Code'].map(line),
-    );
+    // The faces follow the package; the licence's words and its address are pinned here.
+    expect(html.match(/<li>.*?<\/li>/g)).toEqual(Object.keys(fontLicences).map(line));
     expect(html).not.toContain('OFL-1.1');
   });
 });
