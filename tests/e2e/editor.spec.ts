@@ -4948,7 +4948,7 @@ test('a document in the notice period of a clearing is read-only in every open t
 });
 
 // FR-ED-17, S14-1, S14-6, F14-1 (docs/plan/presence-row.md, §2.1, §5): the people who have the document
-// open, a Viewer among them, are one row of pictures in the header beside "Sharing": the initials on the
+// open, a Viewer among them, are one row of pictures in the header, in the row that holds "Sharing": the initials on the
 // colour of each person's connection, and to a screen reader a list of names and roles. Past four, the rest
 // are counted. The words are those of §5 (for the owner's approval), written out here.
 test('the people who have the document open are a row in the header that a screen reader reads as a list, with the rest counted, and it fits 320 pixels', async ({
@@ -4978,11 +4978,10 @@ test('the people who have the document open are a row in the header that a scree
   await expect(text(cyPage)).toHaveAttribute('aria-readonly', 'true');
 
   const row = (who: Page) => who.getByRole('list', { name: 'People in this document' });
-  // In the header, in the one place with "Sharing"; the names and roles are what a screen reader reads, in order.
-  // The row is the link's nearest `div`: at phone width the link sits in a `span` that takes back its padding.
-  await expect(
-    page.getByRole('link', { name: 'Sharing' }).locator('xpath=ancestor::div[1]').locator(row(page)),
-  ).toBeVisible();
+  // In the one row under the title, with "Sharing"; the names and roles are what a screen reader reads, in order.
+  const working = page.locator('[data-working-row]');
+  await expect(working.getByRole('link', { name: 'Sharing' })).toBeVisible();
+  await expect(working.locator(row(page))).toBeVisible();
   await expect(row(page)).toMatchAriaSnapshot(`
     - list "People in this document":
       - listitem: Ada Owner (you), Owner
