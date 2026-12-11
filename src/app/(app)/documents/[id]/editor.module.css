@@ -13,7 +13,7 @@
 }
 
 /* Under 760px the sheet is the window: its ground is the page's, down to the foot of a short document. */
-@media screen and (max-width: 759.98px) {
+@media screen and (max-width: 759px) {
   :global(body):has(.within) {
     background: var(--bg-surface);
   }
@@ -30,6 +30,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
+  min-block-size: var(--sp-8);
   margin-block-start: var(--sp-7);
   padding-block: calc(var(--sp-1) / 2);
   border-block: 1px solid var(--rule);
@@ -68,15 +69,15 @@
     position: absolute;
     z-index: -1;
     inset-block: 0;
-    inset-inline: calc(-1 * var(--sp-8));
+    inset-inline: calc(-1 * var(--ekd-sheet-inset));
     background: var(--bg-surface);
   }
-}
 
-/* The sheet's own margin there: two steps of 32px. */
-@media screen and (min-width: 1100px) {
-  .working::before {
-    inset-inline: calc(-2 * var(--sp-7));
+  /* The page's scroll padding counts this row (status-room.ts, which writes it on the root), so the browser would
+     take a control of the row to be hidden under it, and scroll the page when the control takes the focus. While the
+     focus is in the row, the room kept is the top bar's alone: said with `!important`, over the value written. */
+  :global(html):has(.working:focus-within) {
+    scroll-padding-block-start: var(--topbar-h) !important;
   }
 }
 
@@ -104,6 +105,7 @@
 /* On paper: the title, the mark and the text. */
 @media print {
   .working {
+    min-block-size: var(--sp-0);
     margin-block-start: var(--sp-2);
     padding-block: var(--sp-0);
     border-block: 0;
@@ -201,7 +203,7 @@
 .writable {
   padding-inline-end: var(--sp-8);
   /* That room hangs in the sheet's own margin, so that a writer's measure is a reader's (64 characters). */
-  margin-inline-end: calc(-1 * var(--sp-8));
+  margin-inline-end: calc(-1 * min(var(--sp-8), var(--ekd-sheet-inset)));
   /* The Insert control's box and its gap from the cursor: its one copy. On an empty block the control stands
      at the start of the line and the placeholder begins after it, by the property the design package reads
      (`--ekd-editor-placeholder-offset`, from 0.44.0; harmless before). Set only here, where the control is.
@@ -210,13 +212,6 @@
   --insert-box: calc(20px * var(--scale));
   --insert-gap: var(--sp-2);
   --ekd-editor-placeholder-offset: calc(var(--insert-box) + var(--insert-gap));
-}
-
-/* Under 760px the sheet's margin is 16px: the room takes what there is, and the rest from the line. */
-@media (max-width: 759.98px) {
-  .writable {
-    margin-inline-end: calc(-1 * var(--sp-4));
-  }
 }
 
 @media print {

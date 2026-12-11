@@ -101,16 +101,22 @@ function page(lineHeight: number, rowPosition = 'static') {
     querySelectorAll: () => [stray()],
     getElementById: (id: string) => byId[id] ?? stray(),
   });
+  const observed: unknown[] = [];
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe() {}
+      observe(each: unknown) {
+        observed.push(each);
+      }
       disconnect() {}
     },
   );
-  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
-  vi.stubGlobal('getComputedStyle', (each: unknown) => ({ position: each === row ? rowPosition : 'static' }));
-  return { root, body, main, bar, line, row, room, strays };
+  const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('window', win);
+  let position = rowPosition;
+  vi.stubGlobal('getComputedStyle', (each: unknown) => ({ position: each === row ? position : 'static' }));
+  const stick = () => (position = 'sticky');
+  return { root, body, main, bar, line, row, room, strays, observed, win, stick };
 }
 
 describe('the line', () => {
@@ -221,6 +227,22 @@ describe('the line', () => {
     expect(root.style.scrollPaddingBlockStart).toBe('99px');
     done();
     expect(root.style.scrollPaddingBlockStart).toBe('');
+    vi.unstubAllGlobals();
+  });
+
+  // A window made taller or shorter sticks the row or lets it go with no change to the row's size, which the
+  // observer does not hear of: the caret was left 40px under the row (WCAG 2.4.11).
+  it('measures again when the window is resized, and watches the size of the row', () => {
+    const { row, observed, win, stick } = page(33);
+    const done = keepClearOfBars();
+    expect(observed).toContain(row);
+    expect(SCROLL_THRESHOLD.top).toBe(53);
+    const measure = win.addEventListener.mock.calls.find(([type]) => type === 'resize')?.[1] as () => void;
+    stick();
+    measure();
+    expect(SCROLL_THRESHOLD.top).toBe(99);
+    done();
+    expect(win.removeEventListener).toHaveBeenCalledWith('resize', measure);
     vi.unstubAllGlobals();
   });
 

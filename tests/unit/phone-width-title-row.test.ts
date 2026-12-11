@@ -13,8 +13,10 @@ describe('the document page at narrow widths', () => {
     expect(page).toMatch(/<div className=\{editor\.working\}/);
     expect(page).not.toMatch(/<Cluster/);
     const row = /\n\.working \{([^}]*)\}/.exec(sheet)?.[1] ?? '';
+    expect(row).toMatch(/display: flex;/);
     expect(row).toMatch(/flex-wrap: wrap;/);
     expect(row).toMatch(/align-items: center;/);
+    expect(row).toMatch(/min-block-size: var\(--sp-8\);/);
     const end = /\n\.workingEnd \{([^}]*)\}/.exec(sheet)?.[1] ?? '';
     expect(end).toMatch(/flex-wrap: wrap;/);
     expect(end).toMatch(/margin-inline-start: auto;/);
@@ -23,10 +25,8 @@ describe('the document page at narrow widths', () => {
   // The writer's measure is the reader's: the Insert control's room hangs in the sheet's margin.
   it('keeps the Insert room, in the margin of the sheet as far as there is one', () => {
     expect(sheet).toMatch(/\.writable \{\s*padding-inline-end: var\(--sp-8\);/);
-    expect(sheet).toContain('margin-inline-end: calc(-1 * var(--sp-8));');
-    expect(sheet).toMatch(
-      /@media \(max-width: 759\.98px\) \{\s*\.writable \{\s*margin-inline-end: calc\(-1 \* var\(--sp-4\)\);/,
-    );
+    // As far as the sheet's own inset, which is 16px on a phone.
+    expect(sheet).toContain('margin-inline-end: calc(-1 * min(var(--sp-8), var(--ekd-sheet-inset)));');
   });
 
   // Up to 459px the package wraps the toolbar itself (0.52.0), so the app's scroller starts above that.

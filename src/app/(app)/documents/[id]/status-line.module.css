@@ -37,7 +37,7 @@
 
 /* The row stands on the sheet's edges, as the top bar's does (../../shell.module.css): it measures in the
    sheet's face, and its two places take the line's own again. */
-@media (min-width: 760px) {
+@media (min-width: 759.02px) {
   .inner {
     max-inline-size: min(calc(64ch + 4 * var(--sp-7)), calc(100% - 2 * var(--sp-6)));
     padding-inline: var(--sp-0);
@@ -51,7 +51,7 @@
   }
 }
 
-@media (min-width: 760px) and (max-width: 1099px) {
+@media (min-width: 759.02px) and (max-width: 1099px) {
   .inner {
     max-inline-size: min(calc(64ch + 2 * var(--sp-8)), calc(100% - 2 * var(--sp-6)));
   }
@@ -89,7 +89,7 @@
   }
 }
 
-@media (max-width: 759.98px) {
+@media (max-width: 759px) {
   .inner {
     display: flex;
     flex-wrap: wrap;

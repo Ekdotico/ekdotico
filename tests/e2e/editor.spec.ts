@@ -246,6 +246,47 @@ test('a press in the sheet below the text puts the cursor at the end of it', asy
   await expect(text(page)).toContainText('Second line end');
 });
 
+// WCAG 2.4.11. The row stays under the top bar and the page's scroll padding counts it, so that nothing scrolled to
+// lands under it; and for that same padding the browser would scroll the page for a control of the row itself.
+test('the row under the title stays over the text: its controls do not move the page, and a heading opened by its address is clear of it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await enter(page);
+  const id = await openNew(page);
+  const filler = '<p>The house in these novels keeps what the family will not say.</p>'.repeat(30);
+  await text(page).click();
+  await paste(page, `${filler}<h2>Gamma</h2>${filler}`);
+  await expect(status(page, 'In sync')).toBeVisible();
+
+  const row = page.locator('[data-working-row]');
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await expect(row).toBeInViewport();
+  const held = () => page.evaluate(() => window.scrollY);
+  const before = await held();
+  await row.getByRole('button', { name: MARK }).focus();
+  expect(await held()).toBe(before);
+  await page.keyboard.press('Tab');
+  await expect(row.getByRole('link', { name: 'Sharing' })).toBeFocused();
+  expect(await held()).toBe(before);
+  await page.keyboard.press('Tab');
+  await expect(row.getByRole('button', { name: 'Export as Markdown' })).toBeFocused();
+  expect(await held()).toBe(before);
+
+  await page.goto('/documents');
+  await page.goto(`/documents/${id}#heading-1`);
+  const heading = text(page).locator('#heading-1');
+  await expect(heading).toBeInViewport();
+  // The room between the foot of the stuck row and the head of the heading.
+  await expect
+    .poll(async () => {
+      const [head, stuck] = [await heading.boundingBox(), await row.boundingBox()];
+      return head!.y - (stuck!.y + stuck!.height);
+    })
+    .toBeGreaterThanOrEqual(0);
+  expect((await row.boundingBox())!.y).toBeLessThan(60);
+});
+
 // W-9, the owner's decision (question ux-walk-alt-f10-no-text): "Alt+F10 goes to the block's controls, Escape
 // returns to the text", for a selection that crosses blocks and holds no text.
 test('a selection that crosses blocks with no text shows no toolbar; Alt+F10 goes to the controls of the block it starts in, and Escape returns to the text', async ({

@@ -7,13 +7,16 @@ const page = readFileSync(`${dir}page.tsx`, 'utf8');
 const title = readFileSync(`${dir}document-title.tsx`, 'utf8');
 const editor = readFileSync(`${dir}editor.tsx`, 'utf8');
 const pages = readFileSync('src/app/pages.module.css', 'utf8');
+const shell = readFileSync('src/app/(app)/shell.module.css', 'utf8');
+const line = readFileSync(`${dir}status-line.module.css`, 'utf8');
 
 describe('the document sheet (/4 adoption A3)', () => {
   it("is the design package's sheet and title, and the app draws no sheet of its own", () => {
     expect(page).toContain('<div className="ekd-sheet" data-sheet="">');
     expect(title).toContain("const TITLE = 'ekd-document-title';");
     expect(css).not.toMatch(/\.sheet\b/);
-    expect(css + pages).not.toMatch(/\.ekd-|--ekd-sheet/);
+    // The app may read the sheet's inset, to place against it; it sets nothing of the sheet's.
+    expect(css + pages).not.toMatch(/\.ekd-|--ekd-sheet[\w-]*\s*:/);
   });
 
   // The sheet's width is 64 characters of the face it sets, so what is drawn in it must be given the interface's.
@@ -41,6 +44,49 @@ describe('the document sheet (/4 adoption A3)', () => {
       /@media screen and \(min-width: 760px\) and \(min-height: 30rem\) \{\s*\.working \{\s*position: sticky;/,
     );
     expect(css.match(/position: sticky/g)).toHaveLength(1);
+  });
+
+  // Over the text, on the sheet's ground to the sheet's edges; and a control of it does not move the page.
+  it('draws the stuck row over the text, and keeps its own controls from scrolling it', () => {
+    const stuck =
+      /@media screen and \(min-width: 760px\) and \(min-height: 30rem\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ??
+      '';
+    expect(stuck).toMatch(/z-index: 15;/);
+    expect(stuck).toMatch(
+      /inset-block-start: calc\(var\(--topbar-h\) - 1px\);\s*background: var\(--bg-surface\);/,
+    );
+    expect(stuck).toMatch(
+      /\.working::before \{[^}]*inset-inline: calc\(-1 \* var\(--ekd-sheet-inset\)\);\s*background: var\(--bg-surface\);/,
+    );
+    expect(stuck).toMatch(
+      /:global\(html\):has\(\.working:focus-within\) \{\s*scroll-padding-block-start: var\(--topbar-h\) !important;/,
+    );
+  });
+
+  // A collaborator's name hangs past the text: the sheet does not cut it, and the page does not widen.
+  it("clips what runs past the side at the page's box, never at the sheet", () => {
+    expect(pages).toMatch(
+      /@media \(max-width: 1099px\) \{\s*\.page:has\(> \[data-sheet\]\) \{\s*overflow-x: clip;\s*\}\s*\}/,
+    );
+    expect(pages.match(/overflow(-x)?: clip/g)).toHaveLength(1);
+  });
+
+  // The package changes the sheet's form at 759px and 1099px, and what is placed against it changes with it.
+  it("changes at the sheet's widths, and gives the bar's and the line's parts their own face again", () => {
+    expect(css).toMatch(
+      /@media screen and \(max-width: 759px\) \{\s*:global\(body\):has\(\.within\) \{\s*background: var\(--bg-surface\);/,
+    );
+    expect(pages).toMatch(
+      /@media print, \(max-width: 759px\) \{\s*\.page:has\(> \[data-sheet\]\) \{\s*padding: var\(--sp-0\);/,
+    );
+    for (const each of [shell, line]) {
+      expect(each).toMatch(/@media \(min-width: 759\.02px\) \{/);
+      expect(each).toMatch(/@media \(min-width: 759\.02px\) and \(max-width: 1099px\) \{/);
+    }
+    expect(shell).toMatch(
+      /:where\(\.top\[data-document\] \.bar > \*\) \{\s*font-family: var\(--font-sans\);/,
+    );
+    expect(line).toMatch(/:where\(\.inner > \*\) \{\s*font-family: var\(--font-sans\);/);
   });
 
   it('prints the mark and neither the controls nor the hint', () => {

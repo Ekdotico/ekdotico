@@ -164,14 +164,15 @@
   margin-inline: auto;
 }
 
-/* With no margin beside the text, a collaborator's name at the end of a line does not widen the page. */
+/* With little margin beside the text, a collaborator's name at the end of a line does not widen the page. The clip
+   is the page's and not the sheet's, so that the name may stand in the sheet's margin and past it. */
 @media (max-width: 1099px) {
-  .page > [data-sheet] {
+  .page:has(> [data-sheet]) {
     overflow-x: clip;
   }
 }
 
-@media (max-width: 759.98px) {
+@media print, (max-width: 759px) {
   .page:has(> [data-sheet]) {
     padding: var(--sp-0);
   }
