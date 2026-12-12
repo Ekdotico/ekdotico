@@ -75,6 +75,7 @@ import { useBlockPlace } from './block-place.ts';
 import { codeBlockName } from '../../../../lib/editor/block-names.ts';
 import styles from './editor.module.css';
 import { ENTRY, ENTRY_PROMPT, Footnotes, MARKER, TrailingParagraph } from './footnotes.ts';
+import { keptCursor } from './kept-cursor.ts';
 import { ImageBlockView, ImageUpload } from './images.tsx';
 import { MarkdownInput } from './input-rules.ts';
 import { Shortcuts } from './shortcuts.ts';
@@ -1828,7 +1829,8 @@ export function extensions(
                 },
               };
             };
-            return plugins;
+            // The cursor after a change that arrives, or an undo, where the shared document says it stands.
+            return [...plugins, keptCursor()];
           },
           // The library's keys, and what each one did said to the region that is heard (./spoken.ts).
           addKeyboardShortcuts() {

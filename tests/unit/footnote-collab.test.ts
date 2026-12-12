@@ -19,6 +19,7 @@ import {
   insertingFootnote,
   numbering,
 } from '../../src/app/(app)/documents/[id]/footnotes.ts';
+import { KEPT_CURSOR } from '../../src/app/(app)/documents/[id]/kept-cursor.ts';
 import { shapeOf } from '../../src/lib/collab/shape.ts';
 
 type Json = JSONContent;
@@ -263,6 +264,327 @@ describe('two writers add footnotes at once (FR-ED-05, FR-ED-16)', () => {
     converged(a!, b!);
     whole(a!);
     expect(entryOf(b!.doc, A)!.node.textContent).toBe('words');
+  });
+});
+
+/** A client like `client`, without the kept cursor: what the binding alone answers. */
+function bare(document: Y.Doc) {
+  const made = client(document);
+  made.editor.view.updateState(
+    made.editor.state.reconfigure({
+      plugins: made.editor.state.plugins.filter(
+        (each) =>
+          (each as unknown as { key: string }).key !== (KEPT_CURSOR as unknown as { key: string }).key,
+      ),
+    }),
+  );
+  return made;
+}
+/** Two clients on one document; the second is `bare` if asked. */
+function pair(content: Json[], ids: readonly number[] = [], second = client) {
+  const [top] = opened(content, 1, ids);
+  const document = new Y.Doc();
+  Y.applyUpdate(document, Y.encodeStateAsUpdate(top!.document));
+  const bottom = second(document);
+  if (ids[1] !== undefined) bottom.document.clientID = ids[1]!;
+  undoManagerOf(bottom).clear();
+  return [top!, bottom] as const;
+}
+/** Each end of a client's selection: the block's place among the children of the document, its words, and the offset. */
+const where = (made: Client) => {
+  const { $anchor, $head } = made.editor.state.selection;
+  return {
+    kind: made.editor.state.selection.constructor.name,
+    anchor: [$anchor.index(0), $anchor.parent.textContent, $anchor.parentOffset],
+    head: [$head.index(0), $head.parent.textContent, $head.parentOffset],
+  };
+};
+const item = (...content: Json[]): Json => ({ type: 'listItem', content: [p(...content)] });
+const h = (level: number, words: string): Json => ({
+  type: 'heading',
+  attrs: { level },
+  content: [text(words)],
+});
+/** The whole document written again by the other writer in one change, as `order`. */
+const swapped = (content: Json[], select: (made: Client) => void, order: Json[]) => {
+  const [top, bottom] = opened(content);
+  select(bottom!);
+  top!.write((tr) =>
+    tr.replaceWith(
+      0,
+      tr.doc.content.size,
+      top!.editor.schema.nodeFromJSON({ type: 'doc', content: order }).content,
+    ),
+  );
+  exchange(top!, bottom!);
+  return [top!, bottom!] as const;
+};
+/** The same change on a client with the kept cursor and on one without: both selections must agree. */
+const sameAsBare = (content: Json[], select: (made: Client) => void, change: (top: Client) => void) => {
+  const seen = [client, bare].map((second) => {
+    const [top, bottom] = pair(content, [], second);
+    select(bottom);
+    change(top);
+    exchange(top, bottom);
+    return where(bottom);
+  });
+  expect(seen[0]).toEqual(seen[1]);
+  return seen[0]!;
+};
+
+// The end-to-end case of footnotes.spec.ts, "two writers add footnotes at once", failed once (run 48911425396) with
+// the words of one writer at the start of the entry of another. A writer's cursor in the empty entry it has just
+// made, when another's new entry arrives before it in the list, stays in its own entry for as long as it waits.
+describe('a writer’s cursor at the start of a new block while another adds one above it (FR-ED-05, FR-ED-16)', () => {
+  /** The place at the end of a block of the body. */
+  const endOf = (made: Client, index: number) => {
+    let pos = 0;
+    for (let at = 0; at < index; at += 1) pos += made.doc.child(at).nodeSize;
+    return pos + made.doc.child(index).nodeSize - 1;
+  };
+  const cursorIn = (made: Client) => made.editor.state.selection.$from.parent.attrs.id as unknown;
+
+  it.each(ORDERS)(
+    'stays in its own entry, and what the writer types next goes there (clients %j)',
+    (...ids) => {
+      const [top, bottom] = opened(
+        [
+          p(text('Top paragraph')),
+          p(text('Middle paragraph '), marker(C)),
+          p(text('Bottom paragraph ')),
+          list(entry(C, text('Middle note'))),
+        ],
+        2,
+        ids,
+      );
+      footnote(bottom!, B, endOf(bottom!, 2));
+      exchange(top!, bottom!);
+      expect(cursorIn(bottom!)).toBe(B);
+      // The other writer adds one above, whose entry goes before the others: the writer has typed nothing yet.
+      footnote(top!, A, endOf(top!, 0));
+      exchange(top!, bottom!);
+      expect(cursorIn(bottom!)).toBe(B);
+      bottom!.write((tr) => tr.insertText('Bottom note'));
+      top!.write((tr) => tr.insertText('Top note'));
+      exchange(top!, bottom!);
+      converged(top!, bottom!);
+      expect(entryOf(top!.doc, A)!.node.textContent).toBe('Top note');
+      expect(entryOf(top!.doc, C)!.node.textContent).toBe('Middle note');
+      expect(entryOf(top!.doc, B)!.node.textContent).toBe('Bottom note');
+    },
+  );
+
+  // The binding's, and not the footnotes': the same in any block that holds blocks, here a list, and in the body.
+  it.each(ORDERS)('in a list (clients %j)', (...ids) => {
+    const [top, bottom] = opened(
+      [{ type: 'bulletList', content: [item(text('one')), item(text('two')), item()] }, p(text('after'))],
+      2,
+      ids,
+    );
+    bottom!.editor.commands.setTextSelection(bottom!.doc.child(0).nodeSize - 3);
+    top!.write((tr) =>
+      tr.insert(top!.doc.child(0).child(0).nodeSize + 1, top!.editor.schema.nodeFromJSON(item())),
+    );
+    exchange(top!, bottom!);
+    bottom!.write((tr) => tr.insertText('three'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(top!.doc.child(0).children.map((each) => each.textContent)).toEqual(['one', '', 'two', 'three']);
+  });
+  it.each(ORDERS)('in the body (clients %j)', (...ids) => {
+    const [top, bottom] = opened([p(text('one')), p(text('two')), p()], 2, ids);
+    bottom!.editor.commands.setTextSelection(bottom!.doc.content.size - 1);
+    top!.write((tr) => tr.insert(top!.doc.child(0).nodeSize, top!.editor.schema.nodeFromJSON(p())));
+    exchange(top!, bottom!);
+    bottom!.write((tr) => tr.insertText('three'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(top!.doc.children.map((each) => each.textContent)).toEqual(['one', '', 'two', 'three']);
+  });
+
+  it('a selection over a whole block, when another adds a block of the same words above: typing replaces only the selection', () => {
+    const [top, bottom] = opened([p(text('a')), p(text('x'))]);
+    bottom!.editor.commands.setTextSelection({ from: 4, to: 5 });
+    top!.write((tr) => tr.insert(3, top!.editor.schema.nodeFromJSON(p(text('x')))));
+    exchange(top!, bottom!);
+    expect(where(bottom!)).toEqual({ kind: 'TextSelection', anchor: [2, 'x', 0], head: [2, 'x', 1] });
+    bottom!.write((tr) => tr.insertText('y'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(top!.doc.children.map((each) => each.textContent)).toEqual(['a', 'x', 'y']);
+  });
+
+  it('a selection made backwards keeps its direction', () => {
+    const [top, bottom] = opened([p(text('a')), p(text('xy'))]);
+    bottom!.editor.commands.setTextSelection({ from: 6, to: 4 });
+    expect(bottom!.editor.state.selection.anchor).toBe(6);
+    top!.write((tr) => tr.insert(3, top!.editor.schema.nodeFromJSON(p(text('xy')))));
+    exchange(top!, bottom!);
+    expect(where(bottom!)).toEqual({ kind: 'TextSelection', anchor: [2, 'xy', 2], head: [2, 'xy', 0] });
+  });
+
+  // Where the binding's undo puts the cursor (reviewer A's M11b): an upgrade that changes the way an undo's cursor
+  // comes back fails here, and does not move it silently.
+  it('an undo of a new empty paragraph, after another added an empty one above it: back at the end of the block before', () => {
+    const [top, bottom] = opened([p(text('Alpha one')), p(text('Beta two'))]);
+    bottom!.editor.commands.setTextSelection(bottom!.doc.content.size - 1);
+    bottom!.write((tr) => tr.split(bottom!.editor.state.selection.from));
+    exchange(top!, bottom!);
+    top!.write((tr) => tr.insert(top!.doc.child(0).nodeSize, top!.editor.schema.nodeFromJSON(p())));
+    exchange(top!, bottom!);
+    expect(where(bottom!).head).toEqual([3, '', 0]);
+    bottom!.undo();
+    expect(where(bottom!).head).toEqual([2, 'Beta two', 8]);
+    expect(bottom!.doc.children.map((each) => each.textContent)).toEqual(['Alpha one', '', 'Beta two']);
+  });
+});
+
+// A block that another writer's binding writes again in place keeps the element, with the words of another block:
+// the shared document's position then names the other writer's block, and the binding's guess, which is right
+// there, is left to answer (`like` of kept-cursor.ts). A reorder of two children of one parent in one change does
+// it, and so do the same blocks pasted back in another order.
+describe('two blocks reordered in place by another writer: the writer’s cursor stays in its own block (FR-ED-16)', () => {
+  const words = (made: Client) => made.doc.children.map((each) => each.textContent);
+
+  it('the cursor inside the second stays in it, and the next key goes there', () => {
+    const [top, bottom] = swapped(
+      [p(text('Alpha one')), p(text('Beta two'))],
+      (made) => made.editor.commands.setTextSelection(12 + 5),
+      [p(text('Beta two')), p(text('Alpha one'))],
+    );
+    expect(where(bottom).head).toEqual([0, 'Beta two', 5]);
+    bottom.write((tr) => tr.insertText('X'));
+    exchange(top, bottom);
+    converged(top, bottom);
+    expect(top.doc.children.map((each) => each.textContent)).toEqual(['Beta Xtwo', 'Alpha one']);
+  });
+  it('the cursor at the start of the second stays in it', () => {
+    const [, bottom] = swapped(
+      [p(text('Alpha one')), p(text('Beta two'))],
+      (made) => made.editor.commands.setTextSelection(12),
+      [p(text('Beta two')), p(text('Alpha one'))],
+    );
+    expect(where(bottom).head).toEqual([0, 'Beta two', 0]);
+  });
+  it('two headings of the same words and different levels swapped: the cursor stays in its own', () => {
+    const [, bottom] = swapped(
+      [h(2, 'Same'), h(3, 'Same')],
+      (made) => made.editor.commands.setTextSelection(7 + 3),
+      [h(3, 'Same'), h(2, 'Same')],
+    );
+    expect(bottom.editor.state.selection.$head.parent.attrs.level).toBe(3);
+  });
+  it('a selection across blocks whose anchor is at the start of an empty block, an empty block added above it', () => {
+    const [top, bottom] = opened([p(text('one')), p(), p(text('two'))]);
+    bottom!.editor.commands.setTextSelection({ from: 6, to: 10 });
+    expect(where(bottom!)).toEqual({ kind: 'TextSelection', anchor: [1, '', 0], head: [2, 'two', 2] });
+    top!.write((tr) => tr.insert(5, top!.editor.schema.nodeFromJSON(p())));
+    exchange(top!, bottom!);
+    expect(where(bottom!)).toEqual({ kind: 'TextSelection', anchor: [2, '', 0], head: [3, 'two', 2] });
+  });
+
+  it('two paragraphs swapped by another, the cursor in the one that did not move: what the writer types goes there', () => {
+    const [top, bottom] = opened([p(text('Alpha one')), p(text('Beta two'))]);
+    bottom!.editor.commands.setTextSelection(17); // "Beta |two"
+    top!.write((tr) => {
+      const first = tr.doc.child(0);
+      tr.delete(0, first.nodeSize);
+      return tr.insert(tr.doc.content.size, first);
+    });
+    exchange(top!, bottom!);
+    bottom!.write((tr) => tr.insertText('X'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(words(top!)).toEqual(['Beta Xtwo', 'Alpha one']);
+  });
+
+  it('the same, the two sharing their last words', () => {
+    const [top, bottom] = opened([p(text('Alpha one')), p(text('Beta one'))]);
+    bottom!.editor.commands.setTextSelection(18); // "Beta o|ne"
+    top!.write((tr) => {
+      const first = tr.doc.child(0);
+      tr.delete(0, first.nodeSize);
+      return tr.insert(tr.doc.content.size, first);
+    });
+    exchange(top!, bottom!);
+    bottom!.write((tr) => tr.insertText('X'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(words(top!)).toEqual(['Beta oXne', 'Alpha one']);
+  });
+
+  it('both paragraphs selected by another and the same two pasted over them the other way round', () => {
+    const [top, bottom] = opened([p(text('Alpha one')), p(text('Beta two'))]);
+    bottom!.editor.commands.setTextSelection(17);
+    top!.write((tr) =>
+      tr.replaceWith(0, tr.doc.content.size, [
+        top!.editor.schema.nodeFromJSON(p(text('Beta two'))),
+        top!.editor.schema.nodeFromJSON(p(text('Alpha one'))),
+      ]),
+    );
+    exchange(top!, bottom!);
+    bottom!.write((tr) => tr.insertText('X'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(words(top!)).toEqual(['Beta Xtwo', 'Alpha one']);
+  });
+});
+
+// Where the shared document's positions name what was deleted, or a block no longer like the one the cursor stood
+// in, the binding's answer stands: the same as a client without the kept cursor.
+describe('where the kept cursor leaves the binding’s answer (FR-ED-16)', () => {
+  it('the writer’s block is moved by another (deleted and written again elsewhere): the cursor follows it', () => {
+    const got = sameAsBare(
+      [p(text('one')), p(text('two')), p(text('three'))],
+      (made) => made.editor.commands.setTextSelection(13),
+      (top) =>
+        top.write((tr) => tr.delete(10, 17).insert(0, top.editor.schema.nodeFromJSON(p(text('three'))))),
+    );
+    expect(got.head).toEqual([0, 'three', 2]);
+  });
+  it('the writer’s block moved, the cursor at its start', () => {
+    const got = sameAsBare(
+      [p(text('one')), p(text('two')), p(text('three'))],
+      (made) => made.editor.commands.setTextSelection(11),
+      (top) =>
+        top.write((tr) => tr.delete(10, 17).insert(0, top.editor.schema.nodeFromJSON(p(text('three'))))),
+    );
+    expect(got.head).toEqual([0, 'three', 0]);
+  });
+  // The head's block alone is no longer like it was: the other writer added an empty block above it and typed into
+  // it, in one change. Comparing the anchor's block alone would let the head go where the shared document says.
+  it('a selection whose head’s block was also changed by the arriving change', () => {
+    sameAsBare(
+      [p(text('one')), p(text('two')), p()],
+      (made) => made.editor.commands.setTextSelection({ from: 2, to: made.doc.content.size - 1 }),
+      (top) =>
+        top.write((tr) =>
+          tr
+            .insertText('Z', tr.doc.content.size - 1)
+            .insert(top.doc.child(0).nodeSize, top.editor.schema.nodeFromJSON(p())),
+        ),
+    );
+  });
+  // The anchor's block alone changed by the arriving change (an empty block added above it and a word typed into it),
+  // the head's block not: comparing the head's block alone would let the anchor go where the shared document says.
+  it('a selection whose anchor’s block was also changed by the arriving change', () => {
+    sameAsBare(
+      [p(text('one')), p(text('two')), p()],
+      (made) => made.editor.commands.setTextSelection({ from: made.doc.content.size - 1, to: 2 }),
+      (top) =>
+        top.write((tr) =>
+          tr
+            .insertText('Z', tr.doc.content.size - 1)
+            .insert(top.doc.child(0).nodeSize, top.editor.schema.nodeFromJSON(p())),
+        ),
+    );
+  });
+  it('a selection whose head’s block is deleted by another, and whose anchor’s stands', () => {
+    sameAsBare(
+      [p(text('one')), p(text('two')), p(text('three'))],
+      (made) => made.editor.commands.setTextSelection({ from: 13, to: 7 }),
+      (top) => top.write((tr) => tr.delete(5, 10)),
+    );
   });
 });
 
