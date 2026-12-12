@@ -46,11 +46,14 @@ describe('the sync status after a failed store', () => {
     });
   });
 
-  it('keeps the words about unsent changes beside it', () => {
-    expect(syncStatus(state({ unstored: true, unsent: true }))).toEqual({
+  // FR-ED-18, the owner's answer `v4a2-foot-line-while-typing`: the words about unsent changes follow once the
+  // changes have been unsent for about a second, here as where the document is saved.
+  it('keeps the words about unsent changes beside it, once they are due', () => {
+    expect(syncStatus(state({ unstored: true, unsent: true, unsentWarned: true }))).toEqual({
       state: 'syncing',
       label: `Syncing. ${NOT_SAVED} ${UNSENT}`,
     });
+    expect(syncStatus(state({ unstored: true, unsent: true })).label).toBe(`Syncing. ${NOT_SAVED}`);
   });
 
   it('shows "In sync" once a store has succeeded', () => {

@@ -165,8 +165,10 @@
 }
 
 /* With little margin beside the text, a collaborator's name at the end of a line does not widen the page. The clip
-   is the page's and not the sheet's, so that the name may stand in the sheet's margin and past it. */
-@media (max-width: 1099px) {
+   is the page's and not the sheet's, so that the name may stand in the sheet's margin and past it. On paper too:
+   the page has no padding there, and the package's editable title hangs its box 5px past the text on each side,
+   which the page's padding used to hide, and left it 5px wider than the paper. */
+@media print, (max-width: 1099px) {
   .page:has(> [data-sheet]) {
     overflow-x: clip;
   }

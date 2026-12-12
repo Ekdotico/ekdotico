@@ -114,6 +114,12 @@ export interface ConnectionState {
   canEdit?: boolean;
   /** Changes the server has not acknowledged, which are lost if the tab is closed (FR-ED-18). */
   unsent: boolean;
+  /**
+   * The sentence that says so is due: changes have stood unsent for `UNSENT_WARNING_MS`. Until then the words are
+   * "Syncing." alone, so that the line holds still at every key (the owner's answer `v4a2-foot-line-while-typing`).
+   * Never true while nothing is unsent. Where the connection is lost or being restored the sentence is not waited for.
+   */
+  unsentWarned?: boolean;
   /** Set when the document ends: whether changes were unsent at that moment (`unsent` is then cleared). */
   hadUnsent?: boolean;
   /**
@@ -520,7 +526,30 @@ export class DocumentConnection {
     if (this.over()) return;
     this.state = { ...this.state, ...change };
     this.warnWhileUnsent();
+    this.timeTheSentence();
     for (const listener of this.listeners) listener();
+  }
+
+  private sentenceTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * FR-ED-18, the owner's answer `v4a2-foot-line-while-typing`: the sentence on unsent changes is due once changes
+   * have stood unsent for `UNSENT_WARNING_MS`, counted from when they became unsent, and again from the next time
+   * after none were. Each key makes changes unsent for the moment a message is on its way, and that is no occasion
+   * for a sentence that moves the line.
+   */
+  private timeTheSentence(): void {
+    const { unsent, unsentWarned } = this.state;
+    if (!unsent) {
+      clearTimeout(this.sentenceTimer);
+      this.sentenceTimer = undefined;
+      if (unsentWarned) this.state = { ...this.state, unsentWarned: false };
+    } else if (!unsentWarned && this.sentenceTimer === undefined && this.started) {
+      this.sentenceTimer = setTimeout(() => {
+        this.sentenceTimer = undefined;
+        if (this.state.unsent) this.set({ unsentWarned: true });
+      }, UNSENT_WARNING_MS);
+    }
   }
 
   /** The browser's own warning on closing, reloading or leaving the site: asked for only while `unsent` is true. */
@@ -678,6 +707,8 @@ export class DocumentConnection {
     this.started = false;
     this.warnWhileUnsent();
     this.clearTimers();
+    clearTimeout(this.sentenceTimer);
+    this.sentenceTimer = undefined;
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.flush);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.hidden);
     this.document.off('update', this.changed);
@@ -697,6 +728,8 @@ export class DocumentConnection {
 // under the Expression Guidelines (system feedback) and approved by the owner
 // with the pull request (the answer to Q6 of the plan).
 const UNSENT = 'Changes that are not yet sent are lost if this tab is closed.';
+/** How long changes stand unsent before the sentence above is added to "Syncing." (about a second: the owner's answer). */
+export const UNSENT_WARNING_MS = 1000;
 // D294: the owner approved this text on 17 November 2026 (Open Questions answer txt-notsaved).
 const NOT_SAVED = 'This document is not yet saved. Ekdotico keeps trying to save it.';
 
@@ -708,21 +741,24 @@ const NOT_SAVED = 'This document is not yet saved. Ekdotico keeps trying to save
  * are lost if the tab is closed (FR-ED-18). `capacity`, `ended` and `held` are
  * shown by a statement and not by the indicator.
  */
-export function syncStatus({ phase, unsent, unstored, heard }: ConnectionState): {
+export function syncStatus({ phase, unsent, unsentWarned, unstored, heard }: ConnectionState): {
   state: 'synced' | 'syncing' | 'error';
   label: string;
 } {
   const tail = unsent ? ` ${UNSENT}` : '';
   switch (phase) {
-    case 'connected':
+    case 'connected': {
+      // The owner's answer `v4a2-foot-line-while-typing`, which amends FR-ED-18 only: while connected, the sentence
+      // follows "Syncing." once the changes have stood unsent for about a second (`unsentWarned`), so that the line
+      // is never untrue (FR-ED-23 stands) and holds still at every key.
+      const due = unsent && unsentWarned ? tail : '';
       // D294: the server holds a change that a failed store has not saved; "In sync" would be untrue. The
       // sentence is the text of txt-notsaved.
-      if (unstored) return { state: 'syncing', label: `Syncing. ${NOT_SAVED}${tail}` };
+      if (unstored) return { state: 'syncing', label: `Syncing. ${NOT_SAVED}${due}` };
       // Not "In sync" until the server's notices of this connection have arrived (they tell a failed store).
       if (heard === false) return { state: 'syncing', label: 'Opening the document' };
-      return unsent
-        ? { state: 'syncing', label: `Syncing. ${UNSENT}` }
-        : { state: 'synced', label: 'In sync' };
+      return unsent ? { state: 'syncing', label: `Syncing.${due}` } : { state: 'synced', label: 'In sync' };
+    }
     case 'opening':
       return { state: 'syncing', label: 'Opening the document' };
     case 'lost':

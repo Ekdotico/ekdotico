@@ -65,8 +65,10 @@
 /* The row stays under the top bar while the text scrolls. Not in a narrow or a low window, where it is more than
    one line high and, with the bar and the status line, would leave little of the text (WCAG 1.4.10, 2.4.11). The
    room it takes is kept for scrolling and for a focused element by status-room.ts. Its ground runs to the edges of
-   the sheet, so that nothing in the sheet's margins passes beside it. */
-@media screen and (min-width: 760px) and (min-height: 30rem) {
+   the sheet, so that nothing in the sheet's margins passes beside it. From 759.02px, where the package's sheet takes
+   its wide form (as the bar and the line do), and not from 760px: at a width in between, which a zoom gives, the sheet
+   was wide and the row not stuck. */
+@media screen and (min-width: 759.02px) and (min-height: 30rem) {
   .working {
     position: sticky;
     z-index: 15;

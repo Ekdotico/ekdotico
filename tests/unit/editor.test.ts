@@ -278,8 +278,8 @@ describe('what the client does about a refusal (FR-ED-18, FR-ED-41)', () => {
 });
 
 describe('the sync status indicator (FR-ED-22, FR-ED-23, FR-ED-18)', () => {
-  const state = (phase: Parameters<typeof syncStatus>[0]['phase'], unsent = false) =>
-    syncStatus({ phase, unsent, opened: true });
+  const state = (phase: Parameters<typeof syncStatus>[0]['phase'], unsent = false, unsentWarned = false) =>
+    syncStatus({ phase, unsent, unsentWarned, opened: true });
 
   it('is synced only while connected with nothing unacknowledged', () => {
     expect(state('connected')).toEqual({ state: 'synced', label: 'In sync' });
@@ -289,11 +289,25 @@ describe('the sync status indicator (FR-ED-22, FR-ED-23, FR-ED-18)', () => {
     }
   });
 
-  it('is syncing while a change is unacknowledged, and says that it is lost if the tab is closed', () => {
-    expect(state('connected', true)).toEqual({
+  // The owner's answer `v4a2-foot-line-while-typing` (it amends FR-ED-18 only): at once, "Syncing." and nothing
+  // longer, so that the line holds still at every key; the sentence once the change has stood unsent for about a second.
+  it('is syncing while a change is unacknowledged, and says that it is lost if the tab is closed once that is due', () => {
+    expect(state('connected', true)).toEqual({ state: 'syncing', label: 'Syncing.' });
+    expect(state('connected', true, true)).toEqual({
       state: 'syncing',
       label: 'Syncing. Changes that are not yet sent are lost if this tab is closed.',
     });
+    // A warning is due only while changes are unsent.
+    expect(state('connected', false, true)).toEqual({ state: 'synced', label: 'In sync' });
+  });
+
+  // Where the connection is lost or being restored the words are not delayed: the sentence is what matters there.
+  it('says that unsent changes are lost at once where the connection is lost or being restored', () => {
+    for (const phase of ['lost', 'restoring'] as const) {
+      expect(state(phase, true).label).toMatch(
+        / Changes that are not yet sent are lost if this tab is closed\.$/,
+      );
+    }
   });
 
   // The owner's decision E3 of 8 October 2026.

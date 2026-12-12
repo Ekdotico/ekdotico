@@ -4028,8 +4028,13 @@ test('“in sync” is said only after the server has acknowledged, and a check 
   withheld = true;
   await page.keyboard.type(' Not acknowledged.');
   // FR-ED-18, FR-ED-23: not "In sync" while the server has not said so.
-  const syncing = status(page, /^Syncing\. Changes that are not yet sent are lost if this tab is closed\.$/);
+  // "Syncing." at once, and the sentence once the changes have stood unsent for about a second (FR-ED-18; the
+  // owner's answer `v4a2-foot-line-while-typing`). The button is the same one through both.
+  const syncing = status(page, /^Syncing\./);
   await expect(syncing).toBeVisible();
+  await expect(
+    status(page, /^Syncing\. Changes that are not yet sent are lost if this tab is closed\.$/),
+  ).toBeVisible({ timeout: 5000 });
   await expect(status(page, 'In sync')).toHaveCount(0);
 
   // The check is asked for, and its dialog closed before the answer.
@@ -5525,8 +5530,9 @@ test('no line of the text begins with a space', async ({ page }) => {
   }
 });
 
-// D646: the unsent sentence takes the counts of the status line onto a second row, at every key. The line is no
-// higher for it at desktop widths, so the page's room for it does not change while a person types.
+// D646: the line is no higher for "Syncing." than for "In sync" at desktop widths, so the page's room for it does not
+// change while a person types. (Until the owner's answer `v4a2-foot-line-while-typing` the unsent sentence came at
+// every key and took the counts onto a second row at large text sizes; it now waits for about a second.)
 test('the status line keeps its height while a person types', async ({ page }) => {
   await enter(page);
   await openNew(page);
@@ -5637,4 +5643,87 @@ test('the status line keeps the counts clear of the longest sentence', async ({ 
       });
     }
   }
+});
+
+// FR-ED-18, the owner's answer `v4a2-foot-line-while-typing`: "Syncing." at once, and the sentence on unsent changes
+// only once they have stood unsent for about a second. The connection stays up and the server hears nothing, so
+// the change stays unsent; at 200% text in a low window the line is no higher for "Syncing." than for "In sync".
+test('the status line says "Syncing." at once and the unsent sentence after a second, in a line of one height', async ({
+  page,
+}) => {
+  let held = false;
+  const waiting: (string | Buffer)[] = [];
+  let release = () => {};
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => (held ? waiting.push(message) : server.send(message)));
+      server.onMessage((message) => socket.send(message));
+      release = () => waiting.splice(0).forEach((message) => server.send(message));
+    },
+  );
+  await enter(page);
+  await openNew(page);
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('html { font-size: 200% !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  await text(page).click();
+  const line = page.locator('#status-line');
+  const inSync = (await line.boundingBox())!.height;
+  held = true;
+  await page.keyboard.type('x');
+  // At once: the one word, and no sentence, and the line is as high as it was.
+  await expect(status(page, /^Syncing\.$/)).toBeVisible();
+  expect((await line.boundingBox())!.height).toBe(inSync);
+  // About a second later: the sentence, which is what the line is allowed to grow for.
+  await expect(
+    status(page, 'Syncing. Changes that are not yet sent are lost if this tab is closed.'),
+  ).toBeVisible({ timeout: 5000 });
+  held = false;
+  release();
+  await expect(status(page, 'In sync')).toBeVisible();
+  expect((await line.boundingBox())!.height).toBe(inSync);
+});
+
+// /4 adoption A3: on paper the page has no padding, and the package's editable title hangs its box 5px past the
+// text on each side. The page clips it, so that the paper is not made wider than its own width.
+test('on paper the page is no wider than the paper', async ({ page }) => {
+  await enter(page);
+  await openNew(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ media: 'print' });
+  const titleBox = await page.locator('.ekd-editable-title-box').boundingBox();
+  // The hang is there, which is what is clipped; and nothing of the page is wider than the paper.
+  expect(titleBox!.x + titleBox!.width).toBeGreaterThan(1440);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
+});
+
+// /4 adoption A3: what the export says is announced from a region that was in its place before the press. On a page
+// reached by a link inside the application the place was not in the document when the button was first drawn, so the
+// region stood in the row and was drawn again, empty, in the place at the first press, and its words came late.
+test('the export’s live region is in its place before the first press and is not drawn again by it', async ({
+  page,
+}) => {
+  await enter(page);
+  // From the list of documents, by the application's own navigation: the page is not the server's markup.
+  await openNew(page);
+  const region = page.locator('#export-says > p[aria-live="polite"]');
+  await expect(region).toHaveCount(1);
+  await expect(page.locator('[data-working-row] p[aria-live]')).toHaveCount(0);
+  await region.evaluate((node) => Object.assign(window, { exportRegion: node }));
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export as Markdown' }).click();
+  await downloading;
+  await expect(region).toHaveText('The export is ready. Your browser is saving the file.');
+  // The same element, kept by the press.
+  expect(
+    await page.evaluate(() => {
+      const node = (window as unknown as { exportRegion: Element }).exportRegion;
+      return node.isConnected && node.parentElement?.id === 'export-says';
+    }),
+  ).toBe(true);
 });
