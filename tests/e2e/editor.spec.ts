@@ -5689,6 +5689,65 @@ test('the status line says "Syncing." at once and the unsent sentence after a se
   expect((await line.boundingBox())!.height).toBe(inSync);
 });
 
+// FR-ED-18, the owner's answer `v4a2-foot-line-while-typing`: the sentence is for "a change that really has not
+// gone", a second after the oldest change that the server has not answered. A server that answers each message 400 ms
+// late, which is later than the gap between two keys, keeps something unsent for the whole of a burst of typing; no
+// message waits a second, so the sentence does not come and the line holds still.
+test('a slow server, answering each message 400 ms late, does not bring the unsent sentence or move the line while typing', async ({
+  page,
+}) => {
+  let delay = 0;
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      // One delay for every message, so that the order is kept.
+      server.onMessage((message) => {
+        if (delay === 0) socket.send(message);
+        else setTimeout(() => socket.send(message), delay);
+      });
+    },
+  );
+  await enter(page);
+  await openNew(page);
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('html { font-size: 200% !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  await text(page).click();
+  await expect(status(page, 'In sync')).toBeVisible();
+  await page.evaluate(() => {
+    const line = document.getElementById('status-line')!;
+    const seen: [string, number][] = [];
+    Object.assign(window, { seen });
+    const read = () =>
+      seen.push([
+        line.querySelector('#sync-status button')!.textContent ?? '',
+        Math.round(line.getBoundingClientRect().height),
+      ]);
+    read();
+    new MutationObserver(read).observe(line, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+  });
+  delay = 400;
+  // 3 seconds at 80 ms a key.
+  await page.keyboard.type('One two three four five six seven eight nine ten eleven.', { delay: 80 });
+  await expect(status(page, 'In sync')).toBeVisible({ timeout: 10_000 });
+  const seen = await page.evaluate(() => (window as unknown as { seen: [string, number][] }).seen);
+  expect(seen.map(([label]) => label)).toContain('Syncing.');
+  expect(
+    seen.map(([label]) => label).filter((label) => label.includes('lost if this tab is closed')),
+  ).toEqual([]);
+  expect([...new Set(seen.map(([, height]) => height))]).toHaveLength(1);
+});
+
 // /4 adoption A3: on paper the page has no padding, and the package's editable title hangs its box 5px past the
 // text on each side. The page clips it, so that the paper is not made wider than its own width.
 test('on paper the page is no wider than the paper', async ({ page }) => {

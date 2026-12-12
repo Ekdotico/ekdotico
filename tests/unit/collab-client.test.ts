@@ -399,6 +399,150 @@ describe('a change that waits for its batch does not turn the indicator to synci
     await vi.advanceTimersByTimeAsync(UNSENT_WARNING_MS * 2);
     expect(seen).not.toContain(true);
   });
+
+  // "About a second", from the owner's answer a to `v4a2-foot-line-while-typing`: a number nothing else holds.
+  it('waits a second', () => {
+    expect(UNSENT_WARNING_MS).toBe(1000);
+  });
+});
+
+// The sentence belongs to a change that really has not gone: it is due a second after the OLDEST message the server
+// has not answered, and not a second after an unbroken stretch of "unsent", which a slow answer never ends while a
+// person types (the library's count never reaches 0 between two keys). The owner's answer a: "when a change really
+// has not gone", and the line "should hold still at every key".
+describe('the sentence on unsent changes is timed from the oldest change not yet answered', () => {
+  const sentence = (connection: DocumentConnection) =>
+    syncStatus(connection.getState()).label.endsWith('lost if this tab is closed.');
+
+  it('never comes while the server answers each message within a second, however slowly, as a person types', async () => {
+    const { connection, socket, changes } = await opened();
+    const shown = new Set<string>();
+    connection.subscribe(() => shown.add(syncStatus(connection.getState()).label));
+    // 4 seconds at 10 a second, every message answered 400 ms after it left: always something that waits.
+    let answered = 0;
+    let unsentThroughout = true;
+    for (let n = 0; n < 40; n += 1) {
+      changes.push([`key ${n}`]);
+      await vi.advanceTimersByTimeAsync(100);
+      for (let sent = socket.updates.length; answered < sent; answered += 1) {
+        setTimeout(() => socket.receive(toFrame(8, 1)), 400);
+      }
+      if (n > 4 && !connection.getState().unsent) unsentThroughout = false;
+    }
+    // The case is the one that the stretch rule gets wrong: changes stand unsent for the whole of the burst.
+    expect(unsentThroughout).toBe(true);
+    // The last batch leaves after the typing has stopped, and is answered too.
+    for (let n = 0; n < 8; n += 1) {
+      await vi.advanceTimersByTimeAsync(250);
+      for (let sent = socket.updates.length; answered < sent; answered += 1) {
+        setTimeout(() => socket.receive(toFrame(8, 1)), 400);
+      }
+    }
+    expect([...shown].sort()).toEqual(['In sync', 'Syncing.']);
+    connection.stop();
+  });
+
+  it('comes a second after the first change that was not answered, whatever was answered after it', async () => {
+    const { connection, socket, changes } = await opened();
+    changes.push(['first']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connection.getState().unsent).toBe(true);
+    // Another change 400 ms later; the first is answered at 900 ms, and the second stands.
+    await vi.advanceTimersByTimeAsync(400);
+    changes.push(['second']);
+    await vi.advanceTimersByTimeAsync(500);
+    socket.receive(toFrame(8, 1));
+    await vi.advanceTimersByTimeAsync(99);
+    expect(sentence(connection)).toBe(false);
+    // 1000 ms after the first, which is the old rule's time: the second has stood 600 ms, so nothing yet.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentence(connection)).toBe(false);
+    // 1000 ms after the second.
+    await vi.advanceTimersByTimeAsync(399);
+    expect(sentence(connection)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentence(connection)).toBe(true);
+    connection.stop();
+  });
+
+  // A refused message leaves the library's count at 1 for good, so `unsent` stays true, and the refused change is not
+  // in the list of what waits any more: the sentence is due a second after IT, and later changes, answered at once,
+  // do not put it off.
+  it('is due a second after a change the server refused, and is not put off by the changes answered after it', async () => {
+    const { connection, socket, changes } = await opened();
+    changes.push(['taken']);
+    await vi.advanceTimersByTimeAsync(0);
+    socket.receive(toFrame(8, 1));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(connection.getState().unsent).toBe(false);
+    const refusedAt = Date.now();
+    changes.push(['refused']);
+    await vi.advanceTimersByTimeAsync(50);
+    socket.receive(toFrame(8, 0));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connection.getState().unsent).toBe(true);
+    // Changes that the server applies, one every 100 ms.
+    while (Date.now() - refusedAt < UNSENT_WARNING_MS - 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      changes.push(['later']);
+      await vi.advanceTimersByTimeAsync(0);
+      socket.receive(toFrame(8, 1));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    // One that the server has not answered yet, so that the list holds a time that is later than the refused change's.
+    changes.push(['not answered yet']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(Date.now() - refusedAt).toBeLessThan(UNSENT_WARNING_MS);
+    expect(connection.getState().unsent).toBe(true);
+    expect(sentence(connection)).toBe(false);
+    await vi.advanceTimersByTimeAsync(UNSENT_WARNING_MS - (Date.now() - refusedAt) - 1);
+    expect(sentence(connection)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentence(connection)).toBe(true);
+    connection.stop();
+  });
+
+  // A new socket empties the list of what waits into "carried": its times are kept, and do not start again from the
+  // new socket's second step. The library's own count is set to 1 for the first step, which the list does not hold.
+  it('keeps the time of a change that was waiting when the socket was replaced', async () => {
+    const { connection, socket, changes } = await opened();
+    changes.push(['waiting']);
+    await vi.advanceTimersByTimeAsync(0);
+    const sentAt = Date.now();
+    await vi.advanceTimersByTimeAsync(600);
+    (connection as unknown as { provider: { forceSync(): void } }).provider.forceSync();
+    // The server asks for what the tab holds, and the new second step leaves 100 ms later.
+    await vi.advanceTimersByTimeAsync(100);
+    socket.receive(toFrame(SYNC, 0, ...varint(1), 0));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connection.getState().unsent).toBe(true);
+    await vi.advanceTimersByTimeAsync(UNSENT_WARNING_MS - (Date.now() - sentAt) - 1);
+    expect(sentence(connection)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentence(connection)).toBe(true);
+    // The server applies the new second step, which carries the whole document: nothing is left to warn of.
+    socket.receive(toFrame(8, 1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncStatus(connection.getState())).toEqual({ state: 'synced', label: 'In sync' });
+    connection.stop();
+  });
+
+  // The library counts 1 for a first step that the list does not hold: with no time in the list, the second is
+  // counted from when `unsent` became true, as it was, so that the sentence is never lost.
+  it('is due a second after "unsent" began where the list holds no time', async () => {
+    const { connection, socket } = await opened();
+    (connection as unknown as { provider: { forceSync(): void } }).provider.forceSync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connection.getState().unsent).toBe(true);
+    // Something else changes the state half way, as a notice of who is present does: the time is not put off by it.
+    await vi.advanceTimersByTimeAsync(500);
+    socket.receive(stateless(JSON.stringify({ kind: 'people', people: [] })));
+    await vi.advanceTimersByTimeAsync(UNSENT_WARNING_MS - 500 - 1);
+    expect(sentence(connection)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentence(connection)).toBe(true);
+    connection.stop();
+  });
 });
 
 // The types of the frames the server sends (@hocuspocus/server, types.ts).
