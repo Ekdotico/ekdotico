@@ -123,6 +123,18 @@ function held(block: Locator) {
   });
 }
 
+/**
+ * Waits until the timer of the editor's focus handler has run. The library sets it when the text takes the focus,
+ * for 20 ms, and when it runs it writes the editor's cursor over the browser's if the two differ from what the
+ * editor last read. A key that moves the cursor before that, on a machine busy enough to run the timer late, is
+ * taken back where the timer runs between the key and the editor's reading of it (the toolbar of a keyboard
+ * selection then never opens: CI run 48823747175). A timer set later for the same time runs after it, so this
+ * resolves once it has: a condition of the page, and not a guess at how long it takes.
+ */
+function focusSettled(page: Page): Promise<void> {
+  return page.evaluate(() => new Promise<void>((done) => setTimeout(done, 20)));
+}
+
 /** Puts the cursor in a block by a press on it, and waits for the editor to hold it there. */
 async function place(block: Locator) {
   // One press: a second one soon after it would be the second of two, and select a word.
@@ -582,6 +594,7 @@ test('the toolbar stands below a selection on the first line, where there is no 
   const paragraphs = text(page).locator('p');
 
   // First line: the toolbar is under the line, so it covers nothing over the text.
+  await focusSettled(page);
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Shift+End');
   await expect(toolbar(page)).toBeVisible();
