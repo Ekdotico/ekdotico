@@ -2,8 +2,12 @@
 //
 // The binding (`@tiptap/y-tiptap` 3.0.9) makes the whole text again from the shared document for each change
 // that arrives, and for each undo, and puts the cursor back from the positions it read in the shared document
-// before the change. Those are exact: they name the element the cursor stood in. But the binding then asks a
-// guess of its own, meant for a block that a drag deleted and wrote again elsewhere (`recoverSelectionEndpoint`):
+// before the change. Such a position names a character, or an empty element, and the element it stands in. It
+// names the writer's block only while that element still holds the writer's block: another writer's binding can
+// write an element again in place, with the words of another block (`updateYFragment`, where it cannot pair the
+// children by their nodes: two blocks of one parent reordered in one change, or the same blocks pasted back in
+// another order). The binding then asks a guess of its own, meant for a block that a drag deleted and wrote
+// again elsewhere (`recoverSelectionEndpoint`):
 // where the cursor stands at the start of a block, it finds "the same" block among the blocks of the document by
 // its kind and its words, and the cursor's place inside it by the number of the child it stood in. Where another
 // writer has put a block before the cursor's inside that block, the guess is the wrong child. A writer who has
@@ -14,9 +18,17 @@
 // item, or an empty paragraph of the body, is open to the same while another writer adds an empty one above it
 // (tests/unit/footnote-collab.test.ts).
 //
-// So, after the binding's change, the cursor is put where the shared document's positions say, wherever they
-// name an element that still stands in the document: those are not guessed. The guess is left to answer only
-// where they cannot be read, or name what was deleted, which is the case it was written for.
+// So, after the binding's change, the cursor is put where the shared document's positions say, but only where
+// each end names an element that still stands (`standing`), and the block it names now is like the block that
+// end stood in before the change: the same kind, the same attributes and the same words (`like`). The second
+// check is what keeps a block written again in place from taking the cursor: there the element stands, but holds
+// another block, and the guess is right. Everywhere else the binding's own answer stands, which is what it was
+// before this plugin: a change that arrives and also changes the writer's own block (an empty block added above
+// it and a word typed into it, in one update) is left to the guess, wrong or right, and never made worse.
+//
+// After an undo the selection the undo saved stays in `beforeTransactionSelection` until the writer's next
+// change of the view, which writes it again; a change that arrives in that moment is put back from it, by the
+// binding as by this plugin.
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import {
   relativePositionToAbsolutePosition,
@@ -42,7 +54,7 @@ export const KEPT_CURSOR = new PluginKey('keptCursor');
 export const keptCursor = () =>
   new Plugin({
     key: KEPT_CURSOR,
-    appendTransaction: (transactions, _before, state) => {
+    appendTransaction: (transactions, before, state) => {
       // The binding's change for what arrived or an undo (`_typeChanged`), which alone says whether it is an undo:
       // its whole making again on its own (`_forceRerender`) puts no cursor back from the shared document.
       const at = transactions.findIndex((each) => {
@@ -66,6 +78,13 @@ export const keptCursor = () =>
       if (anchor === state.selection.anchor && head === state.selection.head) return null;
       const { doc } = state;
       if (Math.max(anchor, head) > doc.content.size) return null;
+      // Each end only where the block there now is like the block it stood in before the change.
+      const like = (now: number, then: number) => {
+        const there = doc.resolve(now).parent;
+        const was = before.doc.resolve(then).parent;
+        return there.sameMarkup(was) && there.textContent === was.textContent;
+      };
+      if (!like(anchor, before.selection.anchor) || !like(head, before.selection.head)) return null;
       return state.tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head)));
     },
   });
