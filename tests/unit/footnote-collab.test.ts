@@ -565,6 +565,20 @@ describe('where the kept cursor leaves the binding’s answer (FR-ED-16)', () =>
         ),
     );
   });
+  // The anchor's block alone changed by the arriving change (an empty block added above it and a word typed into it),
+  // the head's block not: comparing the head's block alone would let the anchor go where the shared document says.
+  it('a selection whose anchor’s block was also changed by the arriving change', () => {
+    sameAsBare(
+      [p(text('one')), p(text('two')), p()],
+      (made) => made.editor.commands.setTextSelection({ from: made.doc.content.size - 1, to: 2 }),
+      (top) =>
+        top.write((tr) =>
+          tr
+            .insertText('Z', tr.doc.content.size - 1)
+            .insert(top.doc.child(0).nodeSize, top.editor.schema.nodeFromJSON(p())),
+        ),
+    );
+  });
   it('a selection whose head’s block is deleted by another, and whose anchor’s stands', () => {
     sameAsBare(
       [p(text('one')), p(text('two')), p(text('three'))],

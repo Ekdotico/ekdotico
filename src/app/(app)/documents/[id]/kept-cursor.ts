@@ -6,7 +6,8 @@
 // names the writer's block only while that element still holds the writer's block: another writer's binding can
 // write an element again in place, with the words of another block (`updateYFragment`, where it cannot pair the
 // children by their nodes: two blocks of one parent reordered in one change, or the same blocks pasted back in
-// another order). The binding then asks a guess of its own, meant for a block that a drag deleted and wrote
+// another order; and `reconcileUnanchoredChildren`, which pairs the children left between two that did pair by
+// their order, the first with the first). The binding then asks a guess of its own, meant for a block that a drag deleted and wrote
 // again elsewhere (`recoverSelectionEndpoint`):
 // where the cursor stands at the start of a block, it finds "the same" block among the blocks of the document by
 // its kind and its words, and the cursor's place inside it by the number of the child it stood in. Where another
@@ -22,13 +23,15 @@
 // each end names an element that still stands (`standing`), and the block it names now is like the block that
 // end stood in before the change: the same kind, the same attributes and the same words (`like`). The second
 // check is what keeps a block written again in place from taking the cursor: there the element stands, but holds
-// another block, and the guess is right. Everywhere else the binding's own answer stands, which is what it was
+// another block, and the guess answers (right for two paragraphs swapped, wrong for two items of a list swapped,
+// as it was before this plugin). Everywhere else the binding's own answer stands, which is what it was
 // before this plugin: a change that arrives and also changes the writer's own block (an empty block added above
 // it and a word typed into it, in one update) is left to the guess, wrong or right, and never made worse.
 //
 // After an undo the selection the undo saved stays in `beforeTransactionSelection` until the writer's next
-// change of the view, which writes it again; a change that arrives in that moment is put back from it, by the
-// binding as by this plugin.
+// change of the view, which writes it again; a change that arrives in that moment is put back from it by the
+// binding. This plugin follows it only where `like` holds against the cursor the undo left; otherwise the
+// binding's answer stands.
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import {
   relativePositionToAbsolutePosition,
