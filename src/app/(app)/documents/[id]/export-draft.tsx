@@ -12,7 +12,7 @@
 // the pull request).
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, FormFault } from '@ekdotico/domico/components';
 import { DownloadIcon } from '@ekdotico/domico/icons';
@@ -20,6 +20,7 @@ import { useReady } from '../../../../components/ready.ts';
 import pageStyles from '../../../pages.module.css';
 import { EXPORT_SAYS } from './people-slot.ts';
 
+const never = () => () => {};
 const LABEL = 'Export as Markdown';
 const WORKING = 'Preparing the export…';
 const READY = 'The export is ready. Your browser is saving the file.';
@@ -99,8 +100,16 @@ export function ExportDraft({ documentId }: { documentId: string }) {
     }
   }
 
-  // What it says stands above the row, in the place the page keeps for it, once there is a document to find it in.
-  const says = ready ? document.getElementById(EXPORT_SAYS) : null;
+  // What it says stands above the row, in the place the page keeps for it. The place is found once this has been
+  // drawn, and not while it is: on a page reached by a link inside the application the place is not in the document
+  // yet when this is first drawn, and a region first drawn in the row, then drawn again in the place at the first
+  // press, is a new empty region whose words are not announced. Drawn nowhere until it is found, the region is
+  // in its place from the first frame it exists, long before a press.
+  const says = useSyncExternalStore(
+    never,
+    () => document.getElementById(EXPORT_SAYS),
+    () => null,
+  );
   const said = (
     <>
       {fault ? <FormFault title={fault} focusKey={attempt} /> : null}
@@ -126,7 +135,7 @@ export function ExportDraft({ documentId }: { documentId: string }) {
       >
         {LABEL}
       </Button>
-      {says ? createPortal(said, says) : said}
+      {says ? createPortal(said, says) : null}
     </>
   );
 }

@@ -81,6 +81,10 @@ function page(lineHeight: number, rowPosition = 'static') {
     ReturnType<typeof element>,
   ];
   const row = element(46);
+  // The room's parent and its parent: a margin or padding written on either moves the text the way one on the main
+  // element does, so each is an element of its own for the case below to see a write to.
+  const parents = [element(0), element(0)];
+  Object.assign(room, { parentElement: Object.assign(parents[0]!, { parentElement: parents[1] }) });
   const byId: Record<string, ReturnType<typeof element>> = {
     'status-line': line,
     'status-room': room,
@@ -116,7 +120,7 @@ function page(lineHeight: number, rowPosition = 'static') {
   let position = rowPosition;
   vi.stubGlobal('getComputedStyle', (each: unknown) => ({ position: each === row ? position : 'static' }));
   const stick = () => (position = 'sticky');
-  return { root, body, main, bar, line, row, room, strays, observed, win, stick };
+  return { root, body, main, bar, line, row, room, parents, strays, observed, win, stick };
 }
 
 describe('the line', () => {
@@ -157,8 +161,9 @@ describe('the line', () => {
     expect(page.indexOf('id={COUNTS_SLOT}')).toBeLessThan(page.indexOf('id={STATUS_SLOT}'));
   });
 
-  // The unsent sentence and the counts do not share one row of the column, so the counts take two while a change is
-  // unsent, which is at every key. Two rows of 16px are the status's own 32px, so the line does not grow.
+  // The sentence on unsent changes and the counts do not share one row of the column, so the counts take two while
+  // the sentence is there (a change that has stood unsent for a second, or a connection that is lost). Two rows of
+  // 16px are the status's own 32px, so the line does not grow.
   it('holds its height at desktop widths when the counts take two rows', () => {
     const css = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
     expect(css).toMatch(/\.inner \{[^}]*min-block-size: var\(--sp-7\);/);
@@ -170,7 +175,11 @@ describe('the line', () => {
   it('keeps the counts a share of the row beside a long sentence', () => {
     const css = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
     expect(css).toMatch(/\.inner \{[^}]*grid-template-columns: minmax\(30%, 1fr\) auto;/);
-    // A count too wide for the column, at a large text size, breaks inside it and is not drawn past it.
+    // WCAG 1.4.10 (reflow): `white-space: nowrap` on a count would keep it whole when it is wider than its column,
+    // and it would be drawn past the column, over the sentence or out sideways past the edge of the window, which
+    // reflow forbids. Without it, such a count breaks inside its column and is not drawn past it. No width shows a
+    // count that wide today (the case in editor.spec.ts measures 760px and 1440px, at 100% and 200% text), so this
+    // pin is a safety net.
     expect(css).not.toContain('nowrap');
   });
 
@@ -179,7 +188,7 @@ describe('the line', () => {
   // inherited by every element: in a table of 10,000 cells each write restyled them all, twice at every key. So the
   // things written are the root's scroll padding and the height of one empty box after the document.
   it('makes its room by the height of one empty box after the document, and styles nothing around the text', () => {
-    const { root, body, main, bar, line, row, room, strays } = page(33);
+    const { root, body, main, bar, line, row, room, parents, strays } = page(33);
     const done = keepClearOfBars();
     expect(room.style.blockSize).toBe('33px');
     expect(Object.keys(root.style)).toEqual([
@@ -189,7 +198,8 @@ describe('the line', () => {
     ]);
     // The row is not stuck here: the package's own room for the top bar stands.
     expect(root.style.scrollPaddingBlockStart).toBe('');
-    const others = [body, main, bar, line, row, ...strays];
+    // Nor the room's parents: a padding on the parent of the room is as much a change around the text.
+    const others = [body, main, bar, line, row, ...parents, ...strays];
     for (const each of others) expect(Object.keys(each.style)).toEqual(['setProperty']);
     for (const each of [root, room, ...others]) expect(each.style.setProperty).not.toHaveBeenCalled();
     done();

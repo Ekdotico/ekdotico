@@ -41,7 +41,7 @@ describe('the document sheet (/4 adoption A3)', () => {
   // WCAG 1.4.10, 2.4.11: three bars would leave a narrow or a low window little of the text.
   it('keeps the row under the top bar only where the window has room for it', () => {
     expect(css).toMatch(
-      /@media screen and \(min-width: 760px\) and \(min-height: 30rem\) \{\s*\.working \{\s*position: sticky;/,
+      /@media screen and \(min-width: 759\.02px\) and \(min-height: 30rem\) \{\s*\.working \{\s*position: sticky;/,
     );
     expect(css.match(/position: sticky/g)).toHaveLength(1);
   });
@@ -56,8 +56,9 @@ describe('the document sheet (/4 adoption A3)', () => {
   // Over the text, on the sheet's ground to the sheet's edges; and a control of it does not move the page.
   it('draws the stuck row over the text, and keeps its own controls from scrolling it', () => {
     const stuck =
-      /@media screen and \(min-width: 760px\) and \(min-height: 30rem\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ??
-      '';
+      /@media screen and \(min-width: 759\.02px\) and \(min-height: 30rem\) \{([\s\S]*?)\n\}/.exec(
+        css,
+      )?.[1] ?? '';
     expect(stuck).toMatch(/z-index: 15;/);
     expect(stuck).toMatch(
       /inset-block-start: calc\(var\(--topbar-h\) - 1px\);\s*background: var\(--bg-surface\);/,
@@ -65,6 +66,9 @@ describe('the document sheet (/4 adoption A3)', () => {
     expect(stuck).toMatch(
       /\.working::before \{[^}]*inset-inline: calc\(-1 \* var\(--ekd-sheet-inset\)\);\s*background: var\(--bg-surface\);/,
     );
+    // A pseudo-element with no `content` is not drawn: with `content: none` the stuck row's ground stopped at the
+    // text's edge, and the text passed beside it in the sheet's margins.
+    expect(stuck).toMatch(/\.working::before \{\s*content: '';\s*position: absolute;/);
     expect(stuck).toMatch(
       /:global\(html\):has\(\.working:focus-within\) \{\s*scroll-padding-block-start: var\(--topbar-h\) !important;/,
     );
@@ -73,7 +77,7 @@ describe('the document sheet (/4 adoption A3)', () => {
   // A collaborator's name hangs past the text: the sheet does not cut it, and the page does not widen.
   it("clips what runs past the side at the page's box, never at the sheet", () => {
     expect(pages).toMatch(
-      /@media \(max-width: 1099px\) \{\s*\.page:has\(> \[data-sheet\]\) \{\s*overflow-x: clip;\s*\}\s*\}/,
+      /@media print, \(max-width: 1099px\) \{\s*\.page:has\(> \[data-sheet\]\) \{\s*overflow-x: clip;\s*\}\s*\}/,
     );
     expect(pages.match(/overflow(-x)?: clip/g)).toHaveLength(1);
   });

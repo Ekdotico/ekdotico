@@ -114,6 +114,12 @@ export interface ConnectionState {
   canEdit?: boolean;
   /** Changes the server has not acknowledged, which are lost if the tab is closed (FR-ED-18). */
   unsent: boolean;
+  /**
+   * The sentence that says so is due: changes have stood unsent for `UNSENT_WARNING_MS`. Until then the words are
+   * "Syncing." alone, so that the line holds still at every key (the owner's answer `v4a2-foot-line-while-typing`).
+   * Never true while nothing is unsent. Where the connection is lost or being restored the sentence is not waited for.
+   */
+  unsentWarned?: boolean;
   /** Set when the document ends: whether changes were unsent at that moment (`unsent` is then cleared). */
   hadUnsent?: boolean;
   /**
@@ -244,12 +250,15 @@ export class DocumentConnection {
   // count cannot say it: it counts a batch, it is set to 1 at every (re)connection whether or not a
   // change waits, and a status of 0 does not lower it.
   private acknowledged = 0;
-  private pending: { clock: number; changes: boolean; step2: boolean }[] = [];
+  // `at` is when the message left: the sentence on unsent changes is timed from the oldest (`oldestUnanswered`).
+  private pending: { clock: number; changes: boolean; step2: boolean; at: number }[] = [];
   // A change of this tab that no message has carried yet.
   private fresh = false;
   // A message that held changes was refused, or was lost with its socket: they are the tab's until a
   // second step is applied, which carries the whole document.
   private carried = false;
+  // When the oldest of those left, kept while `carried` is: cleared where it is, and nowhere else.
+  private carriedSince: number | undefined;
   // The bucket of tokens (above), refilled when it is looked at.
   private tokens = BURST_MESSAGES;
   private tokensAt = Date.now();
@@ -380,7 +389,11 @@ export class DocumentConnection {
    */
   private left(kind: SyncKind | null): void {
     if (kind === 'step1') {
-      this.carried ||= this.pending.some(({ changes }) => changes);
+      const held = this.pending.find(({ changes }) => changes);
+      if (held) {
+        this.carried = true;
+        this.carriedSince = Math.min(this.carriedSince ?? held.at, held.at);
+      }
       this.pending = [];
     } else if (kind === 'step2' || kind === 'update') {
       const changes = kind === 'update' ? this.fresh : this.unacknowledged;
@@ -388,9 +401,11 @@ export class DocumentConnection {
         clock: Y.getState(this.document.store, this.document.clientID),
         changes,
         step2: kind === 'step2',
+        at: Date.now(),
       });
       this.fresh = false;
     }
+    this.timeTheSentence();
   }
 
   /**
@@ -403,11 +418,18 @@ export class DocumentConnection {
     if (!entry) return;
     if (applied) {
       this.acknowledged = Math.max(this.acknowledged, entry.clock);
-      if (entry.step2) this.carried = false;
-    } else if (entry.changes) this.carried = true;
+      if (entry.step2) {
+        this.carried = false;
+        this.carriedSince = undefined;
+      }
+    } else if (entry.changes) {
+      this.carried = true;
+      this.carriedSince = Math.min(this.carriedSince ?? entry.at, entry.at);
+    }
     if (this.state.unsaved) {
       this.set({ unsaved: this.unacknowledged ? { text: this.unsavedWords() } : undefined });
     }
+    this.timeTheSentence();
   }
 
   /**
@@ -520,7 +542,63 @@ export class DocumentConnection {
     if (this.over()) return;
     this.state = { ...this.state, ...change };
     this.warnWhileUnsent();
+    this.timeTheSentence();
     for (const listener of this.listeners) listener();
+  }
+
+  private sentenceTimer: ReturnType<typeof setTimeout> | undefined;
+  // When the timer is set to go off, and since when `unsent` has been true (the time of last resort, below).
+  private sentenceDue: number | undefined;
+  private unsentFrom: number | undefined;
+
+  /**
+   * When the oldest change that the server has not answered left: the first of the messages that wait for a status,
+   * or of the changes that a refusal or a replaced socket made the tab's own (`carriedSince`). The library's count
+   * cannot say it: it is one number, and while the server answers slower than a person types it never reaches 0.
+   */
+  private oldestUnanswered(): number | undefined {
+    const times = [this.carriedSince, this.pending[0]?.at].filter((time) => time !== undefined);
+    return times.length > 0 ? Math.min(...times) : undefined;
+  }
+
+  /**
+   * FR-ED-18, the owner's answer `v4a2-foot-line-while-typing`: the sentence on unsent changes is due when "a change
+   * really has not gone": `UNSENT_WARNING_MS` after the oldest change that the server has not answered. So a key
+   * that is answered in good time, and a burst of keys each answered in good time however late, never show it, and
+   * the line holds still while a person types. Re-timed whenever the oldest changes, by `left` and `answered`.
+   * Where the library counts something that the list does not hold (the first step of a new socket, `forceSync`),
+   * there is no time to count from, and the second is counted from when `unsent` became true, so that the sentence
+   * is never lost.
+   */
+  private timeTheSentence(): void {
+    const { unsent, unsentWarned } = this.state;
+    if (!unsent) {
+      clearTimeout(this.sentenceTimer);
+      this.sentenceTimer = this.sentenceDue = this.unsentFrom = undefined;
+      if (unsentWarned) this.state = { ...this.state, unsentWarned: false };
+      return;
+    }
+    this.unsentFrom ??= Date.now();
+    // Once due, the sentence stays until nothing is unsent. Taking it down earlier, when the oldest unanswered change
+    // is answered, would put the line through one move out and one move back for each slow spell, and flicker it on
+    // a connection whose answers hover around a second; and it would take down a warning that is true, for changes
+    // that are still unsent.
+    if (unsentWarned || !this.started) return;
+    const due = (this.oldestUnanswered() ?? this.unsentFrom) + UNSENT_WARNING_MS;
+    if (this.sentenceTimer !== undefined && due === this.sentenceDue) return;
+    clearTimeout(this.sentenceTimer);
+    this.sentenceDue = due;
+    this.sentenceTimer = setTimeout(
+      () => {
+        this.sentenceTimer = this.sentenceDue = undefined;
+        if (!this.state.unsent) return;
+        // A timer that goes off a little early, or for a time that has since moved on: timed again.
+        if (Date.now() < (this.oldestUnanswered() ?? this.unsentFrom ?? 0) + UNSENT_WARNING_MS)
+          this.timeTheSentence();
+        else this.set({ unsentWarned: true });
+      },
+      Math.max(0, due - Date.now()),
+    );
   }
 
   /** The browser's own warning on closing, reloading or leaving the site: asked for only while `unsent` is true. */
@@ -678,6 +756,11 @@ export class DocumentConnection {
     this.started = false;
     this.warnWhileUnsent();
     this.clearTimers();
+    clearTimeout(this.sentenceTimer);
+    // `unsentFrom` belongs to the state `start` writes afresh (`unsent: false`), and a stale one would be taken for
+    // the start of the next spell (React runs an effect twice in development). `carriedSince` is not cleared:
+    // `carried` outlives a `stop`, as `pending` does, and the time belongs with it.
+    this.sentenceTimer = this.sentenceDue = this.unsentFrom = undefined;
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.flush);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.hidden);
     this.document.off('update', this.changed);
@@ -697,6 +780,8 @@ export class DocumentConnection {
 // under the Expression Guidelines (system feedback) and approved by the owner
 // with the pull request (the answer to Q6 of the plan).
 const UNSENT = 'Changes that are not yet sent are lost if this tab is closed.';
+/** How long changes stand unsent before the sentence above is added to "Syncing." (about a second: the owner's answer). */
+export const UNSENT_WARNING_MS = 1000;
 // D294: the owner approved this text on 17 November 2026 (Open Questions answer txt-notsaved).
 const NOT_SAVED = 'This document is not yet saved. Ekdotico keeps trying to save it.';
 
@@ -708,21 +793,24 @@ const NOT_SAVED = 'This document is not yet saved. Ekdotico keeps trying to save
  * are lost if the tab is closed (FR-ED-18). `capacity`, `ended` and `held` are
  * shown by a statement and not by the indicator.
  */
-export function syncStatus({ phase, unsent, unstored, heard }: ConnectionState): {
+export function syncStatus({ phase, unsent, unsentWarned, unstored, heard }: ConnectionState): {
   state: 'synced' | 'syncing' | 'error';
   label: string;
 } {
   const tail = unsent ? ` ${UNSENT}` : '';
   switch (phase) {
-    case 'connected':
+    case 'connected': {
+      // The owner's answer `v4a2-foot-line-while-typing`, which amends FR-ED-18 only: while connected, the sentence
+      // follows "Syncing." once the changes have stood unsent for about a second (`unsentWarned`), so that the line
+      // is never untrue (FR-ED-23 stands) and holds still at every key.
+      const due = unsent && unsentWarned ? tail : '';
       // D294: the server holds a change that a failed store has not saved; "In sync" would be untrue. The
       // sentence is the text of txt-notsaved.
-      if (unstored) return { state: 'syncing', label: `Syncing. ${NOT_SAVED}${tail}` };
+      if (unstored) return { state: 'syncing', label: `Syncing. ${NOT_SAVED}${due}` };
       // Not "In sync" until the server's notices of this connection have arrived (they tell a failed store).
       if (heard === false) return { state: 'syncing', label: 'Opening the document' };
-      return unsent
-        ? { state: 'syncing', label: `Syncing. ${UNSENT}` }
-        : { state: 'synced', label: 'In sync' };
+      return unsent ? { state: 'syncing', label: `Syncing.${due}` } : { state: 'synced', label: 'In sync' };
+    }
     case 'opening':
       return { state: 'syncing', label: 'Opening the document' };
     case 'lost':
