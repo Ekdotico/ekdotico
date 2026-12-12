@@ -510,6 +510,54 @@ test('a second browser sees the same numbers and entries, in the order of the ma
   await second.close();
 });
 
+test('a writer who waits in the entry they have just made keeps it while another adds a footnote above, and types into their own (FR-ED-16)', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const second = await browser.newContext();
+  const other = await second.newPage();
+  await other.goto('/sign-in');
+  await signIn(other, person);
+  await expect(other.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await other.goto(page.url());
+  await inSync(other);
+
+  await text(page).focus();
+  await page.keyboard.type('Top paragraph');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Middle paragraph ');
+  await addFootnote(page);
+  await page.keyboard.type('Middle note');
+  await toParagraph(page, 1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Bottom paragraph ');
+  await expect(entries(other)).toHaveText(['Middle note']);
+  await expect(text(other)).toContainText('Bottom paragraph');
+
+  // The second writer adds a footnote at the end of the last paragraph, and types nothing yet: their cursor is
+  // in their new entry, at its start, for as long as they think.
+  await toParagraph(other, 2);
+  await other.keyboard.type(' ');
+  await addFootnote(other);
+  await expect(entries(page)).toHaveCount(2);
+  // Meanwhile the first adds one in the first paragraph, whose entry goes first in the list, and it arrives.
+  await toParagraph(page, 0);
+  await page.keyboard.type(' ');
+  await addFootnote(page);
+  await expect(marker(other)).toHaveCount(3);
+  await expect(entries(other)).toHaveCount(3);
+  // Then each types: the words of each go to their own entry.
+  await other.keyboard.type('Bottom note');
+  await page.keyboard.type('Top note');
+  for (const view of [page, other]) {
+    await expect(entries(view)).toHaveText(['Top note', 'Middle note', 'Bottom note']);
+  }
+  await second.close();
+});
+
 test('a Viewer reads the footnotes, follows a marker to its entry, and changes nothing', async ({
   page,
   browser,

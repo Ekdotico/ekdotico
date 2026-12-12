@@ -1,0 +1,93 @@
+// Where a writer's cursor stands after a change arrives (FR-ED-16): where the shared document says it stands.
+//
+// The binding (`@tiptap/y-tiptap` 3.0.9) makes the whole text again from the shared document for each change
+// that arrives, and for each undo, and puts the cursor back from the positions it read in the shared document
+// before the change. Such a position names a character, or an empty element, and the element it stands in. It
+// names the writer's block only while that element still holds the writer's block: another writer's binding can
+// write an element again in place, with the words of another block (`updateYFragment`, where it cannot pair the
+// children by their nodes: two blocks of one parent reordered in one change, or the same blocks pasted back in
+// another order; and `reconcileUnanchoredChildren`, which pairs the children left between two that did pair by
+// their order, the first with the first). The binding then asks a guess of its own, meant for a block that a drag deleted and wrote
+// again elsewhere (`recoverSelectionEndpoint`):
+// where the cursor stands at the start of a block, it finds "the same" block among the blocks of the document by
+// its kind and its words, and the cursor's place inside it by the number of the child it stood in. Where another
+// writer has put a block before the cursor's inside that block, the guess is the wrong child. A writer who has
+// just added a footnote stands at the start of its empty entry; another adds one above, whose empty entry goes
+// before it in the same list; the list has the same words as before, so the guess takes it, and the cursor goes
+// to the child of the cursor's old number, the entry of another footnote. What the writer types then goes there
+// (ekdotico run 48911425396, tests/e2e/footnotes.spec.ts, "two writers add footnotes at once"). An empty list
+// item, or an empty paragraph of the body, is open to the same while another writer adds an empty one above it
+// (tests/unit/footnote-collab.test.ts).
+//
+// So, after the binding's change, the cursor is put where the shared document's positions say, but only where
+// each end names an element that still stands (`standing`), and the block it names now is like the block that
+// end stood in before the change: the same kind, the same attributes and the same words (`like`). The second
+// check is what keeps a block written again in place from taking the cursor: there the element stands, but holds
+// another block, and the guess answers (right for two paragraphs swapped, wrong for two items of a list swapped,
+// as it was before this plugin). Everywhere else the binding's own answer stands, which is what it was
+// before this plugin: a change that arrives and also changes the writer's own block (an empty block added above
+// it and a word typed into it, in one update) is left to the guess, wrong or right, and never made worse.
+//
+// After an undo the selection the undo saved stays in `beforeTransactionSelection` until the writer's next
+// change of the view, which writes it again; a change that arrives in that moment is put back from it by the
+// binding. This plugin follows it only where `like` holds against the cursor the undo left; otherwise the
+// binding's answer stands.
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import {
+  relativePositionToAbsolutePosition,
+  ySyncPluginKey,
+  type ProsemirrorBinding,
+} from '@tiptap/y-tiptap';
+import * as Y from 'yjs';
+
+/** Whether a position of the shared document stands in an element of `root` that no deletion has taken out. */
+function standing(doc: Y.Doc, root: Y.XmlFragment, position: Y.RelativePosition): boolean {
+  const at = Y.createAbsolutePositionFromRelativePosition(position, doc);
+  if (!at) return false;
+  let type: Y.AbstractType<unknown> = at.type;
+  while (type._item) {
+    if (type._item.deleted) return false;
+    type = type._item.parent as Y.AbstractType<unknown>;
+  }
+  return type === root;
+}
+
+export const KEPT_CURSOR = new PluginKey('keptCursor');
+
+export const keptCursor = () =>
+  new Plugin({
+    key: KEPT_CURSOR,
+    appendTransaction: (transactions, before, state) => {
+      // The binding's change for what arrived or an undo (`_typeChanged`), which alone says whether it is an undo:
+      // its whole making again on its own (`_forceRerender`) puts no cursor back from the shared document.
+      const at = transactions.findIndex((each) => {
+        const meta = each.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: unknown } | undefined;
+        return each.docChanged && typeof meta?.isUndoRedoOperation === 'boolean';
+      });
+      if (at < 0 || !(state.selection instanceof TextSelection)) return null;
+      const { binding } = ySyncPluginKey.getState(state) as { binding: ProsemirrorBinding | null };
+      // Still the positions the binding put the cursor back from: it forgets them once the change is done.
+      const read = binding?.beforeTransactionSelection;
+      if (!binding || !read || read.type !== 'text' || !read.anchor || !read.head) return null;
+      if (![read.anchor, read.head].every((each) => standing(binding.doc, binding.type, each))) return null;
+      // Places in the text the binding made, and then through what other plugins have appended to it since.
+      const placed = [read.anchor, read.head].map((each) =>
+        relativePositionToAbsolutePosition(binding.doc, binding.type, each, binding.mapping),
+      );
+      if (placed.some((each) => each === null)) return null;
+      const [anchor, head] = placed.map((each) =>
+        transactions.slice(at + 1).reduce((pos, each) => each.mapping.map(pos), each!),
+      ) as [number, number];
+      if (anchor === state.selection.anchor && head === state.selection.head) return null;
+      const { doc } = state;
+      if (Math.max(anchor, head) > doc.content.size) return null;
+      // Each end only where the block there now is like the block it stood in before the change.
+      const like = (now: number, then: number) => {
+        const there = doc.resolve(now).parent;
+        const was = before.doc.resolve(then).parent;
+        return there.sameMarkup(was) && there.textContent === was.textContent;
+      };
+      if (!like(anchor, before.selection.anchor) || !like(head, before.selection.head)) return null;
+      return state.tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head)));
+    },
+  });
