@@ -266,6 +266,82 @@ describe('two writers add footnotes at once (FR-ED-05, FR-ED-16)', () => {
   });
 });
 
+// The end-to-end case of footnotes.spec.ts, "two writers add footnotes at once", failed once (run 48911425396) with
+// the words of one writer at the start of the entry of another. A writer's cursor in the empty entry it has just
+// made, when another's new entry arrives before it in the list, stays in its own entry for as long as it waits.
+describe('a writer’s cursor at the start of a new block while another adds one above it (FR-ED-05, FR-ED-16)', () => {
+  /** The place at the end of a block of the body. */
+  const endOf = (made: Client, index: number) => {
+    let pos = 0;
+    for (let at = 0; at < index; at += 1) pos += made.doc.child(at).nodeSize;
+    return pos + made.doc.child(index).nodeSize - 1;
+  };
+  const cursorIn = (made: Client) => made.editor.state.selection.$from.parent.attrs.id as unknown;
+
+  it.each(ORDERS)(
+    'stays in its own entry, and what the writer types next goes there (clients %j)',
+    (...ids) => {
+      const [top, bottom] = opened(
+        [
+          p(text('Top paragraph')),
+          p(text('Middle paragraph '), marker(C)),
+          p(text('Bottom paragraph ')),
+          list(entry(C, text('Middle note'))),
+        ],
+        2,
+        ids,
+      );
+      footnote(bottom!, B, endOf(bottom!, 2));
+      exchange(top!, bottom!);
+      expect(cursorIn(bottom!)).toBe(B);
+      // The other writer adds one above, whose entry goes before the others: the writer has typed nothing yet.
+      footnote(top!, A, endOf(top!, 0));
+      exchange(top!, bottom!);
+      expect(cursorIn(bottom!)).toBe(B);
+      bottom!.write((tr) => tr.insertText('Bottom note'));
+      top!.write((tr) => tr.insertText('Top note'));
+      exchange(top!, bottom!);
+      converged(top!, bottom!);
+      expect(entryOf(top!.doc, A)!.node.textContent).toBe('Top note');
+      expect(entryOf(top!.doc, C)!.node.textContent).toBe('Middle note');
+      expect(entryOf(top!.doc, B)!.node.textContent).toBe('Bottom note');
+    },
+  );
+
+  // The binding's, and not the footnotes': the same in any block that holds blocks, here a list.
+  it('in a list: a writer in a new empty item stays there while another adds an item above', () => {
+    const item = (...content: Json[]): Json => ({ type: 'listItem', content: [p(...content)] });
+    const [top, bottom] = opened([
+      { type: 'bulletList', content: [item(text('one')), item(text('two')), item()] },
+      p(text('after')),
+    ]);
+    // The writer's cursor in the last item, which is empty.
+    const last = bottom!.doc.child(0).nodeSize - 3;
+    bottom!.editor.commands.setTextSelection(last);
+    expect(bottom!.editor.state.selection.$from.parent.textContent).toBe('');
+    // The other writer adds an empty item after the first.
+    top!.write((tr) =>
+      tr.insert(top!.doc.child(0).child(0).nodeSize + 1, top!.editor.schema.nodeFromJSON(item())),
+    );
+    exchange(top!, bottom!);
+    bottom!.write((tr) => tr.insertText('three'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(top!.doc.child(0).children.map((each) => each.textContent)).toEqual(['one', '', 'two', 'three']);
+  });
+
+  it('in the body: a writer in a new empty paragraph stays there while another adds one above', () => {
+    const [top, bottom] = opened([p(text('one')), p(text('two')), p()]);
+    bottom!.editor.commands.setTextSelection(bottom!.doc.content.size - 1);
+    top!.write((tr) => tr.insert(top!.doc.child(0).nodeSize, top!.editor.schema.nodeFromJSON(p())));
+    exchange(top!, bottom!);
+    bottom!.write((tr) => tr.insertText('three'));
+    exchange(top!, bottom!);
+    converged(top!, bottom!);
+    expect(top!.doc.children.map((each) => each.textContent)).toEqual(['one', '', 'two', 'three']);
+  });
+});
+
 describe('two writers remove footnotes at once', () => {
   const three = () => [
     p(marker(A), text(' one '), marker(B), text(' two '), marker(C)),
