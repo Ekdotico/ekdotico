@@ -13,7 +13,7 @@
 import type { Metadata } from 'next';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
-import { ButtonLink, Stack, Tooltip } from '@ekdotico/domico/components';
+import { Tooltip } from '@ekdotico/domico/components';
 import { noticeRuns } from '../../../../lib/clearing/period.ts';
 import { authorise } from '../../../../lib/documents/access.ts';
 import { holds } from '../../../../lib/documents/permissions.ts';
@@ -24,8 +24,17 @@ import { currentAccount, titled } from '../../account.ts';
 import { NOT_RECORDED, NOT_RECORDED_EXPLANATION } from '../../not-recorded.ts';
 import { DocumentTitle } from './document-title.tsx';
 import { DocumentView } from './document-view.tsx';
+import editor from './editor.module.css';
 import { ExportDraft } from './export-draft.tsx';
-import { COUNTS_SLOT, PEOPLE_SLOT, STATUS_LINE, STATUS_ROOM, STATUS_SLOT } from './people-slot.ts';
+import {
+  COUNTS_SLOT,
+  EXPORT_SAYS,
+  PEOPLE_SLOT,
+  STATUS_LINE,
+  STATUS_ROOM,
+  STATUS_SLOT,
+} from './people-slot.ts';
+import { SharingLink } from './sharing-link.tsx';
 import line from './status-line.module.css';
 
 type Props = { params: Promise<{ id: string }> };
@@ -54,10 +63,11 @@ export default async function DocumentPage({ params }: Props) {
   const { document, role } = access;
   return (
     <>
-      <Stack gap={5}>
-        {/* The title on its own line, then one row of quiet controls from the left edge. Tab order: title, mark,
-          Sharing, Export, people, status. */}
-        <Stack gap={3}>
+      {/* The sheet the title and the text stand on is the design package's (`ekd-sheet`). It sets the writing serif,
+          which its width of 64 characters is measured in, so the one box inside it is the interface's again; the
+          title and the text then take their own. */}
+      <div className="ekd-sheet" data-sheet="">
+        <div className={editor.within}>
           {/* The title is text, whatever it holds (NFR-SE-08). */}
           {/* FR-ED-35: an account that may rename the document renames it here, where the title stands. */}
           <DocumentTitle
@@ -69,53 +79,56 @@ export default async function DocumentPage({ params }: Props) {
               document.clearingAt === null
             }
           />
-          <div className={styles.titleRow}>
+          {/* What the export says: above the row and not in it, since the row stays over the text as it scrolls. */}
+          <div id={EXPORT_SAYS} className={editor.says} />
+          {/* One ruled row under the title. Tab order: title, mark, Sharing, Export, status. It is not marked
+              `data-page-bar`: as on /4, the top bar's menu and the list of blocks may open over it. The text is kept
+              clear of it by status-room.ts. */}
+          <div className={editor.working} data-working-row="">
             {document.recording === 'UNRECORDED' ? (
               <Tooltip content={NOT_RECORDED_EXPLANATION}>{NOT_RECORDED}</Tooltip>
             ) : null}
-            {/* FR-ED-21, FR-ED-37: the sharing settings, for every role. */}
-            {document.deletedAt === null ? (
-              <span className={styles.quietEdge}>
-                <ButtonLink variant="quiet" href={`/documents/${document.id}/sharing`}>
-                  Sharing
-                </ButtonLink>
-              </span>
-            ) : null}
-            {/* FR-EX-36, FR-ED-44: the draft export, for a role that holds the permission. The editor has this page read
-            again when its role or its permissions change (FR-ED-40 (g)), so the control follows them. */}
-            {holds(document.permissionSet, role, 'document.export.draft') ||
-            noticeRuns(document, new Date()) ? (
-              <ExportDraft documentId={document.id} />
-            ) : null}
             {/* FR-ED-17: the people who have the document open, which the editor draws here once it is connected. */}
-            <span id={PEOPLE_SLOT} className={styles.peopleSlot} />
-            {/* D646: the status line, fixed to the foot of the window. It stands here in the page so that the status
-              of the connection follows the people in the Tab order. */}
-            <div id={STATUS_LINE} className={line.line} data-page-bar="">
-              <div className={line.inner}>
-                <div id={COUNTS_SLOT} className={line.counts} />
-                <div id={STATUS_SLOT} className={line.sync} />
-              </div>
+            <span id={PEOPLE_SLOT} className={`${styles.peopleSlot} ${editor.people}`} />
+            <div className={editor.workingEnd}>
+              {/* FR-ED-21, FR-ED-37: the sharing settings, for every role. */}
+              {document.deletedAt === null ? <SharingLink documentId={document.id} /> : null}
+              {/* FR-EX-36, FR-ED-44: the draft export, for a role that holds the permission. The editor has this page
+                  read again when its role or its permissions change (FR-ED-40 (g)), so the control follows them. */}
+              {holds(document.permissionSet, role, 'document.export.draft') ||
+              noticeRuns(document, new Date()) ? (
+                <ExportDraft documentId={document.id} />
+              ) : null}
             </div>
           </div>
-        </Stack>
-        <DocumentView
-          documentId={document.id}
-          // FR-ED-44: fixed by role. The server discards what a role that cannot
-          // edit sends (FR-ED-39); this only withdraws the controls.
-          role={role}
-          canEdit={
-            holds(document.permissionSet, role, 'document.content.edit') && document.clearingAt === null
-          }
-          // FR-ED-23: "30 seconds (an initial value)".
-          errorAfterMs={settings().collabErrorAfterMs}
-          imageDays={settings().imageUnreferencedDays}
-          // FR-AU-91: the page is opened already read-only, with the fixed statement, for a document in a clearing.
-          deletedOn={document.clearingAt?.toISOString() ?? null}
-          alreadyDeleted={document.deletedAt !== null}
-        />
-      </Stack>
-      {/* The status line's room, outside the stack so that no gap is added (./status-room.ts). */}
+          {/* D646: the status line, fixed to the foot of the window. It stands here in the page so that the status
+              of the connection follows the row in the Tab order. */}
+          <div id={STATUS_LINE} className={line.line} data-page-bar="">
+            <div className={line.inner}>
+              <div id={COUNTS_SLOT} className={line.counts} />
+              <div id={STATUS_SLOT} className={line.sync} />
+            </div>
+          </div>
+          <div className={editor.view}>
+            <DocumentView
+              documentId={document.id}
+              // FR-ED-44: fixed by role. The server discards what a role that cannot
+              // edit sends (FR-ED-39); this only withdraws the controls.
+              role={role}
+              canEdit={
+                holds(document.permissionSet, role, 'document.content.edit') && document.clearingAt === null
+              }
+              // FR-ED-23: "30 seconds (an initial value)".
+              errorAfterMs={settings().collabErrorAfterMs}
+              imageDays={settings().imageUnreferencedDays}
+              // FR-AU-91: the page is opened already read-only, with the fixed statement, for a document in a clearing.
+              deletedOn={document.clearingAt?.toISOString() ?? null}
+              alreadyDeleted={document.deletedAt !== null}
+            />
+          </div>
+        </div>
+      </div>
+      {/* The status line's room, after the sheet (./status-room.ts). */}
       <div id={STATUS_ROOM} className={line.room} aria-hidden="true" />
     </>
   );

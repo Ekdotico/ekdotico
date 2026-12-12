@@ -62,8 +62,11 @@ describe('the counts of a document', () => {
   });
 });
 
-/** A page with a top bar of 53px and a status line of the given height, as `keepClearOfBars` reads one. */
-function page(lineHeight: number) {
+/**
+ * A page with a top bar of 53px, a row under the title of 46px, set as given, and a status line of the given
+ * height, as `keepClearOfBars` reads one.
+ */
+function page(lineHeight: number, rowPosition = 'static') {
   const element = (height: number) => ({
     offsetHeight: Math.round(height),
     getBoundingClientRect: () => ({ height }),
@@ -77,6 +80,7 @@ function page(lineHeight: number) {
     ReturnType<typeof element>,
     ReturnType<typeof element>,
   ];
+  const row = element(46);
   const byId: Record<string, ReturnType<typeof element>> = {
     'status-line': line,
     'status-room': room,
@@ -92,18 +96,27 @@ function page(lineHeight: number) {
   vi.stubGlobal('document', {
     documentElement: root,
     body,
-    querySelector: (selector: string) => (selector === 'header[data-page-bar]' ? bar : stray()),
+    querySelector: (selector: string) =>
+      selector === 'header[data-page-bar]' ? bar : selector === '[data-working-row]' ? row : stray(),
     querySelectorAll: () => [stray()],
     getElementById: (id: string) => byId[id] ?? stray(),
   });
+  const observed: unknown[] = [];
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe() {}
+      observe(each: unknown) {
+        observed.push(each);
+      }
       disconnect() {}
     },
   );
-  return { root, body, main, bar, line, room, strays };
+  const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('window', win);
+  let position = rowPosition;
+  vi.stubGlobal('getComputedStyle', (each: unknown) => ({ position: each === row ? position : 'static' }));
+  const stick = () => (position = 'sticky');
+  return { root, body, main, bar, line, row, room, strays, observed, win, stick };
 }
 
 describe('the line', () => {
@@ -164,20 +177,26 @@ describe('the line', () => {
   // Two faults pin this. A page opened at a heading's address lost it where the margin or padding of anything around
   // the text changed as the contents list above was drawn (FR-ED-06). And a custom property written on the root is
   // inherited by every element: in a table of 10,000 cells each write restyled them all, twice at every key. So the
-  // two things written are the root's scroll padding and the height of one empty box after the document.
+  // things written are the root's scroll padding and the height of one empty box after the document.
   it('makes its room by the height of one empty box after the document, and styles nothing around the text', () => {
-    const { root, body, main, bar, line, room, strays } = page(33);
+    const { root, body, main, bar, line, row, room, strays } = page(33);
     const done = keepClearOfBars();
     expect(room.style.blockSize).toBe('33px');
-    expect(Object.keys(root.style)).toEqual(['setProperty', 'scrollPaddingBlockEnd']);
-    const others = [body, main, bar, line, ...strays];
+    expect(Object.keys(root.style)).toEqual([
+      'setProperty',
+      'scrollPaddingBlockStart',
+      'scrollPaddingBlockEnd',
+    ]);
+    // The row is not stuck here: the package's own room for the top bar stands.
+    expect(root.style.scrollPaddingBlockStart).toBe('');
+    const others = [body, main, bar, line, row, ...strays];
     for (const each of others) expect(Object.keys(each.style)).toEqual(['setProperty']);
     for (const each of [root, room, ...others]) expect(each.style.setProperty).not.toHaveBeenCalled();
     done();
     expect(room.style.blockSize).toBe('');
     vi.unstubAllGlobals();
     expect(readFileSync('src/app/(app)/documents/[id]/page.tsx', 'utf8')).toMatch(
-      /<\/Stack>\s*(\{\/\*(?:(?!\*\/)[\s\S])*\*\/\}\s*)?<div id=\{STATUS_ROOM\} className=\{line\.room\} aria-hidden="true" \/>\s*<\/>/,
+      /<\/div>\s*(\{\/\*(?:(?!\*\/)[\s\S])*\*\/\}\s*)?<div id=\{STATUS_ROOM\} className=\{line\.room\} aria-hidden="true" \/>\s*<\/>/,
     );
   });
 
@@ -196,6 +215,34 @@ describe('the line', () => {
     expect(root.style.scrollPaddingBlockEnd).toBe('79px');
     expect(room.style.blockSize).toBe('79px');
     done();
+    vi.unstubAllGlobals();
+  });
+
+  // WCAG 2.4.11: what is scrolled to, or focused, lands under neither the bar nor the row stuck beneath it.
+  it('keeps the room of the row too, while it is stuck under the top bar', () => {
+    const { root } = page(33, 'sticky');
+    const done = keepClearOfBars();
+    expect(SCROLL_THRESHOLD).toMatchObject({ top: 99, bottom: 33 });
+    expect(SCROLL_MARGIN).toMatchObject({ top: 104 });
+    expect(root.style.scrollPaddingBlockStart).toBe('99px');
+    done();
+    expect(root.style.scrollPaddingBlockStart).toBe('');
+    vi.unstubAllGlobals();
+  });
+
+  // A window made taller or shorter sticks the row or lets it go with no change to the row's size, which the
+  // observer does not hear of: the caret was left 40px under the row (WCAG 2.4.11).
+  it('measures again when the window is resized, and watches the size of the row', () => {
+    const { row, observed, win, stick } = page(33);
+    const done = keepClearOfBars();
+    expect(observed).toContain(row);
+    expect(SCROLL_THRESHOLD.top).toBe(53);
+    const measure = win.addEventListener.mock.calls.find(([type]) => type === 'resize')?.[1] as () => void;
+    stick();
+    measure();
+    expect(SCROLL_THRESHOLD.top).toBe(99);
+    done();
+    expect(win.removeEventListener).toHaveBeenCalledWith('resize', measure);
     vi.unstubAllGlobals();
   });
 

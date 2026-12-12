@@ -4,6 +4,9 @@
 // The row of the people present, in the header of the document (./people-row.tsx).
 export const PEOPLE_SLOT = 'people-present';
 
+// What the export says, between the title and the row under it (./export-draft.tsx).
+export const EXPORT_SAYS = 'export-says';
+
 // The status line at the foot of the window (D646), and its two places: the counts, then the status of the
 // connection. It follows the people in the Tab order.
 export const STATUS_LINE = 'status-line';

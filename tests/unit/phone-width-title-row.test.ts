@@ -1,22 +1,49 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// Source pins for the narrow-widths walk, N-4: the row under a document's title is one control to a line at
-// phone width, and untouched from 768 px up. No phone project exists in the end-to-end suite.
-const css = readFileSync('src/app/pages.module.css', 'utf8');
+// Source pins for the narrow widths. No phone project exists in the end-to-end suite. The row under the title is
+// /4's wrapping row at every width, and under 760px each of its lines starts at the text's edge (the owner's choice,
+// 11 December 2026, which keeps the edge of the narrow-widths walk, N-4, and not its one control to a line). The
+// room round the text on a phone is the design package's sheet (it replaces N-2's padding).
+const sheet = readFileSync('src/app/(app)/documents/[id]/editor.module.css', 'utf8');
 const page = readFileSync('src/app/(app)/documents/[id]/page.tsx', 'utf8');
 
-describe('the row under the title (N-4)', () => {
-  it('is a column only below 768px', () => {
-    const rule = /@media \(max-width: 767\.98px\) \{\s*\.titleRow \{([^}]*)\}/.exec(css);
-    expect(rule).not.toBeNull();
-    expect(rule?.[1]).toMatch(/flex-direction: column/);
+describe('the document page at narrow widths', () => {
+  // A package Cluster sets `align-items` by its own selector, which outranked an app class (the first N-4 miss).
+  it("has a row of the app's own box, which wraps and ends its controls at the end edge", () => {
+    expect(page).toMatch(/<div className=\{editor\.working\}/);
+    expect(page).not.toMatch(/<Cluster/);
+    const row = /\n\.working \{([^}]*)\}/.exec(sheet)?.[1] ?? '';
+    expect(row).toMatch(/display: flex;/);
+    expect(row).toMatch(/flex-wrap: wrap;/);
+    expect(row).toMatch(/align-items: center;/);
+    expect(row).toMatch(/min-block-size: var\(--sp-8\);/);
+    const end = /\n\.workingEnd \{([^}]*)\}/.exec(sheet)?.[1] ?? '';
+    expect(end).toMatch(/flex-wrap: wrap;/);
+    expect(end).toMatch(/margin-inline-start: auto;/);
   });
 
-  it('narrows only the sheet side padding below 768px and keeps the Insert room (N-2)', () => {
-    const sheet = readFileSync('src/app/(app)/documents/[id]/editor.module.css', 'utf8');
-    expect(sheet).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.sheet \{\s*padding-inline: var\(--sp-2\);/);
+  it("starts each line of the row at the text's edge on a phone", () => {
+    expect(sheet).toMatch(
+      /@media screen and \(max-width: 759px\) \{\s*\.workingEnd \{\s*justify-content: flex-start;\s*margin-inline-start: var\(--sp-0\);\s*\}\s*\}/,
+    );
+    // Whichever control begins a line has what is seen of it on the edge, by the package's own `edge`; and the gap
+    // gives the second back what it gave up beside the first.
+    const dir = 'src/app/(app)/documents/[id]/';
+    expect(readFileSync(`${dir}sharing-link.tsx`, 'utf8')).toMatch(
+      /<ButtonLink variant="quiet" edge="start"/,
+    );
+    expect(readFileSync(`${dir}export-draft.tsx`, 'utf8')).toMatch(
+      /<Button\s+variant="quiet"\s+edge="start"/,
+    );
+    expect(sheet).toContain('gap: var(--sp-3) calc(var(--sp-3) * 2 + 1px);');
+  });
+
+  // The writer's measure is the reader's: the Insert control's room hangs in the sheet's margin.
+  it('keeps the Insert room, in the margin of the sheet as far as there is one', () => {
     expect(sheet).toMatch(/\.writable \{\s*padding-inline-end: var\(--sp-8\);/);
+    // As far as the sheet's own inset, which is 16px on a phone.
+    expect(sheet).toContain('margin-inline-end: calc(-1 * min(var(--sp-8), var(--ekd-sheet-inset)));');
   });
 
   // Up to 459px the package wraps the toolbar itself (0.52.0), so the app's scroller starts above that.
@@ -34,36 +61,5 @@ describe('the row under the title (N-4)', () => {
     expect(tsx).toMatch(
       /styles\.toolbarScroll[\s\S]*styles\.toolbarTrack[\s\S]*<Toolbar label="Formatting" floating>/,
     );
-  });
-
-  // A source pin reads the files, not the cascade: it cannot compute which rule wins. What it can hold is the cause
-  // of the first N-4 miss: the row was a package Cluster, whose `[data-align]` selector outranked this class's
-  // `align-items`. So the row is not a Cluster, and the app class owns both alignments.
-  it("is the app's own box, with no package layout whose selector could outrank it", () => {
-    expect(page).toMatch(/<div className=\{styles\.titleRow\}>/);
-    expect(page).not.toMatch(/<Cluster/);
-    const base = /\n\.titleRow \{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(base).toMatch(/display: flex;/);
-    expect(base).toMatch(/flex-wrap: wrap;/);
-    expect(base).toMatch(/align-items: center;/);
-    expect(base).toMatch(/gap: var\(--sp-3\);/);
-    const phone = /@media \(max-width: 767\.98px\) \{\s*\.titleRow \{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(phone).toMatch(/align-items: flex-start;/);
-  });
-
-  // The same limit: these pins hold the margins and their order in the sheet, not the measured edge.
-  it('takes each quiet control’s padding and border back below 768px only, from wrappers the app owns', () => {
-    const exportDraft = readFileSync('src/app/(app)/documents/[id]/export-draft.tsx', 'utf8');
-    expect(page).toMatch(/<span className=\{styles\.quietEdge\}>\s*<ButtonLink variant="quiet"/);
-    expect(exportDraft).toMatch(/<span className=\{pageStyles\.quietEdge\}>\s*<Button\s/);
-    const base = css.indexOf('.quietEdge {\n  display: contents;');
-    const phone = css.indexOf('@media (max-width: 767.98px) {\n  .titleRow');
-    expect(base).toBeGreaterThan(-1);
-    expect(base).toBeLessThan(phone);
-    const media = css.slice(phone, css.indexOf('\n}\n', phone));
-    expect(media).toMatch(
-      /\.quietEdge \{\s*display: block;\s*margin-inline-start: calc\(-1 \* \(var\(--sp-3\) \+ 1px\)\);/,
-    );
-    expect(css).not.toMatch(/\.ekd-/);
   });
 });

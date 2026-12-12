@@ -17,6 +17,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import type * as Y from 'yjs';
 import { tabbableWithin } from '@ekdotico/domico/a11y';
 import { Button, Cluster, Dialog, FormFault, Stack, SyncStatus } from '@ekdotico/domico/components';
+import { PhotoIcon } from '@ekdotico/domico/icons';
 import { DocumentConnection, syncStatus, type Ending, type Held } from '../../../../lib/collab/client.ts';
 import { CLEARING_ENDED, clearingStatement, CLEARING_UNSAVED } from '../../../../lib/clearing/texts.ts';
 import { COLLAB_PATH, LIMIT_REFUSAL, REFUSAL } from '../../../../lib/collab/protocol.ts';
@@ -389,23 +390,31 @@ function Text({
     if (held) editor.view.dom.focus({ preventScroll: true });
   }, [editor, editable]);
 
+  // W-15: a press in the sheet below the text, in its own room or in a box that holds the text, is a press on the
+  // text, and the cursor goes to the end of it. A press on any control, on the title or on the text is that
+  // element's own. The sheet is the page's element (./page.tsx), so it is listened to here.
+  useEffect(() => {
+    const text = surface.current;
+    const sheet = text?.closest<HTMLElement>('[data-sheet]');
+    if (!text || !sheet || !editor || !editable || reads) return;
+    const press = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (event.button !== 0 || !target.contains(text)) return;
+      if (event.clientY < text.getBoundingClientRect().top) return;
+      event.preventDefault();
+      editor.commands.focus('end');
+    };
+    sheet.addEventListener('mousedown', press);
+    return () => sheet.removeEventListener('mousedown', press);
+  }, [editor, editable, reads]);
+
   return (
     <Editable.Provider value={editable}>
-      <div
-        className={styles.sheet}
-        // W-15: a press on the sheet itself (its padding, below the last block) is a press on the text, and the cursor
-        // goes to the end of it. A press on any control, or on the text, is that element's own.
-        onMouseDown={(event) => {
-          if (!editor || !editable || reads || event.button !== 0) return;
-          if (event.target !== event.currentTarget && event.target !== surface.current) return;
-          event.preventDefault();
-          editor.commands.focus('end');
-        }}
-      >
+      <div>
         {reads ? (
-          <p className={pageStyles.meta}>{readerLine(role)}</p>
+          <p className={`${pageStyles.meta} ${styles.reader}`}>{readerLine(role)}</p>
         ) : (
-          <p id={keys} className={pageStyles.meta}>
+          <p id={keys} className={`${pageStyles.meta} ${styles.hint}`}>
             {KEYS}
           </p>
         )}
@@ -428,9 +437,17 @@ function Text({
         <span ref={heard} role="status" className="sr-only" data-heard="refusal" />
         {/* FR-ED-08: the file picker, which a person who does not drag reaches by keyboard, and what an upload is doing. */}
         {editable && !reads ? (
-          <Button variant="quiet" edge="start" onClick={() => editor?.commands.chooseImage()}>
-            {IMAGE_TEXT.choose}
-          </Button>
+          <div className={styles.picker}>
+            <Button
+              variant="quiet"
+              edge="start"
+              size="small"
+              icon={PhotoIcon}
+              onClick={() => editor?.commands.chooseImage()}
+            >
+              {IMAGE_TEXT.choose}
+            </Button>
+          </div>
         ) : null}
         {/* Seen here when there are words, and heard from a region that is in the page throughout. */}
         {uploading ? <p className={pageStyles.meta}>{uploading}</p> : null}
