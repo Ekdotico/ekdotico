@@ -5,7 +5,6 @@
 // specification names one.
 import Link from 'next/link';
 import { PageHeading, Stack } from '@ekdotico/domico/components';
-import { fontLicences } from '@ekdotico/domico/fonts';
 import { listSessions } from '../../../lib/auth/session-list.ts';
 import { ofFoundingTeam } from '../../../lib/auth/two-factor.ts';
 import { db } from '../../../lib/db.ts';
@@ -15,6 +14,7 @@ import styles from '../../pages.module.css';
 import { currentAccount, titled } from '../account.ts';
 import { ChangeAddressForm } from './change-address-form.tsx';
 import { ChangePasswordForm } from './change-password-form.tsx';
+import { FontLicences } from './font-licences.tsx';
 import { NameForm } from './name-form.tsx';
 import { SessionList } from './session-list.tsx';
 import { TwoFactorSettings } from './two-factor-settings.tsx';
@@ -115,15 +115,8 @@ export default async function AccountSettings() {
           </p>
         </Stack>
       </section>
-      {/* The faces the pages are set in and the licence of each, as the package names them (the owner's answer
-          `v4a0-font-licence-notice`), where a person looking for legal notices looks: at the foot of the settings. */}
-      <footer className={styles.licences}>
-        <ul className={styles.licenceList}>
-          {Object.entries(fontLicences).map(([face, licence]) => (
-            <li key={face}>{`${face}, ${licence}`}</li>
-          ))}
-        </ul>
-      </footer>
+      {/* The notice of the typefaces' licences, where a person looking for legal notices looks: at the foot. */}
+      <FontLicences />
     </Stack>
   );
 }
