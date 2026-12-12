@@ -579,6 +579,10 @@ export class DocumentConnection {
       return;
     }
     this.unsentFrom ??= Date.now();
+    // Once due, the sentence stays until nothing is unsent. Taking it down earlier, when the oldest unanswered change
+    // is answered, would put the line through one move out and one move back for each slow spell, and flicker it on
+    // a connection whose answers hover around a second; and it would take down a warning that is true, for changes
+    // that are still unsent.
     if (unsentWarned || !this.started) return;
     const due = (this.oldestUnanswered() ?? this.unsentFrom) + UNSENT_WARNING_MS;
     if (this.sentenceTimer !== undefined && due === this.sentenceDue) return;
@@ -753,7 +757,10 @@ export class DocumentConnection {
     this.warnWhileUnsent();
     this.clearTimers();
     clearTimeout(this.sentenceTimer);
-    this.sentenceTimer = this.sentenceDue = undefined;
+    // `unsentFrom` belongs to the state `start` writes afresh (`unsent: false`), and a stale one would be taken for
+    // the start of the next spell (React runs an effect twice in development). `carriedSince` is not cleared:
+    // `carried` outlives a `stop`, as `pending` does, and the time belongs with it.
+    this.sentenceTimer = this.sentenceDue = this.unsentFrom = undefined;
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.flush);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.hidden);
     this.document.off('update', this.changed);

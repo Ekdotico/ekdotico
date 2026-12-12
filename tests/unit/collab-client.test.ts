@@ -465,6 +465,39 @@ describe('the sentence on unsent changes is timed from the oldest change not yet
     connection.stop();
   });
 
+  // The OLDEST decides. A server that stops answering while a person types must still bring the sentence a second
+  // after the first change: with the newest deciding, each key would put it off.
+  it('is due a second after the first of two changes that were not answered, and not after the second', async () => {
+    const { connection, changes } = await opened();
+    changes.push(['first']);
+    await vi.advanceTimersByTimeAsync(500);
+    changes.push(['second']);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(connection.getState().unsent).toBe(true);
+    expect(sentence(connection)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentence(connection)).toBe(true);
+    connection.stop();
+  });
+
+  // Two refusals: the first one's time is kept, and the second does not replace it.
+  it('is due a second after the first of two changes that the server refused', async () => {
+    const { connection, socket, changes } = await opened();
+    changes.push(['first refused']);
+    await vi.advanceTimersByTimeAsync(0);
+    socket.receive(toFrame(8, 0));
+    await vi.advanceTimersByTimeAsync(500);
+    changes.push(['second refused']);
+    await vi.advanceTimersByTimeAsync(0);
+    socket.receive(toFrame(8, 0));
+    await vi.advanceTimersByTimeAsync(499);
+    expect(connection.getState().unsent).toBe(true);
+    expect(sentence(connection)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentence(connection)).toBe(true);
+    connection.stop();
+  });
+
   // A refused message leaves the library's count at 1 for good, so `unsent` stays true, and the refused change is not
   // in the list of what waits any more: the sentence is due a second after IT, and later changes, answered at once,
   // do not put it off.
