@@ -637,6 +637,18 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   await page.keyboard.press('End');
   await page.keyboard.type(' and more');
   await expect(entries(theirs)).toHaveText(['Source and more']);
+  // A link in an entry draws the arrow as one in a paragraph does (0.54.0), and the marker, which is classed, none.
+  await page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { chain(): { insertContent(html: string): { run(): boolean } } };
+    };
+    view.editor.chain().insertContent('<a href="https://example.org/y">the register</a>').run();
+  });
+  const cited = entries(theirs).locator('a[href="https://example.org/y"]');
+  await expect(cited).toHaveCount(1);
+  expect(await arrows(cited)).toEqual(['arrow']);
+  expect(await arrows(marker(theirs, 1))).toEqual(['none']);
+  await expect(cited).toHaveAccessibleName('the register (opens in a new tab)');
   await other.close();
   // The titles of the list of documents carry no arrow either.
   await page.goto('/');
