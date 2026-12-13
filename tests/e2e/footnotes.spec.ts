@@ -168,7 +168,7 @@ test('the alias /fn, and nowhere that a marker cannot stand: a code block, a cap
   // Out of it, by the arrow key, to the paragraph that ends the body: the alias is listed, alone.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.type('/fn');
-  await expect(rows(page)).toHaveText(['Footnote/footnote']);
+  await expect(rows(page)).toHaveText(['†Footnote/footnote']);
   await page.keyboard.press('Enter');
   await expect(marker(page)).toHaveCount(1);
   await expect(entries(page)).toHaveCount(1);

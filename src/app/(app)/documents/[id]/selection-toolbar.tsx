@@ -14,13 +14,16 @@ import {
   Cluster,
   Dialog,
   FormFault,
+  Kbd,
   Stack,
   TextField,
   ToggleButton,
   Toolbar,
   Tooltip,
 } from '@ekdotico/domico/components';
+import { shortcutAria } from '@ekdotico/domico/a11y';
 import {
+  BallpenIcon,
   BoldIcon,
   CodeIcon,
   HighlighterIcon,
@@ -35,22 +38,37 @@ import { linkAddress } from '../../../../lib/editor/link.ts';
 import { toolbarSide } from '../../../../lib/editor/toolbar-side.ts';
 import styles from './editor.module.css';
 import { Editable } from './extensions.tsx';
-import { EDIT_LINK } from './shortcuts.ts';
+import { EDIT_LINK, type SHORTCUTS } from './shortcuts.ts';
 import { SCROLL_THRESHOLD } from './status-room.ts';
 
-// FR-ED-02, in its order: the name of each mark in the schema, the name of its
-// control, and its icon. The hyperlink is the eighth and has its own control.
-const MARKS = [
-  ['bold', 'Bold', BoldIcon],
-  ['italic', 'Italic', ItalicIcon],
-  ['underline', 'Underline', UnderlineIcon],
-  ['strike', 'Strikethrough', StrikethroughIcon],
-  ['code', 'Inline code', CodeIcon],
-  ['superscript', 'Superscript', SuperscriptIcon],
-  ['subscript', 'Subscript', SubscriptIcon],
-  ['link', 'Link', LinkIcon],
-  ['highlight', 'Highlight', HighlighterIcon],
-] as const;
+// The nine marks of FR-ED-02, by their name in the schema: the name of the
+// control, its icon, and the chord ./shortcuts.ts gives it, which the compiler
+// holds to that list. A mark with no chord is shown none.
+const MARKS = {
+  bold: { label: 'Bold', Icon: BoldIcon, chord: 'Mod-b' },
+  italic: { label: 'Italic', Icon: ItalicIcon, chord: 'Mod-i' },
+  underline: { label: 'Underline', Icon: UnderlineIcon, chord: 'Mod-u' },
+  strike: { label: 'Strikethrough', Icon: StrikethroughIcon, chord: 'Mod-Shift-s' },
+  highlight: { label: 'Highlight', Icon: HighlighterIcon, chord: null },
+  code: { label: 'Inline code', Icon: CodeIcon, chord: 'Mod-`' },
+  superscript: { label: 'Superscript', Icon: SuperscriptIcon, chord: null },
+  subscript: { label: 'Subscript', Icon: SubscriptIcon, chord: null },
+  // The one mark with a control of its own kind: it opens the dialog of the link.
+  link: { label: 'Link', Icon: LinkIcon, chord: 'Mod-k' },
+} as const satisfies Record<
+  string,
+  { label: string; Icon: typeof BoldIcon; chord: (typeof SHORTCUTS)[number] | null }
+>;
+
+type MarkName = keyof typeof MARKS;
+
+const MARK_NAMES = Object.keys(MARKS) as MarkName[];
+
+/** A chord of ./shortcuts.ts as the design package takes it: the key, and whether Shift is held with it. */
+const keysOf = (chord: string) => ({
+  key: chord.slice(chord.lastIndexOf('-') + 1),
+  shift: chord.includes('Shift-'),
+});
 
 const ADDRESS_ID = 'link-address';
 const ADDRESS_HINT = 'An address that begins with https://, http://, or mailto:';
@@ -158,7 +176,7 @@ export function SelectionToolbar({
         from,
         to,
         shown: marks && !current.isActive('codeBlock') && !current.isActive('tableCaption'),
-        active: MARKS.map(([name]) => current.isActive(name)),
+        active: MARK_NAMES.filter((name) => current.isActive(name)),
       };
     },
   });
@@ -235,8 +253,58 @@ export function SelectionToolbar({
     put();
     // The text wraps anew at another width, and the selection moves with it.
     window.addEventListener('resize', put);
-    return () => window.removeEventListener('resize', put);
+    // The row's own width changes too, with no render here: the package opens a category, or turns the row from
+    // every tool to categories, and a row left where it was would pass the surface's edge.
+    const watcher = new ResizeObserver(put);
+    if (rowRef.current) watcher.observe(rowRef.current);
+    return () => {
+      window.removeEventListener('resize', put);
+      watcher.disconnect();
+    };
   }, [shown, selection.from, selection.to, editor, surface, rowRef]);
+
+  // Above the selection the row stands under "Choose an image" and the hint, so its tooltips open downwards and
+  // cover the selection, not them (live walk W-2).
+  const side = place?.below ? 'top' : 'bottom';
+  const tool = (name: MarkName) => {
+    const { label, Icon, chord } = MARKS[name];
+    const keys = chord ? keysOf(chord) : null;
+    return (
+      <Tooltip
+        placement={side}
+        content={
+          keys ? (
+            <>
+              {label}
+              <Kbd shortcut={keys.key} shift={keys.shift} />
+            </>
+          ) : (
+            label
+          )
+        }
+      >
+        <ToggleButton
+          label={label}
+          pressed={selection.active.includes(name)}
+          aria-keyshortcuts={keys ? shortcutAria(keys.key, { shift: keys.shift }) : undefined}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            if (name === 'link') {
+              setLink((count) => count + 1);
+              setLinking(true);
+            } else {
+              editor.chain().toggleMark(name).run();
+              // Inline code takes the row away, since no other mark may stand with it: the text takes the focus
+              // that the row had, which would otherwise be dropped to the page.
+              if (!editor.can().toggleMark('bold')) editor.view.focus();
+            }
+          }}
+        >
+          <Icon />
+        </ToggleButton>
+      </Tooltip>
+    );
+  };
 
   return (
     <>
@@ -254,35 +322,40 @@ export function SelectionToolbar({
             if (event.key === 'Escape' && !event.defaultPrevented) editor.commands.focus();
           }}
         >
-          {/* Two wrappers that do nothing from 768px up (`display: contents`); at phone width the row scrolls
-              sideways inside them instead of wrapping (narrow-widths walk N-3). */}
-          <div className={styles.toolbarScroll}>
-            <div className={styles.toolbarTrack}>
-              <Toolbar label="Formatting" floating>
-                {MARKS.map(([name, label, Icon], index) => (
-                  // Above the selection the row stands under "Choose an image" and the hint, so its tooltips
-                  // open downwards and cover the selection, not them (live walk W-2).
-                  <Tooltip key={name} content={label} placement={place?.below ? 'top' : 'bottom'}>
-                    <ToggleButton
-                      label={label}
-                      pressed={selection.active[index]!}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        if (name === 'link') {
-                          setLink((count) => count + 1);
-                          setLinking(true);
-                        } else {
-                          editor.chain().toggleMark(name).run();
-                        }
-                      }}
-                    >
-                      <Icon />
-                    </ToggleButton>
-                  </Tooltip>
-                ))}
-              </Toolbar>
-            </div>
-          </div>
+          {/* From 760px of window every tool in this order; under it, a category at a time (the package's
+              `categories`; the owner's answers v4a0-phone-toolbar, v4d12-category-width and v4d12-sup-sub). */}
+          <Toolbar
+            label="Formatting"
+            floating
+            tooltipPlacement={side}
+            categories={[
+              {
+                label: 'Emphasis',
+                icon: <BallpenIcon />,
+                tools: (
+                  <>
+                    {tool('bold')}
+                    {tool('italic')}
+                    {tool('underline')}
+                    {tool('strike')}
+                  </>
+                ),
+              },
+              { tool: tool('highlight') },
+              {
+                label: 'More',
+                icon: <SuperscriptIcon />,
+                tools: (
+                  <>
+                    {tool('code')}
+                    {tool('superscript')}
+                    {tool('subscript')}
+                  </>
+                ),
+              },
+              { tool: tool('link') },
+            ]}
+          />
         </div>
       ) : null}
       <Dialog open={linking} onClose={() => setLinking(false)} title="Link">

@@ -17,6 +17,9 @@ describe('live walk, batch 1', () => {
 
   it('W-2: above the selection the toolbar tooltips open downwards, off "Choose an image"', () => {
     const toolbar = read('src/app/(app)/documents/[id]/selection-toolbar.tsx');
-    expect(toolbar).toContain("placement={place?.below ? 'top' : 'bottom'}");
+    expect(toolbar).toContain("const side = place?.below ? 'top' : 'bottom';");
+    // The tools' tooltips and, under 760px, those of the category buttons and Back.
+    expect(toolbar).toMatch(/placement=\{side\}/);
+    expect(toolbar).toContain('tooltipPlacement={side}');
   });
 });
