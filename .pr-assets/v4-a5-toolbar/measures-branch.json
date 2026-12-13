@@ -108,7 +108,7 @@
   "row": 40
  },
  "toolbar 759x800-light": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -136,7 +136,7 @@
   "row": 44
  },
  "toolbar 759x800-dark": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -164,7 +164,7 @@
   "row": 44
  },
  "toolbar 460x800-light": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -192,7 +192,7 @@
   "row": 44
  },
  "toolbar 460x800-dark": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -220,7 +220,7 @@
   "row": 44
  },
  "toolbar 459x800-light": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -248,7 +248,7 @@
   "row": 44
  },
  "toolbar 459x800-dark": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -276,7 +276,7 @@
   "row": 44
  },
  "toolbar 375x812-light": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -304,7 +304,7 @@
   "row": 44
  },
  "toolbar 375x812-dark": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -332,7 +332,7 @@
   "row": 44
  },
  "toolbar 320x700-light": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
@@ -360,7 +360,7 @@
   "row": 44
  },
  "toolbar 320x700-dark": {
-  "width": 187,
+  "width": 199.1,
   "height": 52,
   "x": 16,
   "padding": "3px",
