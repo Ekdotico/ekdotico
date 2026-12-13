@@ -46,20 +46,13 @@ describe('the document page at narrow widths', () => {
     expect(sheet).toContain('margin-inline-end: calc(-1 * min(var(--sp-8), var(--ekd-sheet-inset)));');
   });
 
-  // Up to 459px the package wraps the toolbar itself (0.52.0), so the app's scroller starts above that.
-  it('scrolls the toolbar sideways from 460px to 767px, and leaves W-8 alone above it (N-3)', () => {
-    const sheet = readFileSync('src/app/(app)/documents/[id]/editor.module.css', 'utf8');
+  // The sideways scroller of N-3 gave way to the package's categories under 760px (the owner, 8 December 2026);
+  // tests/e2e/editor.spec.ts measures the row.
+  it('has no scroller of its own round the toolbar, and places the row again when its width changes', () => {
     const tsx = readFileSync('src/app/(app)/documents/[id]/selection-toolbar.tsx', 'utf8');
-    expect(sheet).toMatch(/\.toolbarScroll,\s*\.toolbarTrack \{\s*display: contents;/);
-    const phone =
-      /@media \(min-width: 459\.02px\) and \(max-width: 767\.98px\) \{\s*\.toolbarScroll \{([^}]*)\}/.exec(
-        sheet,
-      )?.[1] ?? '';
-    expect(phone).toMatch(/overflow-x: auto/);
-    expect(phone).toMatch(/mask-image: linear-gradient/);
+    expect(sheet).not.toMatch(/toolbarScroll|toolbarTrack/);
     expect(sheet).toMatch(/inline-size: max-content;\s*max-inline-size: 100%;/);
-    expect(tsx).toMatch(
-      /styles\.toolbarScroll[\s\S]*styles\.toolbarTrack[\s\S]*<Toolbar label="Formatting" floating>/,
-    );
+    expect(tsx).toContain('categories={[');
+    expect(tsx).toContain('new ResizeObserver(put)');
   });
 });

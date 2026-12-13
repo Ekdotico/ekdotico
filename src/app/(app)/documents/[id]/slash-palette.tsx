@@ -27,6 +27,7 @@ import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from
 import { ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { useEditorState } from '@tiptap/react';
+import type { ReactNode } from 'react';
 import { exitSuggestion, Suggestion } from '@tiptap/suggestion';
 import { ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap';
 import {
@@ -37,6 +38,18 @@ import {
   type OptionListItem,
   type OptionListKeyEvent,
 } from '@ekdotico/domico/components';
+import {
+  CodeIcon,
+  ListIcon,
+  ListNumbersIcon,
+  ListTreeIcon,
+  MinusIcon,
+  PageBreakIcon,
+  PhotoIcon,
+  QuoteIcon,
+  StickyNoteIcon,
+  TableIcon,
+} from '@ekdotico/domico/icons';
 import {
   matchSlashCommands,
   SLASH_COMMANDS,
@@ -73,6 +86,26 @@ export const SLASH_NAMES: Record<string, string> = {
   toc: 'Table of contents',
   divider: 'Divider',
   'page-break': 'Page break',
+};
+
+// Each row's mark, as /4 has it. §, ¶ and † are type and not icons (the owner, 4 December 2026), set in the serif
+// of the package's icon cell; the rest are the package's icons. The cell is not read to a screen reader.
+export const SLASH_MARKS: Record<string, ReactNode> = {
+  text: '¶',
+  h1: '§¹',
+  h2: '§²',
+  h3: '§³',
+  bullet: <ListIcon />,
+  numbered: <ListNumbersIcon />,
+  quote: <QuoteIcon />,
+  table: <TableIcon />,
+  code: <CodeIcon />,
+  image: <PhotoIcon />,
+  callout: <StickyNoteIcon />,
+  footnote: '†',
+  toc: <ListTreeIcon />,
+  divider: <MinusIcon />,
+  'page-break': <PageBreakIcon />,
 };
 const LIST_NAME = 'Blocks';
 const NO_MATCH = 'No block matches. Delete a letter to see more.';
@@ -265,6 +298,8 @@ const CLOSED = {
   activeId: null as string | null,
   navigating: false,
   range: { from: 0, to: 0 } as Range,
+  /** What is typed after the `/`, whose letters the list marks in a label that starts with them. */
+  query: '',
   /** The package's `closed`: left alone, "List closed."; empty, nothing is said. */
   closed: undefined as '' | undefined,
 };
@@ -276,17 +311,19 @@ export function slashPalette(state: EditorState): typeof CLOSED {
   const suggesting = SLASH.getState(state);
   if (!suggesting?.active) return CHOSEN.getState(state) ? CLOSED_BY_CHOICE : CLOSED;
   const { range } = suggesting;
-  const options = offered(state, range, matchSlashCommands(suggesting.query ?? '')).map(({ name }) => ({
+  const query = suggesting.query ?? '';
+  const options = offered(state, range, matchSlashCommands(query)).map(({ name }) => ({
     id: name,
     label: SLASH_NAMES[name]!,
     detail: `/${name}`,
+    icon: SLASH_MARKS[name],
   }));
   const moving = HELD.getState(state) ?? STILL;
   // The first match is marked unless the writer has moved to another that is still listed.
   const activeId = options.some(({ id }) => id === moving.activeId)
     ? moving.activeId
     : (options[0]?.id ?? null);
-  return { open: true, options, activeId, navigating: moving.navigating, range, closed: undefined };
+  return { open: true, options, activeId, navigating: moving.navigating, range, query, closed: undefined };
 }
 
 /** Closes the palette. The `/` and what follows it stay as text, and the list stays closed for that `/`. */
@@ -547,6 +584,10 @@ export function SlashPaletteList({ editor }: { editor: Editor }) {
       options={shown.options}
       activeId={shown.activeId}
       maxVisible={MOST_SHOWN}
+      query={shown.query}
+      // As /4: above the line being written where it fits, and as tall as it has been while the rows are filtered.
+      prefer="above"
+      holdHeight
       empty={NO_MATCH}
       status={counted(shown.options)}
       // Said when the list closes: the package's "List closed.", and nothing after a choice (R44).

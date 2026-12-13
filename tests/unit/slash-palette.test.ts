@@ -14,6 +14,7 @@ import {
   chooseSlashCommand,
   slashAttributes,
   SLASH_LIST_ID,
+  SLASH_MARKS,
   SLASH_NAMES,
   slashPalette,
   slashQuery,
@@ -528,11 +529,13 @@ describe('the filter and the rows (FR-ED-11, FR-ED-12)', () => {
     const editor = editorOf();
     type(editor, '/h');
     expect(slashPalette(editor.state).options).toEqual([
-      { id: 'h1', label: 'Heading 1', detail: '/h1' },
-      { id: 'h2', label: 'Heading 2', detail: '/h2' },
-      { id: 'h3', label: 'Heading 3', detail: '/h3' },
-      { id: 'divider', label: 'Divider', detail: '/divider' },
+      { id: 'h1', label: 'Heading 1', detail: '/h1', icon: '§¹' },
+      { id: 'h2', label: 'Heading 2', detail: '/h2', icon: '§²' },
+      { id: 'h3', label: 'Heading 3', detail: '/h3', icon: '§³' },
+      { id: 'divider', label: 'Divider', detail: '/divider', icon: SLASH_MARKS.divider },
     ]);
+    // What is typed after the `/`, whose letters the list marks.
+    expect(slashPalette(editor.state).query).toBe('h');
     type(editor, 'R');
     expect(listed(editor)).toEqual(['divider']);
     type(editor, 'x');
@@ -551,6 +554,8 @@ describe('the filter and the rows (FR-ED-11, FR-ED-12)', () => {
       expect(name).toMatch(/^[a-z0-9-]+$/);
     }
     expect(new Set(Object.values(SLASH_NAMES)).size).toBe(ALL.length);
+    // And every row has its mark.
+    expect(Object.keys(SLASH_MARKS)).toEqual(ALL);
   });
 
   it('inserts a table of plain rows: no header row (the owner’s decision of 9 October 2026)', () => {

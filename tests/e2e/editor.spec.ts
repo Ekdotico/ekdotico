@@ -36,6 +36,8 @@ const IN_SYNC_MESSAGE = 'Document autosaves. The working version is in sync.'; /
 const text = (page: Page) => page.getByRole('textbox', { name: 'Document text' });
 const status = (page: Page, words: string | RegExp) => page.getByRole('button', { name: words });
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting' });
+// A row of the slash palette whose mark is type (§, ¶, †) shows it before its name; a screen reader is not read it.
+const TYPED_MARKS: Record<string, string> = { text: '¶', h1: '§¹', h2: '§²', h3: '§³', footnote: '†' };
 async function enter(page: Page, person: Person = newPerson()) {
   await signUp(page, person);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -458,8 +460,8 @@ test('every block and every mark, the controls inside each block, and the toolba
   await expect(toolbar(page)).toHaveCount(0);
   await doc.getByText('Last paragraph.').click({ clickCount: 3 });
   await expect(toolbar(page)).toBeVisible();
-  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Inline code', 'Superscript', 'Subscript'];
-  names.push('Link', 'Highlight');
+  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Highlight', 'Inline code', 'Superscript'];
+  names.push('Subscript', 'Link');
   await expect(toolbar(page).getByRole('button')).toHaveCount(9);
   for (const [index, name] of names.entries()) {
     await expect(toolbar(page).getByRole('button').nth(index)).toHaveAccessibleName(name);
@@ -484,7 +486,10 @@ test('every block and every mark, the controls inside each block, and the toolba
 
   // The hyperlink: an address that could run as script is refused in words, and one of the web is set.
   await page.keyboard.press('End');
+  await expect(toolbar(page).getByRole('button', { name: 'Link' })).toBeFocused();
   await page.keyboard.press('ArrowLeft');
+  await expect(toolbar(page).getByRole('button', { name: 'Subscript' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
   await expect(toolbar(page).getByRole('button', { name: 'Link' })).toBeFocused();
   await page.keyboard.press('Enter');
   const link = page.getByRole('dialog', { name: 'Link' });
@@ -641,6 +646,343 @@ for (const width of [375, 1280]) {
     expect(new Set(tops).size).toBe(1);
   });
 }
+
+// The toolbar by width, and the rows of the slash palette (adoption of /4, slice A5).
+const EVERY_TOOL = [
+  'Bold',
+  'Italic',
+  'Underline',
+  'Strikethrough',
+  'Highlight',
+  'Inline code',
+  'Superscript',
+];
+EVERY_TOOL.push('Subscript', 'Link');
+const CATEGORIES = ['Emphasis', 'Highlight', 'More', 'Link'];
+
+const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true });
+
+/** The buttons the row shows, by name and in order. */
+async function rowShows(page: Page, names: readonly string[], why: string) {
+  const buttons = toolbar(page).getByRole('button');
+  await expect(buttons, why).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) {
+    await expect(buttons.nth(index), why).toHaveAccessibleName(name);
+  }
+}
+
+/** How far the placed box of the row passes the surface's end edge: nothing, where it is placed for its width. */
+const overhang = (page: Page) =>
+  toolbar(page).evaluate((row) => {
+    const box = row.parentElement!;
+    return box.getBoundingClientRect().right - (box.offsetParent as Element).getBoundingClientRect().right;
+  });
+
+/** Selects a range of the document by position, as a keyboard selection does. The text keeps the focus. */
+async function pick(page: Page, from: number, to: number) {
+  await focusSettled(page);
+  await text(page).evaluate(
+    (element, range) => {
+      const { editor } = element.closest('.ekd-editor') as unknown as {
+        editor: { commands: { setTextSelection(at: { from: number; to: number }): boolean } };
+      };
+      editor.commands.setTextSelection(range);
+    },
+    { from, to },
+  );
+  await expect(toolbar(page)).toBeVisible();
+}
+
+/** The chord as a key press, from the key hint as it is drawn: "⌘⇧S" or "Ctrl+Shift+S". */
+const asPress = (hint: string) =>
+  hint
+    .replace('⌘', 'Meta+')
+    .replace('⇧', 'Shift+')
+    .replace('Ctrl+', 'Control+')
+    .replace(/(?<!Shift\+)([A-Z])$/, (letter) => letter.toLowerCase());
+
+test('each chord the toolbar shows is the chord that works, and a mark with no chord shows none', async ({
+  page,
+}) => {
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('Words to be marked.');
+  await pick(page, 1, 6);
+  const hint = (name: string) => tool(page, name).locator('xpath=..').locator('kbd');
+
+  const declares = (name: string, keys: string) =>
+    expect(tool(page, name), name).toHaveAttribute('aria-keyshortcuts', `Meta+${keys} Control+${keys}`);
+
+  for (const [name, tag, keys] of [
+    ['Bold', 'strong', 'B'],
+    ['Italic', 'em', 'I'],
+    ['Underline', 'u', 'U'],
+    ['Strikethrough', 's', 'Shift+S'],
+  ] as const) {
+    await declares(name, keys);
+    await expect(hint(name), name).toHaveText(/^(⌘|Ctrl\+)/);
+    const shown = (await hint(name).textContent())!;
+    await page.keyboard.press(asPress(shown));
+    await expect(text(page).locator(tag), `${name} ${shown}`).toHaveText('Words');
+    await expect(tool(page, name), name).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press(asPress(shown));
+    await expect(text(page).locator(tag), `${name} ${shown}`).toHaveCount(0);
+  }
+  // No other mark stands with inline code, so the row goes while the selection is code, and its chord brings it back.
+  await expect(hint('Inline code')).toHaveText(/^(⌘|Ctrl\+)`$/);
+  await declares('Inline code', '`');
+  const code = asPress((await hint('Inline code').textContent())!);
+  await page.keyboard.press(code);
+  await expect(text(page).locator('code')).toHaveText('Words');
+  await expect(toolbar(page)).toHaveCount(0);
+  await page.keyboard.press(code);
+  await expect(text(page).locator('code')).toHaveCount(0);
+  await expect(toolbar(page)).toBeVisible();
+  for (const name of ['Highlight', 'Superscript', 'Subscript']) {
+    await expect(hint(name), name).toHaveCount(0);
+    await expect(tool(page, name), name).not.toHaveAttribute('aria-keyshortcuts');
+  }
+  // Under the pointer the hint is seen beside the name.
+  await tool(page, 'Bold').hover();
+  await expect(hint('Bold')).toBeVisible();
+  // The link's chord opens its dialog.
+  await expect(hint('Link')).toHaveText(/^(⌘|Ctrl\+)K$/);
+  await declares('Link', 'K');
+  await page.keyboard.press(asPress((await hint('Link').textContent())!));
+  await expect(page.getByRole('dialog', { name: 'Link' })).toBeVisible();
+});
+
+test('the toolbar shows every tool from 760px and categories under it, and a window that crosses keeps the text, the selection and the undo history', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('Kept across the width.');
+  await pick(page, 1, 5);
+  // The editor that stands now: one made anew would not be this one.
+  await text(page).evaluate((element) => {
+    (window as unknown as { before: unknown }).before = (element as unknown as { editor: unknown }).editor;
+  });
+
+  for (const width of [760, 759, 760, 460, 459, 375, 320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await rowShows(page, width >= 760 ? EVERY_TOOL : CATEGORIES, `at ${width}`);
+    await expect.poll(() => overhang(page), `at ${width}`).toBeLessThanOrEqual(0.5);
+    await expectNoSidewaysScroll(page);
+    await expect
+      .poll(() => page.evaluate(() => window.getSelection()!.toString()), `at ${width}`)
+      .toBe('Kept');
+    if (width < 760) {
+      // A category opened and left, at this width.
+      await tool(page, 'Emphasis').click();
+      await rowShows(page, ['Back', 'Bold', 'Italic', 'Underline', 'Strikethrough'], `Emphasis at ${width}`);
+      await expect.poll(() => overhang(page), `Emphasis at ${width}`).toBeLessThanOrEqual(0.5);
+      await expectNoSidewaysScroll(page);
+      await tool(page, 'Back').click();
+      await expect(text(page)).toBeFocused();
+    }
+  }
+  await expect(toolbar(page).getByRole('group', { name: 'More' })).toHaveCount(1);
+  expect(
+    await text(page).evaluate(
+      (element) =>
+        (element as unknown as { editor: unknown }).editor ===
+        (window as unknown as { before: unknown }).before,
+    ),
+  ).toBe(true);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(text(page)).not.toContainText('Kept across the width.');
+});
+
+test('in a narrow window a category is entered and left by keyboard and by pointer, and the focus is never dropped', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('Reached by the keyboard.');
+  await pick(page, 1, 8);
+  // Inside an open category, a tooltip that is showing takes the first Escape (WCAG 1.4.13).
+  const showing = toolbar(page)
+    .locator('.ekd-tooltip[data-open] .ekd-tooltip-content')
+    .filter({ visible: true });
+
+  // More says its name on the button: the package has no picture for it.
+  await expect(tool(page, 'More')).toHaveText('More');
+  await page.keyboard.press('Alt+F10');
+  await expect(tool(page, 'Emphasis')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tool(page, 'Bold')).toBeFocused();
+  await expect(toolbar(page).getByRole('button').first()).toHaveAccessibleName('Back');
+  await page.keyboard.press('ArrowLeft');
+  await expect(tool(page, 'Back')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tool(page, 'Emphasis')).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(tool(page, 'Bold')).toBeFocused();
+  await expect(showing).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(showing).toHaveCount(0);
+  await expect(tool(page, 'Bold')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tool(page, 'Emphasis')).toBeFocused();
+  await expect(showing).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(showing).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(text(page)).toBeFocused();
+
+  // Across 760px with the focus in the row: a tool that stays keeps it, one that goes hands it to its category.
+  await page.keyboard.press('Alt+F10');
+  await expect(tool(page, 'Emphasis')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tool(page, 'Bold')).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 812 });
+  await rowShows(page, EVERY_TOOL, 'widened');
+  await expect(tool(page, 'Bold')).toBeFocused();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await rowShows(page, CATEGORIES, 'narrowed');
+  await expect(tool(page, 'Emphasis')).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 812 });
+  await expect(tool(page, 'Bold')).toBeFocused();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(tool(page, 'Emphasis')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(text(page)).toBeFocused();
+
+  // By a press of the pointer the focus stays in the text throughout.
+  await tool(page, 'More').click();
+  await rowShows(page, ['Back', 'Inline code', 'Superscript', 'Subscript'], 'More');
+  await expect(text(page)).toBeFocused();
+  await tool(page, 'Superscript').click();
+  await expect(text(page).locator('sup')).toHaveText('Reached');
+  await tool(page, 'Back').click();
+  await rowShows(page, CATEGORIES, 'back from More');
+  await expect(text(page)).toBeFocused();
+
+  // Inline code takes the row away (no other mark stands with it): the focus goes to the text, not to the page.
+  await pick(page, 10, 12);
+  await page.keyboard.press('Alt+F10');
+  await expect(tool(page, 'Emphasis')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(tool(page, 'More')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tool(page, 'Inline code')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(text(page).locator('code')).toHaveCount(1);
+  await expect(toolbar(page)).toHaveCount(0);
+  await expect(text(page)).toBeFocused();
+});
+
+test('the toolbar is placed again when a category widens it, so that it does not pass the edge of the text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 800 });
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('a word '.repeat(30));
+  // Three characters at the far end of the first line.
+  const end = await text(page).evaluate((element) => {
+    const { editor } = element.closest('.ekd-editor') as unknown as {
+      editor: { view: { coordsAtPos(at: number): { top: number; left: number } } };
+    };
+    const first = editor.view.coordsAtPos(1).top;
+    let at = 1;
+    while (Math.abs(editor.view.coordsAtPos(at + 1).top - first) <= 0.5) at += 1;
+    return at;
+  });
+  await pick(page, end - 3, end);
+  await rowShows(page, CATEGORIES, 'at the end of a line');
+  await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
+  const width = () => toolbar(page).evaluate((row) => row.getBoundingClientRect().width);
+  const closed = await width();
+  await tool(page, 'Emphasis').click();
+  // Wider than it was, or this test would hold nothing.
+  await expect.poll(width).toBeGreaterThan(closed);
+  await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
+});
+
+test('the field of a link and what is typed in it are kept when the window crosses 760px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('Linked words here.');
+  await pick(page, 1, 7);
+  const dialog = page.getByRole('dialog', { name: 'Link' });
+  const field = dialog.getByLabel('Link address');
+
+  for (const [from, to] of [
+    [1280, 375],
+    [375, 1280],
+  ] as const) {
+    await page.setViewportSize({ width: from, height: 800 });
+    await tool(page, 'Link').click();
+    await field.fill('https://exa');
+    await page.setViewportSize({ width: to, height: 800 });
+    await expect(field, `${from} to ${to}`).toHaveValue('https://exa');
+    await expect(field, `${from} to ${to}`).toBeFocused();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(text(page), `${from} to ${to}`).toBeFocused();
+    await expect(tool(page, 'Link')).toBeVisible();
+  }
+  await tool(page, 'Link').click();
+  await field.fill('https://example.org/kept');
+  await page.setViewportSize({ width: 375, height: 800 });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(text(page).locator('a[href="https://example.org/kept"]')).toHaveText('Linked');
+});
+
+test('each row of the slash palette has its mark, the typed letters are marked, and the list keeps its height above the line', async ({
+  page,
+}) => {
+  // A window tall enough that the line has room for the list above it and below it.
+  await page.setViewportSize({ width: 1280, height: 1200 });
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  for (let line = 1; line <= 4; line += 1) {
+    await page.keyboard.type(`Line ${line}`);
+    await page.keyboard.press('Enter');
+  }
+  await page.keyboard.type('/');
+  const list = palette(page);
+  await expect(rows(page).first()).toBeVisible();
+  await expect(rows(page).locator('.ekd-option-icon')).toHaveCount(await rows(page).count());
+  const mark = (name: string) =>
+    list.getByRole('option', { name: new RegExp(`^${name} `) }).locator('.ekd-option-icon');
+  await expect(mark('Text')).toHaveText('¶');
+  await expect(mark('Heading 1')).toHaveText('§¹');
+  await expect(mark('Footnote')).toHaveText('†');
+  await expect(mark('Quote').locator('svg')).toHaveCount(1);
+
+  const box = list.locator('xpath=..');
+  // The list rises into place as it opens, and a box still on its way reads a hair off in place and height.
+  await box.evaluate((element) => Promise.all(element.getAnimations().map((each) => each.finished)));
+  const opened = (await box.boundingBox())!;
+  const line = (await text(page).locator('.slash-command').boundingBox())!;
+  // It would fit below, so it stands above because that side is asked for, or this would hold nothing.
+  expect(page.viewportSize()!.height - (line.y + line.height)).toBeGreaterThan(opened.height + 16);
+  expect(opened.y + opened.height).toBeLessThanOrEqual(line.y);
+  await page.keyboard.type('he');
+  await expect(rows(page)).toHaveText(['§¹Heading 1/h1', '§²Heading 2/h2', '§³Heading 3/h3']);
+  await expect(rows(page).first().locator('.ekd-option-match')).toHaveText('He');
+  // Fewer rows, and the list is as tall as it was, to within half a pixel.
+  await expect
+    .poll(async () => Math.abs((await box.boundingBox())!.height - opened.height))
+    .toBeLessThanOrEqual(0.5);
+});
 
 test('two browsers that edit one document converge', async ({ page, browser }) => {
   const person = await enter(page);
@@ -1089,7 +1431,9 @@ test('the slash palette opens where the requirement says, filters by name and al
 
   // FR-ED-10: a slash at the beginning of an empty block. FR-ED-12: the fourteen rows of the cut.
   await page.keyboard.type('/');
-  await expect(rows(page)).toHaveText(LISTED.map(([command, row]) => `${row}/${command}`));
+  await expect(rows(page)).toHaveText(
+    LISTED.map(([command, row]) => `${TYPED_MARKS[command] ?? ''}${row}/${command}`),
+  );
   await expect(rows(page).first()).toHaveAttribute('aria-selected', 'true');
   await expect(rows(page).and(page.locator('[aria-selected="true"]'))).toHaveCount(1);
   // NFR-IC-19: the focus stays in the text, which names the list, and no row while the query is typed.
@@ -1153,7 +1497,12 @@ test('the slash palette opens where the requirement says, filters by name and al
 
   // FR-ED-11: filtered as the query is typed, by name. A letter ends the move in the list.
   await page.keyboard.type('h');
-  await expect(rows(page)).toHaveText(['Heading 1/h1', 'Heading 2/h2', 'Heading 3/h3', 'Divider/divider']);
+  await expect(rows(page)).toHaveText([
+    '§¹Heading 1/h1',
+    '§²Heading 2/h2',
+    '§³Heading 3/h3',
+    'Divider/divider',
+  ]);
   await expect(rows(page).first()).toHaveAttribute('aria-selected', 'true');
   await expect(doc).not.toHaveAttribute('aria-activedescendant');
   await expect(doc).toHaveAttribute('aria-controls', LIST_ID);
@@ -1340,7 +1689,12 @@ test('the slash palette stays open through another client’s change elsewhere, 
     // The collaboration binding replaces the whole document for every change of another client.
     await elsewhere();
     await elsewhere();
-    await expect(rows(page)).toHaveText(['Heading 1/h1', 'Heading 2/h2', 'Heading 3/h3', 'Divider/divider']);
+    await expect(rows(page)).toHaveText([
+      '§¹Heading 1/h1',
+      '§²Heading 2/h2',
+      '§³Heading 3/h3',
+      'Divider/divider',
+    ]);
     await expect(rows(page).nth(1)).toHaveAttribute('aria-selected', 'true');
     await expect(doc).toHaveAttribute('aria-activedescendant', moved);
     await expect(doc).toBeFocused();
@@ -1814,10 +2168,10 @@ test('the slash palette: Tab, the cursor inside the command and out of it, and o
   // it, the filter is still what stands on the page, and a choice replaces all of it.
   await newLastLine(page);
   await page.keyboard.type('a /he');
-  await expect(rows(page)).toHaveText(['Heading 1/h1', 'Heading 2/h2', 'Heading 3/h3']);
+  await expect(rows(page)).toHaveText(['§¹Heading 1/h1', '§²Heading 2/h2', '§³Heading 3/h3']);
   await page.keyboard.press('ArrowLeft');
   await page.waitForTimeout(200);
-  await expect(rows(page)).toHaveText(['Heading 1/h1', 'Heading 2/h2', 'Heading 3/h3']);
+  await expect(rows(page)).toHaveText(['§¹Heading 1/h1', '§²Heading 2/h2', '§³Heading 3/h3']);
   await expect(doc).toHaveAttribute('aria-controls', LIST_ID);
   await page.keyboard.press('Enter');
   await expect(doc.locator('h2[data-level="1"]')).toHaveCount(1);
@@ -1894,7 +2248,7 @@ test('the slash palette does not open in the read-only state, and one that is op
   await expect(status(page, 'In sync')).toBeVisible({ timeout: 60_000 });
   await placeAtEnd(doc.locator('p'));
   await page.keyboard.type(' /h1');
-  await expect(rows(page)).toHaveText(['Heading 1/h1']);
+  await expect(rows(page)).toHaveText(['§¹Heading 1/h1']);
   await page.keyboard.press('Enter');
   await expect(doc.locator('h2[data-level="1"]')).toHaveCount(1);
   await expect(doc.locator('p').first()).toHaveText('/h ');
