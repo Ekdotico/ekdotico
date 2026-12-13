@@ -147,7 +147,7 @@
 /* Where the toolbar goes is the application's (the package's contract): over
    the start of the selection, by the two offsets the component sets, and
    lifted above the line by its own height and a step. It is no wider than the
-   surface, and its row wraps. */
+   surface. */
 .toolbar {
   position: absolute;
   z-index: 1;

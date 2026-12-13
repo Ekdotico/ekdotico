@@ -36,7 +36,7 @@ const IN_SYNC_MESSAGE = 'Document autosaves. The working version is in sync.'; /
 const text = (page: Page) => page.getByRole('textbox', { name: 'Document text' });
 const status = (page: Page, words: string | RegExp) => page.getByRole('button', { name: words });
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting' });
-// A row of the slash palette whose mark is type (§, ¶, †) reads it before its name.
+// A row of the slash palette whose mark is type (§, ¶, †) shows it before its name; a screen reader is not read it.
 const TYPED_MARKS: Record<string, string> = { text: '¶', h1: '§¹', h2: '§²', h3: '§³', footnote: '†' };
 async function enter(page: Page, person: Person = newPerson()) {
   await signUp(page, person);
@@ -487,6 +487,10 @@ test('every block and every mark, the controls inside each block, and the toolba
   // The hyperlink: an address that could run as script is refused in words, and one of the web is set.
   await page.keyboard.press('End');
   await expect(toolbar(page).getByRole('button', { name: 'Link' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(toolbar(page).getByRole('button', { name: 'Subscript' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(toolbar(page).getByRole('button', { name: 'Link' })).toBeFocused();
   await page.keyboard.press('Enter');
   const link = page.getByRole('dialog', { name: 'Link' });
   await link.getByLabel('Link address').fill('javascript:alert(1)');
@@ -707,12 +711,16 @@ test('each chord the toolbar shows is the chord that works, and a mark with no c
   await pick(page, 1, 6);
   const hint = (name: string) => tool(page, name).locator('xpath=..').locator('kbd');
 
-  for (const [name, tag] of [
-    ['Bold', 'strong'],
-    ['Italic', 'em'],
-    ['Underline', 'u'],
-    ['Strikethrough', 's'],
+  const declares = (name: string, keys: string) =>
+    expect(tool(page, name), name).toHaveAttribute('aria-keyshortcuts', `Meta+${keys} Control+${keys}`);
+
+  for (const [name, tag, keys] of [
+    ['Bold', 'strong', 'B'],
+    ['Italic', 'em', 'I'],
+    ['Underline', 'u', 'U'],
+    ['Strikethrough', 's', 'Shift+S'],
   ] as const) {
+    await declares(name, keys);
     await expect(hint(name), name).toHaveText(/^(⌘|Ctrl\+)/);
     const shown = (await hint(name).textContent())!;
     await page.keyboard.press(asPress(shown));
@@ -723,6 +731,7 @@ test('each chord the toolbar shows is the chord that works, and a mark with no c
   }
   // No other mark stands with inline code, so the row goes while the selection is code, and its chord brings it back.
   await expect(hint('Inline code')).toHaveText(/^(⌘|Ctrl\+)`$/);
+  await declares('Inline code', '`');
   const code = asPress((await hint('Inline code').textContent())!);
   await page.keyboard.press(code);
   await expect(text(page).locator('code')).toHaveText('Words');
@@ -739,6 +748,7 @@ test('each chord the toolbar shows is the chord that works, and a mark with no c
   await expect(hint('Bold')).toBeVisible();
   // The link's chord opens its dialog.
   await expect(hint('Link')).toHaveText(/^(⌘|Ctrl\+)K$/);
+  await declares('Link', 'K');
   await page.keyboard.press(asPress((await hint('Link').textContent())!));
   await expect(page.getByRole('dialog', { name: 'Link' })).toBeVisible();
 });
@@ -796,7 +806,7 @@ test('in a narrow window a category is entered and left by keyboard and by point
   await text(page).click();
   await page.keyboard.type('Reached by the keyboard.');
   await pick(page, 1, 8);
-  // A tooltip of the row that is showing takes the first Escape (WCAG 1.4.13).
+  // Inside an open category, a tooltip that is showing takes the first Escape (WCAG 1.4.13).
   const showing = toolbar(page)
     .locator('.ekd-tooltip[data-open] .ekd-tooltip-content')
     .filter({ visible: true });
@@ -937,10 +947,12 @@ test('the field of a link and what is typed in it are kept when the window cross
 test('each row of the slash palette has its mark, the typed letters are marked, and the list keeps its height above the line', async ({
   page,
 }) => {
+  // A window tall enough that the line has room for the list above it and below it.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await enter(page);
   await openNew(page);
   await text(page).click();
-  for (let line = 1; line <= 12; line += 1) {
+  for (let line = 1; line <= 4; line += 1) {
     await page.keyboard.type(`Line ${line}`);
     await page.keyboard.press('Enter');
   }
@@ -960,6 +972,8 @@ test('each row of the slash palette has its mark, the typed letters are marked, 
   await box.evaluate((element) => Promise.all(element.getAnimations().map((each) => each.finished)));
   const opened = (await box.boundingBox())!;
   const line = (await text(page).locator('.slash-command').boundingBox())!;
+  // It would fit below, so it stands above because that side is asked for, or this would hold nothing.
+  expect(page.viewportSize()!.height - (line.y + line.height)).toBeGreaterThan(opened.height + 16);
   expect(opened.y + opened.height).toBeLessThanOrEqual(line.y);
   await page.keyboard.type('he');
   await expect(rows(page)).toHaveText(['§¹Heading 1/h1', '§²Heading 2/h2', '§³Heading 3/h3']);
