@@ -886,7 +886,7 @@ test('the toolbar is placed again when a category widens it, so that it does not
     };
     const first = editor.view.coordsAtPos(1).top;
     let at = 1;
-    while (editor.view.coordsAtPos(at + 1).top === first) at += 1;
+    while (Math.abs(editor.view.coordsAtPos(at + 1).top - first) <= 0.5) at += 1;
     return at;
   });
   await pick(page, end - 3, end);
@@ -956,14 +956,18 @@ test('each row of the slash palette has its mark, the typed letters are marked, 
   await expect(mark('Quote').locator('svg')).toHaveCount(1);
 
   const box = list.locator('xpath=..');
+  // The list rises into place as it opens, and a box still on its way reads a hair off in place and height.
+  await box.evaluate((element) => Promise.all(element.getAnimations().map((each) => each.finished)));
   const opened = (await box.boundingBox())!;
   const line = (await text(page).locator('.slash-command').boundingBox())!;
   expect(opened.y + opened.height).toBeLessThanOrEqual(line.y);
   await page.keyboard.type('he');
   await expect(rows(page)).toHaveText(['§¹Heading 1/h1', '§²Heading 2/h2', '§³Heading 3/h3']);
   await expect(rows(page).first().locator('.ekd-option-match')).toHaveText('He');
-  // Fewer rows, and the list is where it was and as tall.
-  await expect.poll(async () => (await box.boundingBox())!.height).toBe(opened.height);
+  // Fewer rows, and the list is as tall as it was, to within half a pixel.
+  await expect
+    .poll(async () => Math.abs((await box.boundingBox())!.height - opened.height))
+    .toBeLessThanOrEqual(0.5);
 });
 
 test('two browsers that edit one document converge', async ({ page, browser }) => {
