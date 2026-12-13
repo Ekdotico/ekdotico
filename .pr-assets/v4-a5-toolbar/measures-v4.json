@@ -1,0 +1,242 @@
+{
+ "toolbar 1440x900-light": {
+  "width": 487,
+  "height": 42,
+  "buttons": 14,
+  "button": "32x32",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 1440x900-light": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 40
+ },
+ "toolbar 1440x900-dark": {
+  "width": 487,
+  "height": 42,
+  "buttons": 14,
+  "button": "32x32",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 1440x900-dark": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 40
+ },
+ "toolbar 1280x720-light": {
+  "width": 327,
+  "height": 42,
+  "buttons": 14,
+  "button": "32x32",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 1280x720-light": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 40
+ },
+ "toolbar 1280x720-dark": {
+  "width": 327,
+  "height": 42,
+  "buttons": 14,
+  "button": "32x32",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 1280x720-dark": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 40
+ },
+ "toolbar 760x800-light": {
+  "width": 528.65625,
+  "height": 40,
+  "buttons": 14,
+  "button": "32x32",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 760x800-light": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 40
+ },
+ "toolbar 760x800-dark": {
+  "width": 528.65625,
+  "height": 40,
+  "buttons": 14,
+  "button": "32x32",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 760x800-dark": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 40
+ },
+ "toolbar 759x800-light": {
+  "width": 636.65625,
+  "height": 52,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 759x800-light": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 759x800-dark": {
+  "width": 636.65625,
+  "height": 52,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 759x800-dark": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 460x800-light": {
+  "width": 413,
+  "height": 52,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 460x800-light": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 460x800-dark": {
+  "width": 413,
+  "height": 52,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 460x800-dark": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 459x800-light": {
+  "width": 232,
+  "height": 142,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 459x800-light": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 459x800-dark": {
+  "width": 232,
+  "height": 142,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 459x800-dark": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 375x812-light": {
+  "width": 232,
+  "height": 142,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 375x812-light": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 375x812-dark": {
+  "width": 232,
+  "height": 142,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 375x812-dark": {
+  "width": 320,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 320x700-light": {
+  "width": 232,
+  "height": 142,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 320x700-light": {
+  "width": 288,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ },
+ "toolbar 320x700-dark": {
+  "width": 232,
+  "height": 142,
+  "buttons": 14,
+  "button": "44x44",
+  "gap": "1px",
+  "padding": "3px",
+  "radius": "10px"
+ },
+ "palette 320x700-dark": {
+  "width": 288,
+  "rows": 16,
+  "rowsWhollySeen": 8,
+  "row": 44
+ }
+}
