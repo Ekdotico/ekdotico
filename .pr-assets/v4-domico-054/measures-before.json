@@ -1,0 +1,218 @@
+{
+  "dialog-feedback-notice-1280-light": [
+    {
+      "tag": "P",
+      "margin": "15px 15px",
+      "gapAbove": 39
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 31
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-feedback-notice-1280-dark": [
+    {
+      "tag": "P",
+      "margin": "15px 15px",
+      "gapAbove": 39
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 31
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-feedback-notice-375-light": [
+    {
+      "tag": "P",
+      "margin": "15px 15px",
+      "gapAbove": 39
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 31
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-feedback-notice-375-dark": [
+    {
+      "tag": "P",
+      "margin": "15px 15px",
+      "gapAbove": 39
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 31
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-feedback-form-1280-light": [
+    {
+      "tag": "FORM",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-feedback-form-1280-dark": [
+    {
+      "tag": "FORM",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-feedback-form-375-light": [
+    {
+      "tag": "FORM",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-feedback-form-375-dark": [
+    {
+      "tag": "FORM",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    },
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 16
+    }
+  ],
+  "dialog-sharing-revoke-1280-light": [
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    }
+  ],
+  "dialog-sharing-revoke-1280-dark": [
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    }
+  ],
+  "dialog-sharing-revoke-375-light": [
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    }
+  ],
+  "dialog-sharing-revoke-375-dark": [
+    {
+      "tag": "DIV",
+      "margin": "0px 0px",
+      "gapAbove": 24
+    }
+  ],
+  "footnote-readonly-1280-light": [
+    {
+      "where": "text",
+      "words": "1",
+      "className": "ekd-footnote-ref",
+      "role": "doc-noteref",
+      "arrow": false,
+      "width": "auto"
+    },
+    {
+      "where": "entry",
+      "words": "the plate register",
+      "className": "",
+      "role": null,
+      "arrow": false,
+      "width": "auto"
+    }
+  ],
+  "footnote-readonly-1280-dark": [
+    {
+      "where": "text",
+      "words": "1",
+      "className": "ekd-footnote-ref",
+      "role": "doc-noteref",
+      "arrow": false,
+      "width": "auto"
+    },
+    {
+      "where": "entry",
+      "words": "the plate register",
+      "className": "",
+      "role": null,
+      "arrow": false,
+      "width": "auto"
+    }
+  ],
+  "footnote-readonly-375-light": [
+    {
+      "where": "text",
+      "words": "1",
+      "className": "ekd-footnote-ref",
+      "role": "doc-noteref",
+      "arrow": false,
+      "width": "auto"
+    },
+    {
+      "where": "entry",
+      "words": "the plate register",
+      "className": "",
+      "role": null,
+      "arrow": false,
+      "width": "auto"
+    }
+  ],
+  "footnote-readonly-375-dark": [
+    {
+      "where": "text",
+      "words": "1",
+      "className": "ekd-footnote-ref",
+      "role": "doc-noteref",
+      "arrow": false,
+      "width": "auto"
+    },
+    {
+      "where": "entry",
+      "words": "the plate register",
+      "className": "",
+      "role": null,
+      "arrow": false,
+      "width": "auto"
+    }
+  ]
+}
