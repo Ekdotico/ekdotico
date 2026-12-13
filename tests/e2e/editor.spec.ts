@@ -801,6 +801,8 @@ test('in a narrow window a category is entered and left by keyboard and by point
     .locator('.ekd-tooltip[data-open] .ekd-tooltip-content')
     .filter({ visible: true });
 
+  // More says its name on the button: the package has no picture for it.
+  await expect(tool(page, 'More')).toHaveText('More');
   await page.keyboard.press('Alt+F10');
   await expect(tool(page, 'Emphasis')).toBeFocused();
   await page.keyboard.press('Enter');

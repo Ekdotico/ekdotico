@@ -344,7 +344,9 @@ export function SelectionToolbar({
               { tool: tool('highlight') },
               {
                 label: 'More',
-                icon: <SuperscriptIcon />,
+                // The word and no picture: the package has no ellipsis, and its toggle holds "one icon or a
+                // short word".
+                icon: 'More',
                 tools: (
                   <>
                     {tool('code')}
