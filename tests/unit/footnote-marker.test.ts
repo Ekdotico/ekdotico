@@ -248,7 +248,7 @@ describe('the way from a marker to its entry (FR-ED-05)', () => {
     ]);
   });
 
-  it('washes no entry where less motion is asked for', () => {
+  it('washes the entry where less motion is asked for too: the package draws the wash without its fade', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
     const editor = editorOf();
     const dispatched: unknown[] = [];
@@ -258,7 +258,7 @@ describe('the way from a marker to its entry (FR-ED-05)', () => {
       view: { dom: new Fake('div'), nodeDOM: () => null, dispatch: (tr: unknown) => dispatched.push(tr) },
     } as unknown as Editor;
     expect(followMarker(stand, ID)).toBe(true);
-    expect(dispatched).toEqual([]);
+    expect(dispatched).toHaveLength(1);
   });
 
   it('does nothing for an identifier that is not one, or whose entry is not there', () => {

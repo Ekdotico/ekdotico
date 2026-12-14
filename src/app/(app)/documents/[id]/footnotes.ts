@@ -386,8 +386,7 @@ export function followMarker(editor: Editor, id: unknown, keyboard = false): boo
     dom.scrollIntoView({ block: 'center' });
     if (!editor.isEditable) dom.focus({ preventScroll: true });
   }
-  // No wash at all where less motion is asked for.
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) markTarget(editor, id);
+  markTarget(editor, id);
   return true;
 }
 

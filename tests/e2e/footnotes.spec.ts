@@ -46,7 +46,13 @@ async function openNew(page: Page): Promise<string> {
 /** The footnote of the palette, chosen by keyboard: the marker where the command was, and the cursor in its entry. */
 async function addFootnote(page: Page, command = '/footnote') {
   await page.keyboard.type(command);
-  await expect(rows(page).first()).toContainText('Footnote');
+  await expect(rows(page).first())
+    .toContainText('Footnote')
+    .catch(async (error: unknown) => {
+      // Where the command went, for the log of a run that cannot be looked at.
+      console.log('the paragraphs when no list showed:', await text(page).locator('p').allTextContents());
+      throw error;
+    });
   await expect(rows(page).first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   await expect(palette(page)).toBeHidden();
