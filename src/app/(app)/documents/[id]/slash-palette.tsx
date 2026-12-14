@@ -448,8 +448,8 @@ function putting(state: EditorState, range: Range, node: PMNode): Transaction {
  * on Escape itself, after this.
  */
 function key(editor: Editor, view: EditorView, event: OptionListKeyEvent): boolean {
-  // Tab closes the list and then does what it does in the text: it leaves the
-  // text, or indents a list item. A list of more than eight rows scrolls, and
+  // Tab closes the list and then does what it does in the text: it writes a tab in a paragraph,
+  // indents a list item, moves between cells, or leaves the text. A list of more than eight rows scrolls, and
   // Chromium makes a scroller a stop of Tab; the focus would go into the list,
   // which goes when the text loses the focus, and be left on nothing. (A
   // stopgap: the list itself should be no stop, which is the package's to say.)

@@ -268,9 +268,11 @@ test('a marker leads to its entry: by a click, and by Tab and Enter from the tex
   await page.keyboard.type('!');
   await expect(entries(page).first()).toHaveText('The source!');
 
-  // By keyboard alone: Tab from the text reaches a marker (the first of the document; S20-12), and Enter follows it.
+  // By keyboard alone: Escape and then Tab from the text reaches a marker (the first of the document; S20-12),
+  // and Enter follows it.
   await toEndOfFirstParagraph(page, 'Home');
   await expect(entries(page).first()).not.toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   await expect(marker(page, 1)).toBeFocused();
   await page.keyboard.press('Enter');
@@ -403,6 +405,7 @@ test('Tab reaches every marker in the order of the document, wherever it stands:
 
   // From the first paragraph: every press of Tab moves on, and the three markers are met in order.
   await toEndOfFirstParagraph(page, 'Home');
+  await page.keyboard.press('Escape');
   const met: string[] = [];
   for (let press = 0; press < 12 && !met.includes('Footnote 3'); press += 1) {
     await page.keyboard.press('Tab');
@@ -440,6 +443,7 @@ test('Tab from a caret after the first of two markers reaches the first, not the
   await expect(marker(page)).toHaveCount(2);
   // The caret is in the second paragraph, after the first marker and before the second.
   await toParagraph(page, 1, 'Home');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   // What the browser does and the page does not change: the first focusable element of the editor. A key of
   // the editor's own that follows the marker after the caret is the owner's to choose (S20-12).

@@ -333,3 +333,29 @@ Add an entry whenever the owner decides something provisionally. When a point ha
 - Whether a pressed Underline is read as on, or as the icon alone.
 
 **What would change the decision.** If writers in Mono cannot tell that a button is pressed, take (b) or (c).
+
+## Tab writes a tab, and Escape then Tab leaves the text (tab-key)
+
+**Where the behaviour lives:** `TabStop` in `src/app/(app)/documents/[id]/shortcuts.ts`; the sentence that tells of it, `TAB_HINT` in the same file, is part of the description of the text.
+
+**What happens.** In a paragraph outside a list and a table (the paragraphs of a quotation and a callout among them), Tab writes a tab, and Shift+Tab takes back the tab before the cursor, or else the one the paragraph begins with. A list item still indents and outdents and never takes a tab: where it cannot be indented, Tab does nothing. A table cell still moves to the next and the previous cell. In a heading, a table's caption, the text of a footnote and a code block, Tab leaves the text as before. To leave the text from anywhere in it, the writer presses Escape and then Tab, or Escape and then Shift+Tab. Every Escape counts, one that also closed something among them. Any other key, a press in the text, and the text losing the focus end it. A reader's Tab moves on, as before. This amends FR-ED-13 (D660); Shift+Tab taking back a tab follows the approved sentence and is not yet in its table.
+
+**Decided** by the owner on 3 December 2026 (tab-key), and provisional until seen with test users.
+
+**Alternatives considered:**
+
+- α as it was: outside a list and a table, Tab leaves the text.
+- /4: no Escape step. Shift+Tab with no tab to take back is the way out.
+- /4: a tab in every block that holds text but code, headings, captions and footnotes among them.
+- /4: the first item of a list, which cannot be indented, takes a tab.
+
+**Watch for:**
+
+- Keyboard users who cannot find the way out of the text.
+- Writers who expect Tab to indent the first line of a paragraph, the first item of a list, or a line of code.
+- Writers who press Tab on an item that cannot be indented, see nothing happen, and are not sure the key was heard.
+- Writers who press Tab in a heading or a caption expecting a tab, as the description of the text says, and leave the text.
+- Writers who close the list of blocks with Escape, press Tab for a tab, and leave the text instead.
+- Screen reader users: what they make of the longer description of the text, and whether their reading mode passes the Escape to the page at all.
+
+**What would change the decision.** If keyboard users are held in the text, or writers lose their place by leaving it unawares, take one of the alternatives.

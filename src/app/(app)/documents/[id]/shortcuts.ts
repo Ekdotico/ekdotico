@@ -11,10 +11,14 @@
 // selecting everything, the line break, Tab between the cells of a table,
 // and Ctrl+Y, which is redo on Windows.
 //
-// ProseMirror runs none of this while the document is read-only (FR-ED-18).
+// And, by the owner's decision of 3 December 2026 (an amendment to FR-ED-13),
+// Tab writes a tab in a paragraph outside a list and a table (`TabStop` below).
+//
+// ProseMirror writes nothing while the document is read-only (FR-ED-18).
 import { Extension } from '@tiptap/core';
 import { keydownHandler } from '@tiptap/pm/keymap';
-import { Plugin } from '@tiptap/pm/state';
+import type { ResolvedPos } from '@tiptap/pm/model';
+import { Plugin, TextSelection } from '@tiptap/pm/state';
 
 /** Sent from the text, and heard by the toolbar, which holds the dialog of a link (./selection-toolbar.tsx). */
 export const EDIT_LINK = 'ekdotico-edit-link';
@@ -79,5 +83,102 @@ export const Shortcuts = Extension.create({
     // the browser either.
     const removed = keydownHandler(Object.fromEntries(REMOVED.map((chord) => [chord, () => true])));
     return [new Plugin({ props: { handleDOMEvents: { keydown: (view, event) => removed(view, event) } } })];
+  },
+});
+
+/** What the description of the text says of Tab, to a person who can edit. Approved by the owner. */
+export const TAB_HINT =
+  'Tab writes a tab. To move out of the text, press Escape and then Tab. Shift+Tab takes back the tab before the cursor, or moves out of the text when there is none.';
+
+// Held down on the way to another key, as Shift is for Shift+Tab: they end nothing.
+const MODIFIERS = new Set(['Alt', 'AltGraph', 'CapsLock', 'Control', 'Meta', 'Shift']);
+
+/** What holds a place more closely: a list item, a table, or neither of the two. */
+const holder = ($at: ResolvedPos) => {
+  for (let depth = $at.depth - 1; depth > 0; depth -= 1) {
+    const { type } = $at.node(depth);
+    if (type.name === 'listItem') return 'list';
+    if (type.spec.tableRole) return 'table';
+  }
+  return null;
+};
+
+/**
+ * Where a tab is written: a paragraph outside a list and a table (FR-ED-13), those of a quotation and a callout
+ * among them. A heading, a caption, a footnote's entry and code are no paragraphs, and keep what Tab did before.
+ */
+const takesTab = ($at: ResolvedPos) => $at.parent.type.name === 'paragraph' && holder($at) === null;
+
+/**
+ * Tab writes a tab, and Shift+Tab takes one back. THE WAY OUT (WCAG 2.1.2, no
+ * keyboard trap) is Escape and then Tab: after an Escape in the text, the next
+ * Tab or Shift+Tab is the browser's, in a list and a table too. Every Escape
+ * counts, one that also closed something among them, so that the hint is true
+ * each time it is followed. Any other key, a press in the text, and the text
+ * losing the focus end it.
+ */
+export const TabStop = Extension.create({
+  name: 'tabStop',
+  // Below every other extension: whatever has a use for Tab is asked first.
+  priority: 1,
+  addProseMirrorPlugins() {
+    let leaving = false;
+    const stay = () => {
+      leaving = false;
+      return false;
+    };
+    const keys = keydownHandler({
+      // A list item never takes a tab (FR-ED-13: there Tab indents). It is asked first, so where it comes
+      // here the item cannot be indented: the key is taken and does nothing, and the focus stays.
+      //
+      // Not over a selection of more than one block, or of a thing selected
+      // whole: one press would take all of it away. The key does there what it
+      // did before.
+      Tab: (state, dispatch) => {
+        const { selection } = state;
+        const { $from, $to } = selection;
+        if ($from.parent.type.name === 'paragraph' && holder($from) === 'list') return true;
+        if (!(selection instanceof TextSelection) || !$from.sameParent($to) || !takesTab($from)) {
+          return false;
+        }
+        dispatch?.(state.tr.insertText('\t').scrollIntoView());
+        return true;
+      },
+      // The tab just before the cursor, else the one the block begins with.
+      // With none, the key does what it did before: the focus leaves the text.
+      'Shift-Tab': (state, dispatch) => {
+        const { $from, empty } = state.selection;
+        const block = $from.parent;
+        if (!takesTab($from)) return false;
+        const before = empty && $from.nodeBefore?.text?.endsWith('\t');
+        // Of the first node and not of `textContent`, which passes over a footnote's marker.
+        const first = block.firstChild?.text?.startsWith('\t');
+        const at = before ? $from.pos - 1 : first ? $from.start() : -1;
+        if (at < 0) return false;
+        dispatch?.(state.tr.delete(at, at + 1).scrollIntoView());
+        return true;
+      },
+    });
+    return [
+      new Plugin({
+        props: {
+          // Asked before every keymap, so the Tab that leaves reaches none.
+          handleDOMEvents: {
+            keydown: (view, event) => {
+              // A key in a control that stands in the text is that control's own.
+              if (event.target !== view.dom || event.isComposing || MODIFIERS.has(event.key)) return false;
+              const leaves = leaving && event.key === 'Tab';
+              leaving = event.key === 'Escape';
+              // Taken from the editor and not from the browser, which moves the focus.
+              return leaves;
+            },
+            pointerdown: stay,
+            blur: stay,
+          },
+          // Not a key of a control in the text, such as a link of the contents list.
+          handleKeyDown: (view, event) => (!event.target || event.target === view.dom) && keys(view, event),
+        },
+      }),
+    ];
   },
 });

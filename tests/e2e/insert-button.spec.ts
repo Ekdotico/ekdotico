@@ -38,6 +38,7 @@ test('the control is not seen at rest, appears under the pointer and on focus, a
   await button.hover();
   await expect(wrapper).toHaveCSS('opacity', '1');
   await text(page).click();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   await expect(button).toBeFocused();
   await expect(wrapper).toHaveCSS('opacity', '1');
@@ -67,6 +68,7 @@ test('the control is not seen at rest, appears under the pointer and on focus, a
   await page.keyboard.press('Delete');
   // Enter opens the palette, with every block, and the text has the focus again for its keys. Closed
   // without a choice it leaves the document as a typed "/" and Escape leave it: the "/".
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   await expect(button).toBeFocused();
   await page.keyboard.press('Enter');

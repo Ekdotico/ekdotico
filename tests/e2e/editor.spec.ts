@@ -3,7 +3,7 @@
 // FR-ED-41, FR-ED-43, FR-AU-08, NFR-IC-19; NFR-SE-06, A03), against the real
 // collaboration server, which this file starts and stops.
 import { randomUUID } from 'node:crypto';
-import type { WebSocketRoute } from '@playwright/test';
+import type { Browser, WebSocketRoute } from '@playwright/test';
 import { expect, test, type Locator, type Page } from './fixtures.ts';
 import * as Y from 'yjs';
 import {
@@ -1135,11 +1135,273 @@ test('the keyboard shortcuts of the requirement act, and the others the library 
   await page.keyboard.press('Shift+Tab');
   await expect(doc.locator('ul ul')).toHaveCount(0);
   await expect(doc.locator('ul > li')).toHaveText(['one', 'two']);
-  // NFR-IC-19: outside a list and a table, Tab is the browser's, and leaves the text.
+  // NFR-IC-19: from a list too, Escape and then Tab leaves the text.
   await place(line);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   await expect(doc).not.toBeFocused();
   await expect(doc.locator('ul > li')).toHaveText(['one', 'two']);
+});
+
+/** The text of every block the locator finds, tabs and all: `toHaveText` reads a tab as a space. */
+const written = (blocks: Locator) =>
+  blocks.evaluateAll((elements) => elements.map((element) => element.textContent));
+
+/** How wide the first tab in the block is drawn, in ems of its own text. */
+/**
+ * How far the first tab in `block`, at the start of its line, is from Domico's stop: two ems of the text itself. The
+ * stop is set on the writing surface and inherited as a length, so it is the same in a heading as in a paragraph.
+ */
+const tabOffStop = (block: Locator) =>
+  block.evaluate((element) => {
+    const stop = 2 * parseFloat(getComputedStyle(element.closest('.ProseMirror')!).fontSize);
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent!.indexOf('\t');
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      return Math.abs(range.getBoundingClientRect().width - stop);
+    }
+    return Infinity;
+  });
+
+/** A second browser of the same account, on the same document. */
+async function beside(browser: Browser, person: Person, url: string) {
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto('/sign-in');
+  await signIn(other, person);
+  await expect(other.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await other.goto(url);
+  await expect(status(other, 'In sync')).toBeVisible();
+  return { context, other };
+}
+
+test('Tab writes a tab and Shift+Tab takes it back; the tab reaches a second browser and stays on reload', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await beside(browser, person, page.url());
+  const doc = text(page);
+  const first = doc.locator(':scope > p').first();
+  const there = text(other).locator(':scope > p').first();
+  await doc.focus();
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('One');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('two');
+  await expect(doc).toBeFocused();
+  await expect.poll(() => written(there)).toEqual(['\tOne\ttwo']);
+  // The package's tab stop, and no rule of the application's.
+  await expect.poll(async () => await tabOffStop(first)).toBeLessThan(0.5);
+
+  // With no tab just before the cursor, the one the paragraph begins with.
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(() => written(first)).toEqual(['One\ttwo']);
+  // With one just before the cursor, that one.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(() => written(first)).toEqual(['One\ttwo']);
+  await expect(doc).toBeFocused();
+  await expect.poll(() => written(there)).toEqual(['One\ttwo']);
+
+  // FR-ED-10: the space before a slash "is an ordinary space and no other white space", so none opens
+  // the list after a tab; a space after the tab does. A sign after a tab converts nothing.
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('/');
+  await expect.poll(() => written(first)).toEqual(['One\ttwo\t/']);
+  await expect(palette(page)).toBeHidden();
+  await page.keyboard.type(' /');
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  for (let typed = 0; typed < 3; typed += 1) await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('# not a heading');
+  await expect.poll(() => written(doc.locator(':scope > p').nth(1))).toEqual(['\t# not a heading']);
+  await expect(doc.locator('h2')).toHaveCount(0);
+
+  await expect(status(page, 'In sync')).toBeVisible();
+  await page.reload();
+  await expect.poll(() => written(doc.locator(':scope > p'))).toEqual(['One\ttwo\t', '\t# not a heading']);
+  await context.close();
+});
+
+test('Tab in each kind of block: a paragraph takes a tab, a list indents, a table moves on, the rest are as before', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const doc = text(page);
+  await doc.focus();
+
+  // A quotation and a callout hold paragraphs.
+  for (const [command, made] of [
+    ['quote', 'blockquote p'],
+    ['callout', 'aside.callout p'],
+  ] as const) {
+    await newLastLine(page);
+    await page.keyboard.type(`/${command}`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('x');
+    await expect.poll(() => written(doc.locator(made)), command).toEqual(['\tx']);
+    await expect.poll(async () => await tabOffStop(doc.locator(made)), command).toBeLessThan(0.5);
+  }
+
+  /** In a block that is no paragraph of the body, Tab leaves the text and writes nothing (FR-ED-13). */
+  const leaves = async (block: Locator, holds: string) => {
+    await page.keyboard.press('Tab');
+    await expect(doc, holds).not.toBeFocused();
+    await expect.poll(() => written(block), holds).toEqual([holds]);
+    await doc.focus();
+    await focusSettled(page);
+  };
+
+  await newLastLine(page);
+  await page.keyboard.type('/h1');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Title');
+  await leaves(doc.locator('h2[data-level="1"]'), 'Title');
+
+  // A table: the cells first, then its caption, where there is no cell to move to.
+  await newLastLine(page);
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('b');
+  await expect(doc.locator('td').nth(1)).toHaveText('b');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.type('c');
+  await expect(doc.locator('td').first()).toHaveText('c');
+  await expect.poll(async () => (await written(doc.locator('td'))).join('')).not.toContain('\t');
+  const caption = doc.locator('figcaption');
+  await place(caption);
+  await page.keyboard.type('y');
+  await leaves(caption, 'y');
+
+  // The text of a footnote.
+  await placeAtEnd(doc.locator('blockquote p'));
+  await page.keyboard.type(' /footnote');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('z');
+  await leaves(doc.locator('section[aria-label="Footnotes"] li'), 'z');
+
+  // A list item indents and outdents, as before, and never takes a tab: where it cannot be indented, Tab does
+  // nothing and the focus stays. Shift+Tab is the list’s own.
+  await place(doc.locator(':scope > p').last());
+  await page.keyboard.type('- one');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('two');
+  await page.keyboard.press('Tab');
+  await expect(doc.locator('ul ul > li')).toHaveText('two');
+  // The deepest there is: it has no item above it to go under.
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(doc.locator('ul ul')).toHaveCount(0);
+  // The first item of the list: nothing is written, and the text keeps the focus.
+  await placeAtEnd(doc.locator('ul > li > p').first());
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  await page.keyboard.type('!');
+  await expect.poll(() => written(doc.locator('ul > li > p'))).toEqual(['one!', 'two']);
+
+  // A code block keeps what it did: Tab leaves the text.
+  await place(doc.locator(':scope > p').last());
+  await page.keyboard.type('```');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a = 1');
+  await page.keyboard.press('Tab');
+  await expect(doc).not.toBeFocused();
+  await expect(doc.locator('pre code')).toHaveText('a = 1');
+});
+
+test('Escape and then Tab moves the focus out of the text, from a list and a table too, and any other key ends that', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const doc = text(page);
+  const first = doc.locator(':scope > p').first();
+  // The controls on each side of the text in the order of Tab.
+  const before = page.getByRole('button', { name: 'Choose an image' });
+  const after = page.getByRole('button', { name: 'Insert a block' });
+  await doc.focus();
+  await page.keyboard.type('Words');
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(after).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(doc).toBeFocused();
+  // Back in the text, the way out is over: the key writes again.
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  await expect.poll(() => written(first)).toEqual(['Words\t']);
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Tab');
+  await expect(before).toBeFocused();
+  await expect.poll(() => written(first)).toEqual(['Words\t']);
+  await doc.focus();
+
+  // Another key, a press in the text, and the text losing the focus each end it.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  await expect.poll(() => written(first)).toEqual(['Words\t\t']);
+  await page.keyboard.press('Escape');
+  await place(first);
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  await page.keyboard.press('Escape');
+  await doc.blur();
+  await doc.focus();
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  await expect.poll(async () => (await written(first))[0]!.split('\t').length - 1).toBe(4);
+
+  // The Escape that closes the list of blocks counts, so the hint is true each time.
+  await page.keyboard.type(' /');
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await expect(doc).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(doc).not.toBeFocused();
+
+  // From a list item and from a table cell, where the key is the block's own otherwise.
+  await doc.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('- one');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('two');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(doc).not.toBeFocused();
+  await expect(doc.locator('ul ul')).toHaveCount(0);
+  await placeAtEnd(doc.locator('ul > li > p').last());
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(doc).not.toBeFocused();
+  await expect(doc.locator('td').first()).toHaveText('a');
 });
 
 test('the Markdown input of the requirement converts as it is typed, and nothing else does', async ({
@@ -1956,7 +2218,7 @@ test('a key typed at the end of a paragraph of 32,000 asterisks is answered at o
 const SLASH_HINT = 'Type / for a list of blocks.';
 // R31: the prompt of an empty document is a sentence other than the description's.
 const PROMPT = 'Write here, or type / for a list of blocks.';
-const DESCRIPTION = `${SLASH_HINT} Alt+F10 moves from the text to the formatting toolbar when text is selected. When no text is selected, Alt+F10 moves to the controls of the block that holds the cursor. Escape returns to the text.`;
+const DESCRIPTION = `${SLASH_HINT} Alt+F10 moves from the text to the formatting toolbar when text is selected. When no text is selected, Alt+F10 moves to the controls of the block that holds the cursor. Escape returns to the text. Tab writes a tab. To move out of the text, press Escape and then Tab. Shift+Tab takes back the tab before the cursor, or moves out of the text when there is none.`;
 
 test('an empty document says how the list of blocks is opened: in the description of the text, and as a prompt that is no content', async ({
   page,
@@ -2119,31 +2381,25 @@ test('the slash palette: Tab, the cursor inside the command and out of it, and o
   });
   await doc.focus();
 
-  // Where Tab and Shift+Tab take the focus from the text with no list open.
-  await page.keyboard.press('Tab');
-  const next = await focus();
-  await page.keyboard.press('Shift+Tab');
-  expect(await focus()).toBe('the text');
+  // Where Shift+Tab takes the focus from the text with no list open, and no tab to take back.
   await page.keyboard.press('Shift+Tab');
   const previous = await focus();
   await page.keyboard.press('Tab');
   expect(await focus()).toBe('the text');
   expect(previous).not.toBe('nothing');
 
-  // Tab, with the whole list open: fourteen rows, so the list scrolls, and a
-  // scroller is a stop of Tab in Chromium. The list closes before the browser
-  // looks for the next stop: the focus goes where it goes with no list, comes
-  // back to the text, and is never in the list.
+  // Tab, with the whole list open: the list closes and a tab is written after the slash. The
+  // focus stays in the text, and Shift+Tab takes the tab back.
   await page.keyboard.type('/');
   await expect(rows(page)).toHaveCount(LISTED.length);
   await page.keyboard.press('Tab');
   await closed('after Tab');
-  expect(await focus()).toBe(next);
-  await page.keyboard.press('Shift+Tab');
   expect(await focus()).toBe('the text');
-  await expect(doc).toBeFocused();
-  await expect(doc).toHaveText('/');
-  // And Shift+Tab, back and forth.
+  await expect.poll(() => written(doc.locator(':scope > p').first())).toEqual(['/\t']);
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(() => written(doc.locator(':scope > p').first())).toEqual(['/']);
+  // Shift+Tab with no tab to take leaves the text. The list, fourteen rows and so a scroller, which
+  // is a stop of Tab in Chromium, closes before the browser looks for the stop before.
   await page.keyboard.press('Backspace');
   await page.keyboard.type('/');
   await expect(rows(page)).toHaveCount(LISTED.length);
@@ -2308,8 +2564,10 @@ test('the closing of the slash palette is said after a dismissal, and nothing is
   await page.keyboard.press('ArrowLeft');
   expect(await afterClosing()).toBe('List closed.');
 
-  // Tab, which closes the list and leaves the text.
-  await page.keyboard.press('End');
+  // Tab, which closes the list and, in a heading, leaves the text. Two arrows to the end of the line, and not `End`, which on
+  // macOS scrolls a page that has anything to scroll.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
   await opened(' /h');
   await page.keyboard.press('Tab');
   expect(await afterClosing()).toBe('List closed.');
@@ -4882,6 +5140,129 @@ test('a Viewer reads what the Owner writes, in an editor that does not write', a
   await expect(theirs.getByText('read-only until it is back under the limit', { exact: false })).toHaveCount(
     0,
   );
+  await other.close();
+});
+
+// The owner's decision of 3 December 2026 (v4 A8): Tab is a reader's way on as before, and a reader who
+// presses in the text or types at it is told so there. The words are written out here.
+test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text shows the tip, for a while', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  await enter(page);
+  const id = await shareNew(page);
+  const viewer = newPerson();
+  const other = await browser.newContext();
+  const theirs = await other.newPage();
+  await enter(theirs, viewer);
+  await invite(page, [viewer.email], 'Viewer');
+  const { found: link } = await mailFor(viewer.email, INVITATION_LINK);
+  await theirs.goto(new URL(link).pathname);
+  await theirs.getByRole('button', { name: 'Accept' }).click();
+  await theirs.waitForURL(`**/documents/${id}`);
+  await page.goto(`/documents/${id}`);
+  await expect(status(page, 'In sync')).toBeVisible();
+  const filler = '<p>The house in these novels keeps what the family will not say.</p>'.repeat(3);
+  await text(page).click();
+  // Typed, since pasted HTML collapses a tab at the start of a paragraph.
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('An indented line of the house.');
+  await page.keyboard.press('Enter');
+  await paste(page, filler);
+
+  const doc = text(theirs);
+  const first = doc.locator(':scope > p').first();
+  await expect.poll(() => written(first)).toEqual(['\tAn indented line of the house.']);
+  // A tab is as wide for a reader as for a writer.
+  await expect.poll(async () => await tabOffStop(first)).toBeLessThan(0.5);
+  const stored = await written(doc.locator(':scope > p'));
+
+  await doc.focus();
+  await theirs.keyboard.press('Tab');
+  await expect(doc).not.toBeFocused();
+  await doc.focus();
+  await theirs.keyboard.press('Shift+Tab');
+  await expect(doc).not.toBeFocused();
+  expect(await written(doc.locator(':scope > p'))).toEqual(stored);
+
+  const words = 'You cannot edit this document. Your role on it is Viewer.';
+  const region = theirs.locator('[data-reader-tip]');
+  const tip = region.getByText(words, { exact: true });
+  await expect(region).toHaveAttribute('role', 'status');
+  await expect(tip).toHaveCount(0);
+  // Each time words are put into the region, which is each time they are said.
+  await region.evaluate((element) => {
+    const counted = window as unknown as { said: number };
+    counted.said = 0;
+    new MutationObserver((records) => {
+      counted.said += records.reduce((sum, record) => sum + record.addedNodes.length, 0);
+    }).observe(element, { childList: true, subtree: true });
+  });
+  const said = () => theirs.evaluate(() => (window as unknown as { said: number }).said);
+
+  // A press: the tip stands clear above the line that was pressed.
+  const second = doc.locator(':scope > p').nth(1);
+  await second.click({ position: { x: 60, y: 8 } });
+  await expect(tip).toBeVisible();
+  const [box, line] = [(await tip.boundingBox())!, (await second.boundingBox())!];
+  expect(box.y + box.height).toBeLessThanOrEqual(line.y + 0.5);
+  // Pressed again while it stands: moved, and not said again.
+  await second.click({ position: { x: 200, y: 8 } });
+  await expect.poll(async () => (await tip.boundingBox())!.x).toBeGreaterThan(box.x);
+  expect(await said()).toBe(1);
+  await expect(tip).toHaveCount(0, { timeout: 10_000 });
+
+  // A key that would write, and one that would delete.
+  for (const key of ['a', 'Backspace', 'Enter']) {
+    await theirs.mouse.click(2, 300);
+    await doc.focus();
+    await theirs.keyboard.press(key);
+    await expect(tip, key).toBeVisible();
+    await theirs.mouse.click(2, 300);
+    await expect(tip, key).toHaveCount(0);
+  }
+  // Not Space, which a reader scrolls with, nor a key that moves; nor a selection, which is for copying.
+  await doc.focus();
+  await theirs.keyboard.press(' ');
+  await theirs.keyboard.press('ArrowRight');
+  const at = (await second.boundingBox())!;
+  await theirs.mouse.move(at.x + 10, at.y + 8);
+  await theirs.mouse.down();
+  await theirs.mouse.move(at.x + 160, at.y + 8, { steps: 4 });
+  await theirs.mouse.up();
+  await expect.poll(() => theirs.evaluate(() => getSelection()!.toString().length)).toBeGreaterThan(0);
+  await expect(tip).toHaveCount(0);
+  expect(await written(doc.locator(':scope > p'))).toEqual(stored);
+
+  // Fading in, and nothing where less motion is asked for; inside a window of 320 pixels at both edges.
+  await theirs.setViewportSize({ width: 320, height: 640 });
+  await theirs.mouse.click(2, 300);
+  for (const [motion, moves] of [
+    ['no-preference', true],
+    ['reduce', false],
+  ] as const) {
+    await theirs.emulateMedia({ reducedMotion: motion });
+    for (const x of [2, (await second.boundingBox())!.width - 2]) {
+      await second.click({ position: { x, y: 8 } });
+      await expect(tip).toBeVisible();
+      await expect
+        .poll(() => tip.evaluate((element) => getComputedStyle(element).animationName !== 'none'))
+        .toBe(moves);
+      const stands = (await tip.boundingBox())!;
+      expect(stands.x).toBeGreaterThanOrEqual(0);
+      expect(stands.x + stands.width).toBeLessThanOrEqual(320);
+      await theirs.mouse.click(2, 600);
+      await expect(tip).toHaveCount(0);
+    }
+  }
+  await expectNoSidewaysScroll(theirs);
+
+  // A person who can edit is told nothing of the kind.
+  await text(page).locator(':scope > p').nth(1).click();
+  await page.keyboard.press('a');
+  await expect(page.getByText('You cannot edit this document.')).toHaveCount(0);
+  await expect(page.locator('[data-reader-tip]')).toHaveCount(0);
   await other.close();
 });
 
