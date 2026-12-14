@@ -5304,8 +5304,11 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
   const words = 'You cannot edit this document. Your role on it is Viewer.';
   const region = theirs.locator('[data-reader-tip]');
   const tip = region.getByText(words, { exact: true });
+  // For a tip that is to be gone, or never there, at once: shorter than its own 3.2 seconds, which would
+  // otherwise take it away inside the wait and pass the assertion whatever hid it.
+  const gone = { timeout: 1000 };
   await expect(region).toHaveAttribute('role', 'status');
-  await expect(tip).toHaveCount(0);
+  await expect(tip).toHaveCount(0, gone);
   // Each time words are put into the region, which is each time they are said.
   await region.evaluate((element) => {
     const counted = window as unknown as { said: number };
@@ -5335,7 +5338,7 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
     await theirs.keyboard.press(key);
     await expect(tip, key).toBeVisible();
     await theirs.mouse.click(2, 300);
-    await expect(tip, key).toHaveCount(0);
+    await expect(tip, key).toHaveCount(0, gone);
   }
   // It stays through the scroll of an element, which is not the page's, and through the event of a scroll that
   // moved nothing since it was put there, as the one of the text's focus arrives. Escape takes it away.
@@ -5349,18 +5352,19 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
   );
   await expect(tip).toHaveCount(1);
   await theirs.keyboard.press('Escape');
-  await expect(tip).toHaveCount(0);
+  await expect(tip).toHaveCount(0, gone);
   // Not Space, which a reader scrolls with, nor a key that moves; nor a selection, which is for copying.
   await doc.focus();
   await theirs.keyboard.press(' ');
   await theirs.keyboard.press('ArrowRight');
+  await expect(tip).toHaveCount(0, gone);
   const at = (await second.boundingBox())!;
   await theirs.mouse.move(at.x + 10, at.y + 8);
   await theirs.mouse.down();
   await theirs.mouse.move(at.x + 160, at.y + 8, { steps: 4 });
   await theirs.mouse.up();
   await expect.poll(() => theirs.evaluate(() => getSelection()!.toString().length)).toBeGreaterThan(0);
-  await expect(tip).toHaveCount(0);
+  await expect(tip).toHaveCount(0, gone);
   expect(await written(doc.locator(':scope > p'))).toEqual(stored);
 
   // Fading in, and nothing where less motion is asked for; inside a window of 320 pixels at both edges.
@@ -5381,7 +5385,7 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
       expect(stands.x).toBeGreaterThanOrEqual(0);
       expect(stands.x + stands.width).toBeLessThanOrEqual(320);
       await theirs.mouse.click(2, 600);
-      await expect(tip).toHaveCount(0);
+      await expect(tip).toHaveCount(0, gone);
     }
   }
   await expectNoSidewaysScroll(theirs);
@@ -5410,7 +5414,7 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     );
     // Gone by the page's scroll, and not by its own time, which is longer than this wait.
-    await expect(tip).toHaveCount(0, { timeout: 1000 });
+    await expect(tip).toHaveCount(0, gone);
     await doc.evaluate((element) => element.focus({ preventScroll: true }));
     await theirs.keyboard.press('a');
     await expect(tip, where).toBeVisible();
@@ -5430,7 +5434,7 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
   // A person who can edit is told nothing of the kind.
   await text(page).locator(':scope > p').nth(1).click();
   await page.keyboard.press('a');
-  await expect(page.getByText('You cannot edit this document.')).toHaveCount(0);
+  await expect(page.getByText('You cannot edit this document.')).toHaveCount(0, gone);
   await expect(page.locator('[data-reader-tip]')).toHaveCount(0);
   await other.close();
 });
