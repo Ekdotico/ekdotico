@@ -44,9 +44,17 @@ export function MarginView({
 let canvas: HTMLCanvasElement | null = null;
 
 /**
- * How far the baseline of an element's font stands under the top of its own box, in pixels. Kept by the element:
- * its style is read once, until the window, the text's width or the fonts change.
+ * What typing in the text does not change, kept until the window, the text's width or the fonts change: a
+ * line's ascent by its element, a sidenote's height by its own (until other words are drawn).
  */
+interface Known {
+  ascents: WeakMap<Element, number>;
+  heights: WeakMap<Element, number>;
+}
+const unknown = (): Known => ({ ascents: new WeakMap(), heights: new WeakMap() });
+
+/**
+ * How far the baseline of an element's font stands under the top of its own box, in pixels. */
 function ascentOf(element: Element, known: WeakMap<Element, number>): number {
   let ascent = known.get(element);
   if (ascent === undefined) {
@@ -70,7 +78,7 @@ function place(
   column: HTMLElement,
   leader: SVGPathElement,
   pointed: string | null,
-  ascents: WeakMap<Element, number>,
+  { ascents, heights }: Known,
 ) {
   const notes = [...column.querySelectorAll<HTMLElement>('[data-note]')];
   // A document with no footnote, or a margin that is switched off: nothing is read of the text.
@@ -82,22 +90,27 @@ function place(
   const origin = column.getBoundingClientRect();
   const markers = new Map<string, HTMLAnchorElement>();
   for (const link of editor.view.dom.querySelectorAll<HTMLAnchorElement>('a[role="doc-noteref"]')) {
-    if (!markers.has(link.hash)) markers.set(link.hash, link);
+    // The attribute, not `hash`, which reads the whole address anew for each.
+    const href = link.getAttribute('href')!;
+    if (!markers.has(href)) markers.set(href, link);
   }
   const gap = Number.parseFloat(getComputedStyle(notes[0]!).marginBlockEnd) || 0;
+  // An empty box of no height stands on the baseline of a sidenote's first line, as far down in every one.
+  const lift = notes[0]!.querySelector('i')!.offsetTop;
   const rows = notes.flatMap((element) => {
     const link = markers.get(`#footnote-${element.dataset.note}`);
     // The `sup` round the link stands on the line's baseline, in the line's own font; the link is raised.
     const line = link?.parentElement;
     if (!link || !line) return [];
+    let height = heights.get(element);
+    if (height === undefined) heights.set(element, (height = element.offsetHeight));
     return [
       {
         element,
+        link,
         baseline: line.getBoundingClientRect().top - origin.top + ascentOf(line, ascents),
-        end: link.getBoundingClientRect().right - origin.left,
-        // An empty box of no height stands on the baseline of the sidenote's first line.
-        lift: element.querySelector('i')!.offsetTop,
-        height: element.offsetHeight,
+        lift,
+        height,
       },
     ];
   });
@@ -114,7 +127,8 @@ function place(
   const at = rows.findIndex((row) => row.element.dataset.note === pointed);
   if (at < 0) leader.removeAttribute('d');
   else {
-    const { baseline, end: from, lift } = rows[at]!;
+    const { baseline, link } = rows[at]!;
+    const from = link.getBoundingClientRect().right - origin.left;
     leader.setAttribute(
       'd',
       leaderPath({ end: from, baseline }, { top: tops[at]!, lift }, 0, origin.width / COLUMN_PX),
@@ -135,18 +149,20 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
   const leader = useRef<SVGPathElement>(null);
   /** The footnote whose marker the pointer or the focus is on, or whose sidenote the pointer is on. */
   const pointed = useRef<string | null>(null);
-  const measure = useRef(() => {});
+  const measure = useRef<(drawn?: boolean) => void>(() => {});
   const schedule = useRef(() => {});
 
   useEffect(() => {
     let frame = 0;
     let read: PMNode | null = null;
     let last: readonly MarginNote[] = [];
-    let ascents = new WeakMap<Element, number>();
+    let known = unknown();
     let width = 0;
-    measure.current = () => {
+    measure.current = (drawn) => {
+      // Other words are in the sidenotes: their heights are read again.
+      if (drawn) known.heights = new WeakMap();
       if (surface.current && column.current && leader.current && !editor.isDestroyed) {
-        place(editor, surface.current, column.current, leader.current, pointed.current, ascents);
+        place(editor, surface.current, column.current, leader.current, pointed.current, known);
       }
     };
     // One measurement a frame, however many changes asked for it.
@@ -177,7 +193,7 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
     };
     // The fonts, or their size, may be others now.
     const restyled = () => {
-      ascents = new WeakMap();
+      known = unknown();
       changed();
     };
 
@@ -229,7 +245,7 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
   }, [editor, surface]);
 
   // New words are placed before they are painted.
-  useLayoutEffect(() => measure.current(), [notes]);
+  useLayoutEffect(() => measure.current(true), [notes]);
 
   const point = (id: string | null) => {
     pointed.current = id;
