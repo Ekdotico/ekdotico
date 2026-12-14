@@ -4,6 +4,7 @@
 // is derived from the order of the markers. No automated accessibility checker is a dependency of
 // the repository yet (plan row C5), so what is asked here is the roles, the names, the focus and
 // the keys, which the checker would read.
+import type { Browser } from '@playwright/test';
 import { expect, test, type Locator, type Page } from './fixtures.ts';
 import { mailFor, newPerson, signIn, signUp, type Person } from './account.ts';
 import { startCollab, stopCollab } from './collab.ts';
@@ -84,6 +85,92 @@ const entryWithCursor = (page: Page) =>
     const element = at instanceof Element ? at : at?.parentElement;
     return element?.closest('section[aria-label="Footnotes"] li')?.textContent ?? null;
   });
+
+// The margin view and the way back (FR-ED-05; register D651, D662; /4 adoption A7).
+
+const NOTICE = 'Go back to previous position';
+const sidenotes = (page: Page) => page.locator('[data-margin] [data-note]');
+const notice = (page: Page) => page.locator('[data-way-back]');
+const goBack = (page: Page) => notice(page).getByRole('button', { name: 'Go back' });
+/** Less than the notice's eight seconds, so that "gone" is not passed by its own time. */
+const AT_ONCE = { timeout: 3000 };
+
+/** How far apart, down the window, a sidenote and its marker start. */
+async function apart(page: Page, number: number) {
+  const note = await sidenotes(page)
+    .nth(number - 1)
+    .boundingBox();
+  const at = await marker(page, number).boundingBox();
+  return note && at ? Math.abs(note.y - at.y) : Number.POSITIVE_INFINITY;
+}
+/** Where the first marker stands, down the window; 0 in the moment another writer's change redraws it. */
+const markerTop = async (page: Page) => (await marker(page, 1).boundingBox())?.y ?? 0;
+const beside = (page: Page, number: number) => expect.poll(() => apart(page, number)).toBeLessThan(16);
+
+const insert = (page: Page, html: string) =>
+  page.evaluate((content) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { chain(): { insertContent(html: string): { run(): boolean } } };
+    };
+    view.editor.chain().insertContent(content).run();
+  }, html);
+const linesOfText = Array.from({ length: LINES }, (_, line) => `<p>Line ${line}</p>`).join('');
+
+const selectionNow = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { state: { selection: { anchor: number; head: number } } };
+    };
+    const { anchor, head } = view.editor.state.selection;
+    return [anchor, head];
+  });
+const scrolled = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
+
+/** A new document: a claim with its footnote, and more than a page of lines between them. */
+async function writeWithFootnote(page: Page, note = 'The source of the claim') {
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.type('A claim ');
+  await addFootnote(page);
+  await page.keyboard.type(note);
+  await caret(page, 'end');
+  await insert(page, linesOfText);
+  await expect(text(page).locator('p', { hasText: `Line ${LINES - 1}` })).toHaveCount(1);
+  await caret(page, 'start');
+  await expect(entries(page).first()).not.toBeInViewport({ ratio: 1 });
+}
+
+/** The cursor at the start or the end of the first paragraph, or at the end of the first entry, put by the editor. */
+async function caret(page: Page, at: 'start' | 'end' | 'entry') {
+  await page.evaluate((where) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { focus(position: number): boolean };
+        state: {
+          doc: {
+            child(index: number): { nodeSize: number };
+            descendants(
+              visit: (node: { type: { name: string }; nodeSize: number }, pos: number) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    const { doc } = view.editor.state;
+    let position = where === 'start' ? 1 : doc.child(0).nodeSize - 1;
+    if (where === 'entry') {
+      let found = 0;
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'footnote') found ||= pos + node.nodeSize - 1;
+      });
+      position = found;
+    }
+    view.editor.commands.focus(position);
+  }, at);
+  // The editor focuses and scrolls a frame late, also where the text had the focus: two frames are waited.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(text(page)).toBeFocused();
+}
 
 test('the palette puts a footnote in: the marker where the command stood, and the cursor in its entry, which takes marks', async ({
   page,
@@ -653,6 +740,32 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   expect(await arrows(cited)).toEqual(['arrow']);
   expect(await arrows(marker(theirs, 1))).toEqual(['none']);
   await expect(cited).toHaveAccessibleName('the register (opens in a new tab)');
+  // In the text that can be edited a link in an entry draws none, as a paragraph's does.
+  const owned = entries(page).locator('a[href="https://example.org/y"]');
+  await expect(owned).toHaveCount(1);
+  expect(await arrows(owned)).toEqual(['none']);
+
+  // The reader has the margin view and the way back as the writer does (register D651, D662).
+  await theirs.evaluate(() => window.scrollTo(0, 0));
+  await expect(sidenotes(theirs)).toContainText(['Source and more']);
+  await beside(theirs, 1);
+  const from = await scrolled(theirs);
+  await marker(theirs, 1).click();
+  await expect(notice(theirs)).toContainText(NOTICE);
+  await goBack(theirs).click();
+  await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
+  await expect.poll(() => scrolled(theirs)).toBeLessThanOrEqual(from + 2);
+  // A text that cannot be edited takes no focus: the marker left has it, and the focus is not dropped.
+  await expect(marker(theirs, 1)).toBeFocused();
+  // Escape on the notice returns the focus to where it was: the reader's entry.
+  await theirs.keyboard.press('Enter');
+  await expect(entries(theirs).first()).toBeFocused();
+  await expect(goBack(theirs)).toBeVisible(); // Drawn a moment after the jump.
+  await theirs.keyboard.press('Alt+F10');
+  await expect(goBack(theirs)).toBeFocused();
+  await theirs.keyboard.press('Escape');
+  await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
+  await expect(entries(theirs).first()).toBeFocused();
   await other.close();
   // The titles of the list of documents carry no arrow either.
   await page.goto('/');
@@ -660,4 +773,453 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   const titles = await arrows(page.getByRole('main').getByRole('link'));
   expect(titles.length).toBeGreaterThan(0);
   expect(titles.every((each) => each === 'none')).toBe(true);
+});
+
+test('from 1100px each footnote stands beside its marker, clear of the one before, out of the accessibility tree', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.type('One ');
+  await addFootnote(page);
+  await page.keyboard.type('Said once in the tree, and long enough to take more than one line of the margin');
+  await caret(page, 'end');
+  await page.keyboard.type(' two ');
+  await addFootnote(page);
+  await page.keyboard.type('The second note');
+
+  await expect(sidenotes(page)).toHaveCount(2);
+  await expect(sidenotes(page).nth(1)).toContainText('The second note');
+  await beside(page, 1);
+  // Both markers are on one line: the second note is pushed down, and stands clear of the first.
+  await expect
+    .poll(async () => {
+      const [first, second] = await Promise.all([
+        sidenotes(page).nth(0).boundingBox(),
+        sidenotes(page).nth(1).boundingBox(),
+      ]);
+      return second!.y - (first!.y + first!.height);
+    })
+    .toBeGreaterThan(0);
+  // In the margin: to the right of the text, and inside the window.
+  const written = (await text(page).locator('p').first().boundingBox())!;
+  const note = (await sidenotes(page).first().boundingBox())!;
+  expect(note.x).toBeGreaterThan(written.x + written.width);
+  expect(note.x + note.width).toBeLessThanOrEqual(1280);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+
+  // A second view for the eye and the pointer: hidden, nothing in it takes the focus, and the words are in the
+  // accessibility tree once, in the list at the foot.
+  await expect(page.locator('[data-margin]')).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.locator('[data-margin] :is(a, button, input, [tabindex])')).toHaveCount(0);
+  const tree = await page.locator('body').ariaSnapshot();
+  expect(tree.split('Said once in the tree')).toHaveLength(2);
+
+  // Switched off by the root's attribute, the text takes the outer margin; on paper there is none.
+  const narrow = (await text(page).boundingBox())!.width;
+  await page.evaluate(() => document.documentElement.setAttribute('data-notes-hidden', ''));
+  await expect(page.locator('[data-margin]')).toBeHidden();
+  await expect.poll(async () => (await text(page).boundingBox())!.width).toBeGreaterThan(narrow + 100);
+  await page.evaluate(() => document.documentElement.removeAttribute('data-notes-hidden'));
+  await expect(sidenotes(page).first()).toBeVisible();
+  await beside(page, 1);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('[data-margin]')).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+
+  // Under 1100px nothing of it is drawn, and the entries are where they were.
+  for (const width of [1099, 1024, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator('[data-margin]'), `at ${width}`).toHaveCount(0);
+    await expect(entries(page)).toHaveCount(2);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect(sidenotes(page)).toHaveCount(2);
+  await beside(page, 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1100);
+});
+
+test('a sidenote follows its marker as the writer and another writer type above it', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.type('Top');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('A claim ');
+  await addFootnote(page);
+  await page.keyboard.type('The source');
+  await beside(page, 1);
+  const before = await markerTop(page);
+
+  await caret(page, 'end');
+  for (let line = 0; line < 3; line += 1) await page.keyboard.press('Enter');
+  await expect.poll(() => markerTop(page)).toBeGreaterThan(before + 30);
+  await beside(page, 1);
+
+  const second = await browser.newContext();
+  const other = await second.newPage();
+  await other.goto('/sign-in');
+  await signIn(other, person);
+  await expect(other.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await other.goto(page.url());
+  await inSync(other);
+  const then = await markerTop(page);
+  await caret(other, 'end');
+  for (let line = 0; line < 3; line += 1) await other.keyboard.press('Enter');
+  await expect.poll(() => markerTop(page)).toBeGreaterThan(then + 30);
+  await beside(page, 1);
+  // What the other writes in the entry is what the sidenote says.
+  await caret(other, 'entry');
+  await other.keyboard.type(', revised');
+  await expect(sidenotes(page).first()).toContainText('The source, revised');
+  await second.close();
+});
+
+test('a press on a marker or on its sidenote goes to the entry, and Go back returns the scroll and the selection', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  // A selection, which the way back is to return.
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  // The editor reads the page's selection a moment after the keys.
+  await expect.poll(() => selectionNow(page)).toEqual([1, 3]);
+  const from = { selection: await selectionNow(page), scroll: await scrolled(page) };
+
+  await page.evaluate(() => {
+    const region = document.querySelector('[data-heard="way-back"]')!;
+    const said: string[] = [];
+    (window as unknown as { said: string[] }).said = said;
+    new MutationObserver(() => region.textContent && said.push(region.textContent)).observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+  const said = () => page.evaluate(() => (window as unknown as { said: string[] }).said.length);
+  let jumps = 0;
+
+  for (const press of [marker(page, 1), sidenotes(page).first()]) {
+    await press.click();
+    await expect(entries(page).first()).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => entryWithCursor(page)).toBe('The source of the claim');
+    await expect(notice(page)).toContainText(NOTICE);
+    await expect(page.locator('[data-heard="way-back"]')).toHaveText(`${NOTICE}. Alt+F10 moves to Go back.`);
+    jumps += 1;
+    expect(await said()).toBe(jumps);
+    await expect(notice(page).locator('[role="status"], [role="alert"], [aria-live]')).toHaveCount(0);
+    await goBack(page).click();
+    await expect(notice(page)).toHaveCount(0, AT_ONCE);
+    await page.waitForTimeout(400); // Past the moment a region is left empty before it is written.
+    expect(await said()).toBe(jumps);
+    await expect.poll(() => scrolled(page)).toBeGreaterThanOrEqual(from.scroll - 2);
+    expect(await scrolled(page)).toBeLessThanOrEqual(from.scroll + 2);
+    expect(await selectionNow(page)).toEqual(from.selection);
+    await expect(text(page)).toBeFocused();
+  }
+});
+
+test('the notice goes after eight seconds, stays while pointed at or focused, and waits for a keyboard', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+
+  // By the pointer, and left alone.
+  await marker(page, 1).click();
+  await page.mouse.move(5, 300);
+  await expect(notice(page)).toBeVisible();
+  await page.waitForTimeout(6000);
+  await expect(notice(page)).toBeVisible();
+  await expect(notice(page)).toHaveCount(0, { timeout: 4000 });
+
+  // The pointer on it, then the focus: it stays past its time.
+  await caret(page, 'start');
+  await marker(page, 1).click();
+  await notice(page).hover();
+  await page.waitForTimeout(9000);
+  await expect(notice(page)).toBeVisible();
+  await goBack(page).focus();
+  await page.mouse.move(5, 300);
+  await page.waitForTimeout(9000);
+  await expect(goBack(page)).toBeFocused();
+  // Escape puts it away, and the focus is in the text again.
+  await page.keyboard.press('Escape');
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect(text(page)).toBeFocused();
+
+  // By the keyboard: it does not go by itself, Alt+F10 from the text reaches it, and Enter goes back.
+  await caret(page, 'start');
+  await page.mouse.move(600, 300);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(marker(page, 1)).toBeFocused();
+  // The place left is where the marker is followed from.
+  const from = await scrolled(page);
+  await page.keyboard.press('Enter');
+  await expect(entries(page).first()).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(9000);
+  await expect(notice(page)).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await expect(goBack(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect.poll(() => scrolled(page)).toBeGreaterThanOrEqual(from - 2);
+  expect(await scrolled(page)).toBeLessThanOrEqual(from + 2);
+});
+
+test('Cmd or Ctrl with Z after a jump undoes the last edit and does not go back', async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  await caret(page, 'entry');
+  await page.waitForTimeout(700); // An undo step of its own.
+  await page.keyboard.type(' typed last');
+  await caret(page, 'start');
+  await marker(page, 1).click();
+  await expect(notice(page)).toBeVisible();
+  const there = await scrolled(page);
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(entries(page).first()).toHaveText('The source of the claim');
+  expect(await entryWithCursor(page)).toBe('The source of the claim');
+  expect(Math.abs((await scrolled(page)) - there)).toBeLessThan(40);
+  await expect(notice(page)).toBeVisible();
+});
+
+test('the notice stands clear of the bars in a narrow window and at twice the text size', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  /** How much of a box, by its top and height, the notice lies on. */
+  const lies = (box: { y: number; height: number }, on: { y: number; height: number }) =>
+    Math.max(0, Math.min(box.y + box.height, on.y + on.height) - Math.max(box.y, on.y));
+  /** The line of the cursor, in the window. */
+  const cursorLine = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: {
+          view: { coordsAtPos(position: number): { top: number; bottom: number } };
+          state: { selection: { head: number } };
+        };
+      };
+      const { top, bottom } = view.editor.view.coordsAtPos(view.editor.state.selection.head);
+      return { y: top, height: bottom - top };
+    });
+  // Typed into only after the enlarged pass: a longer entry would no longer fit such a window beside the notice.
+  for (const [width, height, size, typed] of [
+    [320, 640, '200%', false],
+    [320, 640, '100%', true],
+    [1100, 640, '100%', true],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((percent) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`html { font-size: ${percent}; }`);
+      document.adoptedStyleSheets = [sheet];
+    }, size);
+    await caret(page, 'start');
+    await marker(page, 1).click();
+    await expect(notice(page)).toBeVisible();
+    const box = (await notice(page).boundingBox())!;
+    expect(box.x, size).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, size).toBeLessThanOrEqual(width);
+    const bar = (await page.getByRole('banner').boundingBox())!;
+    expect(box.y, size).toBeGreaterThanOrEqual(bar.y + bar.height);
+    // Over the status line at the foot, not on it.
+    const line = (await page.locator('#status-line').boundingBox())!;
+    expect(box.y + box.height, size).toBeLessThanOrEqual(line.y);
+    await expect(goBack(page)).toBeInViewport({ ratio: 1 });
+    // Nor on the entry gone to, nor on the line of the cursor (WCAG 2.4.11), also as more is written there.
+    expect(lies(box, (await entries(page).first().boundingBox())!), `${width} ${size}, the entry`).toBe(0);
+    expect(lies(box, await cursorLine()), `${width} ${size}, the cursor`).toBe(0);
+    if (typed) {
+      await page.keyboard.type(' and so on, and on');
+      await expect
+        .poll(
+          async () => lies((await notice(page).boundingBox())!, await cursorLine()),
+          `${width} ${size}, typed`,
+        )
+        .toBe(0);
+    }
+    await goBack(page).click();
+    await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  }
+});
+
+/** A second writer of the same account, on the document the first has open. */
+async function joined(browser: Browser, page: Page, person: Person) {
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto('/sign-in');
+  await signIn(other, person);
+  await expect(other.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await other.goto(page.url());
+  await inSync(other);
+  return { context, other };
+}
+
+/** Where the cursor is, by the block that holds it, which what others write does not change. */
+const cursorIn = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        state: { selection: { $anchor: { parent: { textContent: string }; parentOffset: number } } };
+      };
+    };
+    const { $anchor } = view.editor.state.selection;
+    return [$anchor.parent.textContent, $anchor.parentOffset];
+  });
+
+test('a link of the contents list is followed as a marker is: the notice, and Go back', async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.type('Opening');
+  await insert(page, `<nav class="ekd-toc"></nav>${linesOfText}<h2>Far heading</h2>${linesOfText}`);
+  const link = page
+    .getByRole('navigation', { name: 'Table of contents' })
+    .getByRole('link', { name: 'Far heading' });
+  const heading = text(page).getByRole('heading', { name: 'Far heading' });
+  await caret(page, 'end');
+  const from = { selection: await selectionNow(page), scroll: await scrolled(page) };
+
+  await link.click();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(notice(page)).toContainText(NOTICE);
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect.poll(() => scrolled(page)).toBeLessThanOrEqual(from.scroll + 2);
+  expect(await scrolled(page)).toBeGreaterThanOrEqual(from.scroll - 2);
+  expect(await selectionNow(page)).toEqual(from.selection);
+
+  // By the keyboard: the link has the focus again after Go back.
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(text(page)).toBeFocused();
+  await expect(goBack(page)).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await expect(goBack(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+});
+
+test('Go back holds while another writer types above, and where the other has deleted the marker', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const person = await enter(page);
+  await writeWithFootnote(page);
+  const { context, other } = await joined(browser, page, person);
+
+  await caret(page, 'end');
+  const left = { cursor: await cursorIn(page), top: await markerTop(page) };
+  await marker(page, 1).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { insertContentAt(position: number, html: string): boolean } };
+    };
+    view.editor.commands.insertContentAt(0, '<p>Typed above</p><p>And again</p>');
+  });
+  await expect(text(page)).toContainText('And again');
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  // By the marker: it stands where it stood in the window, though two paragraphs went in above it.
+  await expect.poll(async () => Math.abs((await markerTop(page)) - left.top)).toBeLessThan(3);
+  expect(await cursorIn(page)).toEqual(left.cursor);
+
+  // The marker taken out by the other in between: the page goes to the height it was at, and the cursor to where
+  // the marker stood.
+  const height = await scrolled(page);
+  await marker(page, 1).click();
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (node: { type: { name: string }; nodeSize: number }, pos: number) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'footnoteReference') {
+        view.editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize });
+      }
+    });
+  });
+  await expect(marker(page)).toHaveCount(0);
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect.poll(async () => Math.abs((await scrolled(page)) - height)).toBeLessThan(3);
+  // One place back: the marker stood before the cursor, and is gone.
+  expect(await cursorIn(page)).toEqual([left.cursor[0], Number(left.cursor[1]) - 1]);
+  await expect(text(page)).toBeFocused();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('Alt+F10 goes to the toolbar over a selection and to the controls of a block before the notice', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  await caret(page, 'end');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('cell');
+  await caret(page, 'start');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(marker(page, 1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toBeVisible();
+
+  // Over a selection in a paragraph: the formatting toolbar.
+  await caret(page, 'start');
+  for (let along = 0; along < 3; along += 1) await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.getByRole('toolbar')).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await expect(page.locator('[role="toolbar"] :focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(text(page)).toBeFocused();
+
+  // In a block with controls of its own: those.
+  await text(page).locator('td').first().click();
+  await page.keyboard.press('Alt+F10');
+  await expect(text(page)).not.toBeFocused();
+  await expect(goBack(page)).not.toBeFocused();
+  await page.keyboard.press('Escape');
+
+  // Where neither answers: Go back.
+  await caret(page, 'end');
+  await page.keyboard.press('Alt+F10');
+  await expect(goBack(page)).toBeFocused();
 });

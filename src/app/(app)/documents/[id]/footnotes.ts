@@ -188,6 +188,25 @@ export function entryOf(doc: PMNode, id: string): { pos: number; node: PMNode } 
   return found ? { pos: found.pos, node: found.node } : null;
 }
 
+/** A footnote as the margin view repeats it (register D651): its identifier, its number, and its words, plain. */
+export interface MarginNote {
+  id: string;
+  number: number;
+  text: string;
+}
+
+/** Each footnote that has a marker and an entry, in the order of the markers; a line break of an entry is kept. */
+export function marginNotes(doc: PMNode): MarginNote[] {
+  const words = new Map<unknown, string>();
+  for (const { id, node } of entriesOf(doc)) {
+    if (!words.has(id)) words.set(id, node.textBetween(0, node.content.size, undefined, '\n'));
+  }
+  return [...numbering(doc)].flatMap(([id, number]) => {
+    const text = words.get(id);
+    return text === undefined ? [] : [{ id, number, text }];
+  });
+}
+
 // What a pasted marker's entry is made with. A marker that is pasted is a new footnote with a new
 // identifier (`transformPasted`), and its entry holds the words of the one it was copied from; the words
 // wait here, by the new identifier, until the list is made, which takes them.
@@ -344,10 +363,16 @@ export function insertingFootnote(
  * goes to the end of the entry, and the entry is scrolled to; where it cannot,
  * the entry is scrolled to and takes the focus, so that what it holds is read.
  */
-export function followMarker(editor: Editor, id: unknown): boolean {
+export function followMarker(editor: Editor, id: unknown, keyboard = false): boolean {
   if (!isFootnoteId(id)) return false;
   const entry = entryOf(editor.state.doc, id);
   if (!entry) return false;
+  // Before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
+  sayFollowing(editor, {
+    keyboard,
+    link: () => editor.view.dom.querySelector<HTMLElement>(`a[role="doc-noteref"][href="#footnote-${id}"]`),
+    target: () => editor.view.dom.querySelector(`#footnote-${id}`),
+  });
   if (editor.isEditable) {
     editor
       .chain()
@@ -361,8 +386,23 @@ export function followMarker(editor: Editor, id: unknown): boolean {
     dom.scrollIntoView({ block: 'center' });
     if (!editor.isEditable) dom.focus({ preventScroll: true });
   }
-  markTarget(editor, id);
+  // No wash at all where less motion is asked for.
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) markTarget(editor, id);
   return true;
+}
+
+/** Said on the editor's element when a link of the text (a marker, a contents entry) is about to be followed. */
+export const FOLLOWING = 'ekdotico-following';
+export interface Following {
+  /** Followed by the keyboard or by a screen reader, and not by the pointer. */
+  keyboard: boolean;
+  /** The link followed, as it stands now: what others write draws the text again. Null where it is gone. */
+  link: () => HTMLElement | null;
+  /** Where it leads: the footnote's entry, or the heading. */
+  target: () => Element | null;
+}
+export function sayFollowing(editor: Editor, following: Following) {
+  editor.view.dom.dispatchEvent(new CustomEvent<Following>(FOLLOWING, { detail: following }));
 }
 
 /** How long the entry a reader has jumped to keeps `data-footnote-target`, the package's wash that fades. */
@@ -423,7 +463,8 @@ export function markerView({
   dom.append(link);
   link.addEventListener('click', (event) => {
     event.preventDefault();
-    followMarker(editor, id);
+    // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
+    followMarker(editor, id, event.detail === 0);
   });
   const draw = (given: PMNode, decorations: readonly Decoration[]) => {
     id = given.attrs.id;

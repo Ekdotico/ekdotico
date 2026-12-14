@@ -767,7 +767,7 @@ test('the toolbar shows every tool from 760px and categories under it, and a win
     (window as unknown as { before: unknown }).before = (element as unknown as { editor: unknown }).editor;
   });
 
-  for (const width of [760, 759, 760, 460, 459, 375, 320, 1280]) {
+  for (const width of [760, 759, 760, 460, 459, 375, 320, 1099, 1100, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await rowShows(page, width >= 760 ? EVERY_TOOL : CATEGORIES, `at ${width}`);
     await expect.poll(() => overhang(page), `at ${width}`).toBeLessThanOrEqual(0.5);

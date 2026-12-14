@@ -1,0 +1,97 @@
+/* The margin view (./margin-view.tsx; register D651): the sidenotes of the prototype /4, in the package's tokens.
+   The margin itself is the design package's (`--ekd-sheet-margin`, ./editor.module.css). The literals are /4's
+   measures, which grow with the interface (`--scale`): the gap from the text to the column (3rem) and the column
+   (10.25rem). `--margin-hang` is what the surface keeps beyond the text for a writer (./editor.module.css).
+
+   It is drawn on a screen where the sheet has its margin (the same query as ./editor.module.css), so that it
+   never stands without room, and widens the page, when the component has not yet heard of a change. */
+
+.margin {
+  display: none;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: calc(100% - var(--margin-hang, 0px) + 3rem * var(--scale));
+  inline-size: calc(10.25rem * var(--scale));
+  block-size: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-snug);
+}
+
+@media screen and (min-width: 68.75em) {
+  .margin {
+    display: block;
+  }
+}
+
+.note {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: first baseline;
+  column-gap: 0.25em;
+  /* The least space to the next: read by the placing, not laid out. */
+  margin-block-end: var(--sp-2);
+  color: var(--fg-1);
+  cursor: pointer;
+}
+
+/* Not yet placed, or its marker not drawn. */
+.note:not([data-placed]) {
+  visibility: hidden;
+}
+
+.note:hover,
+.note[data-pointed] {
+  color: var(--accent);
+}
+
+/* The number as its marker's ink and the list's figures (old-style) say it. */
+.number {
+  color: var(--accent);
+  font-weight: var(--fw-semi);
+  font-variant-numeric: oldstyle-nums tabular-nums;
+}
+
+.strut {
+  display: inline-block;
+  block-size: 0;
+  inline-size: 0;
+}
+
+.words {
+  min-inline-size: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  text-wrap: pretty;
+}
+
+/* From the marker to its sidenote, while the marker or the sidenote is pointed at. It appears at once: nothing
+   on the page moves. */
+.leader {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .leader {
+    stroke: CanvasText;
+  }
+}
+
+/* Switched off: the sidenotes and the leader go, and the text takes the margin (./editor.module.css). */
+:global(:root[data-notes-hidden]) .margin {
+  display: none;
+}

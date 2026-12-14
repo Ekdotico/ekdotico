@@ -74,7 +74,7 @@ import { BLOCK_CONTROLS, BlockControls, Editable } from './block-controls.tsx';
 import { useBlockPlace } from './block-place.ts';
 import { codeBlockName } from '../../../../lib/editor/block-names.ts';
 import styles from './editor.module.css';
-import { ENTRY, ENTRY_PROMPT, Footnotes, MARKER, TrailingParagraph } from './footnotes.ts';
+import { ENTRY, ENTRY_PROMPT, Footnotes, MARKER, TrailingParagraph, sayFollowing } from './footnotes.ts';
 import { keptCursor } from './kept-cursor.ts';
 import { ImageBlockView, ImageUpload } from './images.tsx';
 import { MarkdownInput } from './input-rules.ts';
@@ -307,6 +307,19 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
 
   function go(event: React.MouseEvent, pos: number) {
     event.preventDefault();
+    // Said before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
+    const link = event.currentTarget as HTMLElement;
+    const list = link.closest('nav');
+    const at = [...(list?.querySelectorAll('a') ?? [])].indexOf(link as HTMLAnchorElement);
+    const to = editor.view.nodeDOM(pos) as HTMLElement | null;
+    if (to) {
+      sayFollowing(editor, {
+        // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
+        keyboard: event.detail === 0,
+        link: () => (link.isConnected ? link : (list?.querySelectorAll('a')[at] ?? null)),
+        target: () => to,
+      });
+    }
     if (editor.isEditable)
       editor
         .chain()
