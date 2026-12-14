@@ -115,6 +115,43 @@
   border-block-end: 1px solid var(--rule);
 }
 
+/* A reader's tip (reader-tip.tsx), drawn as the design package draws a tooltip, by its tokens: the ink as the
+   ground, the surface's colour as the words. It takes no pointer, so a press under it reaches the text. It
+   fades in, and nothing else moves. */
+.tip {
+  position: fixed;
+  z-index: 1000;
+  inline-size: max-content;
+  max-inline-size: min(calc(22rem * var(--scale)), calc(100vw - 2 * var(--sp-2)));
+  padding: calc(6px * var(--scale)) calc(10px * var(--scale)) calc(7px * var(--scale));
+  background: var(--fg-1);
+  color: var(--bg-surface);
+  /* Takes no room; in forced colours it is the box's edge. */
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-snug);
+  text-wrap: pretty;
+  pointer-events: none;
+  animation: tip-in var(--dur-base) var(--ease-crisp);
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip {
+    animation: none;
+  }
+}
+
 /* On paper: the title, the mark and the text. */
 @media print {
   .working {
@@ -132,6 +169,7 @@
   .working > .workingEnd,
   .hint,
   .reader,
+  .tip,
   .picker {
     display: none;
   }

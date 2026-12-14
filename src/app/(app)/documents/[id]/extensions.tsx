@@ -78,7 +78,7 @@ import { ENTRY, ENTRY_PROMPT, Footnotes, MARKER, TrailingParagraph } from './foo
 import { keptCursor } from './kept-cursor.ts';
 import { ImageBlockView, ImageUpload } from './images.tsx';
 import { MarkdownInput } from './input-rules.ts';
-import { Shortcuts } from './shortcuts.ts';
+import { Shortcuts, TabStop } from './shortcuts.ts';
 import { SlashPalette } from './slash-palette.tsx';
 import { limitRefusal, overLimits } from './block-limits.ts';
 import { CODE_NOT_COLOURED, codeColours } from './code-colours.ts';
@@ -1854,6 +1854,7 @@ export function extensions(
     ...(reads || !awareness ? [] : [Cursors.configure({ awareness })]),
     Closed.configure({ noRoom }),
     Shortcuts,
+    TabStop,
     MarkdownInput,
     SlashPalette,
   ];

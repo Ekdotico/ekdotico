@@ -30,6 +30,8 @@ import { TABLE_PAST_BOUNDS, heldTitle, overLimits } from './block-limits.ts';
 import styles from './editor.module.css';
 import { InsertButton } from './insert-button.tsx';
 import { readerLine } from './reader-line.ts';
+import { ReaderTip } from './reader-tip.tsx';
+import { TAB_HINT } from './shortcuts.ts';
 import { BLOCK_CONTROLS, Editable, SLASH_HINT, copyText, extensions } from './extensions.tsx';
 import { IMAGE_TEXT } from './images.tsx';
 import { MARKDOWN_INPUT } from './input-rules.ts';
@@ -189,7 +191,8 @@ function Heard({
 // shorter, and the one a writer needs first.
 const KEYS =
   SLASH_HINT +
-  ' Alt+F10 moves from the text to the formatting toolbar when text is selected. When no text is selected, Alt+F10 moves to the controls of the block that holds the cursor. Escape returns to the text.';
+  ' Alt+F10 moves from the text to the formatting toolbar when text is selected. When no text is selected, Alt+F10 moves to the controls of the block that holds the cursor. Escape returns to the text. ' +
+  TAB_HINT;
 
 /**
  * The controls of the innermost block round the cursor that has any.
@@ -231,6 +234,7 @@ function Text({
   editable,
   reads,
   role,
+  clearing,
   onEditor,
   onUnshown,
   onUnrepairable,
@@ -247,6 +251,8 @@ function Text({
   reads: boolean;
   /** The role of the account on the document now, named to a reader (F10). */
   role: DocumentRole;
+  /** A clearing is under way, which takes the editing from every role and says so itself (FR-AU-91). */
+  clearing: boolean;
   /** Told that the document cannot be built here: the text goes, and the page says so. */
   onUnshown: () => void;
   /** Told that a repair was not written because it would pass 5 MB: the text is read-only (D180). */
@@ -470,6 +476,8 @@ function Text({
           {editor ? <SlashPaletteList editor={editor} /> : null}
           {/* After the text in the Tab order: Tab from the text reaches it. Not for a person who can only read. */}
           {editor && editable && !reads ? <InsertButton editor={editor} surface={surface} /> : null}
+          {/* A reader by role: a clearing has its own statement. */}
+          {editor && reads && !clearing ? <ReaderTip editor={editor} role={role} /> : null}
           {/* D646: drawn in the status line at the foot of the window. */}
           {editor ? <StatusCounts editor={editor} /> : null}
         </div>
@@ -766,6 +774,7 @@ function OpenDocument({
           editable={mayEdit && state.phase !== 'lost' && state.phase !== 'held' && !unrepaired}
           reads={!mayEdit}
           role={state.notice?.role ?? state.permissions?.role ?? openedAs}
+          clearing={deletedOn !== null}
           onEditor={keep}
           onUnshown={fail}
           onUnrepairable={unrepairable}

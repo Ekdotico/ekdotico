@@ -50,6 +50,13 @@ describe('opening the palette from the Insert control (FR-ED-10)', () => {
     expect(slashPalette(editor.state).open).toBe(true);
   });
 
+  it('adds a space after a tab, which is not the space the list asks for', () => {
+    const editor = editorOf([paragraph('word\t')], 6);
+    expect(openSlashPalette(editor)).toBe(true);
+    expect(editor.state.doc.textContent).toBe('word\t /');
+    expect(slashPalette(editor.state).open).toBe(true);
+  });
+
   it('opens it at the start of a block that holds text, as a typed slash does there', () => {
     const editor = editorOf([paragraph('word')], 1);
     expect(openSlashPalette(editor)).toBe(true);

@@ -351,7 +351,8 @@ export function openSlashPalette(editor: Editor): boolean {
   const $at = state.doc.resolve(at);
   if (!$at.parent.isTextblock || $at.parent.type.spec.code) return false;
   const before = $at.parent.textBetween(Math.max(0, $at.parentOffset - 1), $at.parentOffset);
-  const spaced = $at.parentOffset === 0 || /\s/u.test(before);
+  // As the list's own trigger counts a space (`slashQuery`): after a tab one is added.
+  const spaced = $at.parentOffset === 0 || before === ' ';
   const typed = spaced ? '/' : ' /';
   // A step of its own for the `/`, as a typed one is (`typesSlash`).
   const tr = state.tr;
@@ -448,8 +449,8 @@ function putting(state: EditorState, range: Range, node: PMNode): Transaction {
  * on Escape itself, after this.
  */
 function key(editor: Editor, view: EditorView, event: OptionListKeyEvent): boolean {
-  // Tab closes the list and then does what it does in the text: it leaves the
-  // text, or indents a list item. A list of more than eight rows scrolls, and
+  // Tab closes the list and then does what it does in the text: it writes a tab in a paragraph,
+  // indents a list item, moves between cells, or leaves the text. A list of more than eight rows scrolls, and
   // Chromium makes a scroller a stop of Tab; the focus would go into the list,
   // which goes when the text loses the focus, and be left on nothing. (A
   // stopgap: the list itself should be no stop, which is the package's to say.)
