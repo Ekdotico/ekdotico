@@ -351,7 +351,8 @@ export function openSlashPalette(editor: Editor): boolean {
   const $at = state.doc.resolve(at);
   if (!$at.parent.isTextblock || $at.parent.type.spec.code) return false;
   const before = $at.parent.textBetween(Math.max(0, $at.parentOffset - 1), $at.parentOffset);
-  const spaced = $at.parentOffset === 0 || /\s/u.test(before);
+  // As the list's own trigger counts a space (`slashQuery`): after a tab one is added.
+  const spaced = $at.parentOffset === 0 || before === ' ';
   const typed = spaced ? '/' : ' /';
   // A step of its own for the `/`, as a typed one is (`typesSlash`).
   const tr = state.tr;

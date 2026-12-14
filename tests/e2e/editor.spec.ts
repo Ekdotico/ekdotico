@@ -1147,7 +1147,6 @@ test('the keyboard shortcuts of the requirement act, and the others the library 
 const written = (blocks: Locator) =>
   blocks.evaluateAll((elements) => elements.map((element) => element.textContent));
 
-/** How wide the first tab in the block is drawn, in ems of its own text. */
 /**
  * How far the first tab in `block`, at the start of its line, is from Domico's stop: two ems of the text itself. The
  * stop is set on the writing surface and inherited as a length, so it is the same in a heading as in a paragraph.
@@ -1165,6 +1164,25 @@ const tabOffStop = (block: Locator) =>
       return Math.abs(range.getBoundingClientRect().width - stop);
     }
     return Infinity;
+  });
+
+/** Selects from one position of the document to another, and reads where the selection is. */
+const select = (doc: Locator, from: number, to: number) =>
+  doc.evaluate(
+    (element, range) => {
+      const { editor } = element as unknown as {
+        editor: { commands: { setTextSelection(range: { from: number; to: number }): boolean } };
+      };
+      editor.commands.setTextSelection(range);
+    },
+    { from, to },
+  );
+const selected = (doc: Locator) =>
+  doc.evaluate((element) => {
+    const { editor } = element as unknown as {
+      editor: { state: { selection: { from: number; to: number } } };
+    };
+    return [editor.state.selection.from, editor.state.selection.to];
   });
 
 /** A second browser of the same account, on the same document. */
@@ -1325,6 +1343,47 @@ test('Tab in each kind of block: a paragraph takes a tab, a list indents, a tabl
   await expect(doc.locator('pre code')).toHaveText('a = 1');
 });
 
+test('Tab over a selection writes nothing and keeps it, and Escape and then Tab still leaves', async ({
+  page,
+}) => {
+  await enter(page);
+  await openNew(page);
+  const doc = text(page);
+  const blocks = doc.locator(':scope > p');
+  await doc.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Plain words here');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second line');
+  const stored = ['\tPlain words here', 'Second line'];
+  await expect.poll(() => written(blocks)).toEqual(stored);
+
+  // A word of one paragraph, and then from it into the next.
+  for (const [from, to] of [
+    [8, 13],
+    [8, 26],
+  ] as const) {
+    await select(doc, from, to);
+    await page.keyboard.press('Tab');
+    await expect(doc).toBeFocused();
+    expect(await selected(doc)).toEqual([from, to]);
+    expect(await written(blocks)).toEqual(stored);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Tab');
+    await expect(doc).not.toBeFocused();
+    expect(await selected(doc)).toEqual([from, to]);
+    expect(await written(blocks)).toEqual(stored);
+    await doc.focus();
+    await focusSettled(page);
+  }
+
+  // Shift+Tab over two paragraphs takes no tab out of the first: it leaves the text, as with none to take.
+  await select(doc, 8, 26);
+  await page.keyboard.press('Shift+Tab');
+  await expect(doc).not.toBeFocused();
+  expect(await written(blocks)).toEqual(stored);
+});
+
 test('Escape and then Tab moves the focus out of the text, from a list and a table too, and any other key ends that', async ({
   page,
 }) => {
@@ -1338,6 +1397,20 @@ test('Escape and then Tab moves the focus out of the text, from a list and a tab
   const after = page.getByRole('button', { name: 'Insert a block' });
   await doc.focus();
   await page.keyboard.type('Words');
+
+  // Alt+F10 to the toolbar and Escape back: that Escape is the toolbar's, and the Tab after it does not leave.
+  await select(doc, 1, 6);
+  await expect(page.getByRole('toolbar')).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await expect(doc).not.toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(doc).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  expect(await selected(doc)).toEqual([1, 6]);
+  expect(await written(first)).toEqual(['Words']);
+  // The cursor alone, at the end of the word again.
+  await select(doc, 6, 6);
 
   await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
@@ -1402,6 +1475,21 @@ test('Escape and then Tab moves the focus out of the text, from a list and a tab
   await page.keyboard.press('Tab');
   await expect(doc).not.toBeFocused();
   await expect(doc.locator('td').first()).toHaveText('a');
+
+  // The same from a callout's controls, which Alt+F10 reaches from a cursor alone: after their Escape, Tab writes.
+  await page.goto('/');
+  await openNew(page);
+  await doc.focus();
+  await page.keyboard.type('/callout');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('note');
+  await page.keyboard.press('Alt+F10');
+  await expect(doc).not.toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(doc).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(doc).toBeFocused();
+  await expect.poll(() => written(doc.locator('aside.callout p'))).toEqual(['note\t']);
 });
 
 test('the Markdown input of the requirement converts as it is typed, and nothing else does', async ({
@@ -2467,6 +2555,33 @@ test('the slash palette: Tab, the cursor inside the command and out of it, and o
       .last()
       .evaluate((element) => element.textContent),
   ).toBe('## ');
+});
+
+// The whole list scrolls, and a scroller is a stop of Tab in Chromium: it closes before the browser looks for
+// the next stop. A heading is a block where Tab still leaves the text.
+test('in a heading, Tab leaves the text with the whole slash list open, and never goes into the list', async ({
+  page,
+}) => {
+  await enter(page);
+  await openNew(page);
+  const doc = text(page);
+  await page.evaluate(() => {
+    const seen = window as unknown as { inList: boolean };
+    seen.inList = false;
+    document.addEventListener('focusin', (event) => {
+      if ((event.target as Element).closest('[role="listbox"]')) seen.inList = true;
+    });
+  });
+  await doc.focus();
+  await page.keyboard.type('# /');
+  await expect(doc.locator('h2')).toHaveText('/');
+  await expect(rows(page)).toHaveCount(LISTED.length);
+  expect(await palette(page).evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(palette(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Insert a block' })).toBeFocused();
+  await expect(doc.locator('h2')).toHaveText('/');
+  expect(await page.evaluate(() => (window as unknown as { inList: boolean }).inList)).toBe(false);
 });
 
 test('the slash palette does not open in the read-only state, and one that is open closes', async ({
@@ -5213,8 +5328,8 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
   expect(await said()).toBe(1);
   await expect(tip).toHaveCount(0, { timeout: 10_000 });
 
-  // A key that would write, and one that would delete.
-  for (const key of ['a', 'Backspace', 'Enter']) {
+  // A key that would write, and one that would delete, with Ctrl or Cmd too, and paste in either case.
+  for (const key of ['a', 'Backspace', 'Enter', 'ControlOrMeta+Backspace', 'ControlOrMeta+Shift+V']) {
     await theirs.mouse.click(2, 300);
     await doc.focus();
     await theirs.keyboard.press(key);
@@ -5222,6 +5337,19 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
     await theirs.mouse.click(2, 300);
     await expect(tip, key).toHaveCount(0);
   }
+  // It stays through the scroll of an element, which is not the page's, and through the event of a scroll that
+  // moved nothing since it was put there, as the one of the text's focus arrives. Escape takes it away.
+  await doc.focus();
+  await theirs.keyboard.press('a');
+  await expect(tip).toBeVisible();
+  await doc.evaluate((element) => element.dispatchEvent(new Event('scroll')));
+  await theirs.evaluate(() => window.dispatchEvent(new Event('scroll')));
+  await theirs.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(tip).toHaveCount(1);
+  await theirs.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
   // Not Space, which a reader scrolls with, nor a key that moves; nor a selection, which is for copying.
   await doc.focus();
   await theirs.keyboard.press(' ');
@@ -5257,6 +5385,47 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
     }
   }
   await expectNoSidewaysScroll(theirs);
+
+  // With the cursor's line scrolled out of sight, the tip stands inside what can be seen, on the text's column:
+  // under the top bar when the line is above, and over the status line when it is below.
+  await theirs.setViewportSize({ width: 1280, height: 500 });
+  await theirs.emulateMedia({ reducedMotion: 'reduce' });
+  await paste(page, '<p>One more line of the house.</p>'.repeat(30));
+  await expect.poll(() => doc.locator(':scope > p').count()).toBeGreaterThan(30);
+  await theirs.evaluate(() => window.scrollTo(0, 0));
+  await second.click({ position: { x: 60, y: 8 } });
+  for (const [where, to] of [
+    ['above', 100_000],
+    ['below', 0],
+  ] as const) {
+    if (where === 'below') {
+      await theirs.evaluate(() => window.scrollTo(0, 100_000));
+      await doc
+        .locator(':scope > p')
+        .last()
+        .click({ position: { x: 60, y: 8 } });
+    }
+    await theirs.evaluate((top) => window.scrollTo(0, top), to);
+    await theirs.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    // Gone by the page's scroll, and not by its own time, which is longer than this wait.
+    await expect(tip).toHaveCount(0, { timeout: 1000 });
+    await doc.evaluate((element) => element.focus({ preventScroll: true }));
+    await theirs.keyboard.press('a');
+    await expect(tip, where).toBeVisible();
+    const box = async (each: Locator) => (await each.boundingBox())!;
+    const shown = await box(tip);
+    const column = await box(doc);
+    const bar = await box(theirs.locator('header[data-page-bar]'));
+    const row = await box(theirs.locator('[data-working-row]'));
+    const foot = await box(theirs.locator('#status-line'));
+    expect(shown.y, where).toBeGreaterThanOrEqual(bar.y + bar.height);
+    if (row.y <= bar.y + bar.height) expect(shown.y, where).toBeGreaterThanOrEqual(row.y + row.height);
+    expect(shown.y + shown.height, where).toBeLessThanOrEqual(foot.y);
+    expect(Math.abs(shown.x + shown.width / 2 - (column.x + column.width / 2)), where).toBeLessThan(1);
+    await theirs.mouse.click(2, 300);
+  }
 
   // A person who can edit is told nothing of the kind.
   await text(page).locator(':scope > p').nth(1).click();

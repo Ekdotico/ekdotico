@@ -131,25 +131,25 @@ export const TabStop = Extension.create({
       // A list item never takes a tab (FR-ED-13: there Tab indents). It is asked first, so where it comes
       // here the item cannot be indented: the key is taken and does nothing, and the focus stays.
       //
-      // Not over a selection of more than one block, or of a thing selected
-      // whole: one press would take all of it away. The key does there what it
-      // did before.
+      // Over a selection that begins in a paragraph that takes a tab, over several
+      // blocks too, the key is taken as well and writes nothing: a tab would take
+      // the selection's place, and leaving the text is Escape's to ask. A thing
+      // selected whole keeps what the key did there.
       Tab: (state, dispatch) => {
         const { selection } = state;
-        const { $from, $to } = selection;
+        const { $from } = selection;
         if ($from.parent.type.name === 'paragraph' && holder($from) === 'list') return true;
-        if (!(selection instanceof TextSelection) || !$from.sameParent($to) || !takesTab($from)) {
-          return false;
-        }
-        dispatch?.(state.tr.insertText('\t').scrollIntoView());
+        if (!(selection instanceof TextSelection) || !takesTab($from)) return false;
+        if (selection.empty) dispatch?.(state.tr.insertText('\t').scrollIntoView());
         return true;
       },
       // The tab just before the cursor, else the one the block begins with.
-      // With none, the key does what it did before: the focus leaves the text.
+      // With none, or over several blocks, the key does what it did before: the
+      // focus leaves the text.
       'Shift-Tab': (state, dispatch) => {
-        const { $from, empty } = state.selection;
+        const { $from, $to, empty } = state.selection;
         const block = $from.parent;
-        if (!takesTab($from)) return false;
+        if (!takesTab($from) || !$from.sameParent($to)) return false;
         const before = empty && $from.nodeBefore?.text?.endsWith('\t');
         // Of the first node and not of `textContent`, which passes over a footnote's marker.
         const first = block.firstChild?.text?.startsWith('\t');

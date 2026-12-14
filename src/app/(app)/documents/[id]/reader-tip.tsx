@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DocumentRole } from '../../../../lib/documents/permissions.ts';
 import styles from './editor.module.css';
 import { readerTip } from './reader-line.ts';
+import { SCROLL_THRESHOLD } from './status-room.ts';
 
 const SHOWN_MS = 3200;
 /** The least distance from the window's edge, and from the line: the design package's tooltip's own. */
@@ -24,10 +25,12 @@ const CONTROL = 'a, button, input, select, textarea, label';
 type At = { x: number; top: number; bottom: number };
 
 /** A key that would write or delete. Not Space, which a reader presses to scroll on. */
-const writes = ({ key, metaKey, ctrlKey }: KeyboardEvent) =>
-  metaKey || ctrlKey
-    ? key === 'v' || key === 'x'
-    : (key.length === 1 && key !== ' ') || key === 'Enter' || key === 'Backspace' || key === 'Delete';
+const writes = ({ key, metaKey, ctrlKey }: KeyboardEvent) => {
+  if (key === 'Enter' || key === 'Backspace' || key === 'Delete') return true;
+  // With Cmd or Ctrl only paste and cut write. In either case: Shift and Caps Lock give the capital.
+  if (metaKey || ctrlKey) return ['v', 'x'].includes(key.toLowerCase());
+  return key.length === 1 && key !== ' ';
+};
 
 export function ReaderTip({ editor, role }: { editor: Editor; role: DocumentRole }) {
   const [at, setAt] = useState<At | null>(null);
@@ -37,6 +40,12 @@ export function ReaderTip({ editor, role }: { editor: Editor; role: DocumentRole
     const listening = new AbortController();
     const { signal } = listening;
     const hide = () => setAt(null);
+    /** Where the page stood when the tip was last put on it. */
+    let stood = 0;
+    const show = (next: At) => {
+      stood = window.scrollY;
+      setAt(next);
+    };
     /** The text, or a place in it: not a control that stands in it. */
     const inText = (node: EventTarget | null) =>
       !editor.isDestroyed &&
@@ -59,7 +68,7 @@ export function ReaderTip({ editor, role }: { editor: Editor; role: DocumentRole
             if (moved || getSelection()?.toString()) return hide();
             const found = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
             const line = found ? editor.view.coordsAtPos(found.pos) : null;
-            setAt({
+            show({
               x: event.clientX,
               top: line?.top ?? event.clientY,
               bottom: line?.bottom ?? event.clientY,
@@ -75,6 +84,7 @@ export function ReaderTip({ editor, role }: { editor: Editor; role: DocumentRole
     document.addEventListener(
       'keydown',
       (event) => {
+        if (event.key === 'Escape') return hide();
         // The text has the focus, or nothing has and the selection is in the text.
         const here =
           event.target === editor.view.dom ||
@@ -82,27 +92,43 @@ export function ReaderTip({ editor, role }: { editor: Editor; role: DocumentRole
         if (!here || !writes(event)) return;
         // By the editor's own place in the text, which it keeps while it cannot be edited.
         const caret = editor.view.coordsAtPos(editor.state.selection.head);
-        setAt({ x: caret.left, top: caret.top, bottom: caret.bottom });
+        show({ x: caret.left, top: caret.top, bottom: caret.bottom });
       },
       { capture: true, signal },
     );
-    window.addEventListener('scroll', hide, { capture: true, passive: true, signal });
+    // The page's own scroll; an element's does not reach the window. Only where the page has moved since the
+    // tip was put on it: the event of an earlier scroll, such as the one that brings the focused text into view,
+    // arrives a frame later, after the key.
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (Math.abs(window.scrollY - stood) >= SLOP) hide();
+      },
+      { passive: true, signal },
+    );
     return () => listening.abort();
   }, [editor]);
 
-  // Above the line where there is room, and else under it; inside the window; and gone after a while.
+  // Above the line where there is room, and else under it; inside what can be seen of the page, under the top
+  // bar (and the title row where it is stuck) and over the status line; and gone after a while.
   useLayoutEffect(() => {
     const box = tip.current;
     if (!at || !box) return;
     const { width, height } = box.getBoundingClientRect();
     const view = document.documentElement;
+    const clearTop = SCROLL_THRESHOLD.top;
+    const clearBottom = window.innerHeight - SCROLL_THRESHOLD.bottom;
+    // With the cursor's line out of sight, the tip stands at the nearer edge, on the text's column.
+    const unseen = at.bottom < clearTop || at.top > clearBottom;
+    const column = editor.view.dom.getBoundingClientRect();
+    const x = unseen ? column.left + column.width / 2 : at.x;
     const above = at.top - GAP - height;
-    const top = above >= MARGIN ? above : at.bottom + GAP;
-    box.style.left = `${Math.max(MARGIN, Math.min(at.x - width / 2, view.clientWidth - width - MARGIN))}px`;
-    box.style.top = `${Math.max(MARGIN, Math.min(top, window.innerHeight - height - MARGIN))}px`;
+    const top = above >= clearTop + MARGIN ? above : at.bottom + GAP;
+    box.style.left = `${Math.max(MARGIN, Math.min(x - width / 2, view.clientWidth - width - MARGIN))}px`;
+    box.style.top = `${Math.max(clearTop + MARGIN, Math.min(top, clearBottom - height - MARGIN))}px`;
     const timer = setTimeout(() => setAt(null), SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [at]);
+  }, [at, editor]);
 
   return (
     // One region, in the page throughout, that holds the words that are seen. A press while the tip stands

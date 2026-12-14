@@ -21,6 +21,41 @@ async function enter(page: Page, person = newPerson()) {
   return person;
 }
 
+// FR-ED-10: the space before a slash is an ordinary one, so after a tab the control adds it.
+test('after a tab, where Escape and then Tab lands on the control, it opens the palette', async ({
+  page,
+}) => {
+  await enter(page);
+  await shareNew(page);
+  // Back from the sharing settings to the page of the document, which shareNew opened first.
+  await page.goBack();
+  const doc = text(page);
+  await expect(doc).toBeVisible();
+  const button = page.getByRole('button', { name: NAME });
+  const line = () =>
+    doc
+      .locator(':scope > p')
+      .first()
+      .evaluate((element) => element.textContent);
+  await doc.focus();
+  await page.keyboard.type('Words');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(palette(page)).toBeVisible();
+  await expect.poll(line).toBe('Words\t /');
+  // And by the pointer, from right after the tab.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await expect.poll(line).toBe('Words\t');
+  await button.click();
+  await expect(palette(page)).toBeVisible();
+  await expect.poll(line).toBe('Words\t /');
+});
+
 test('the control is not seen at rest, appears under the pointer and on focus, and opens the palette that the slash opens', async ({
   page,
 }) => {
