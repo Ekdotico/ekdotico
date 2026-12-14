@@ -11,35 +11,24 @@
 // controls answer it: Tab from the text goes to the first marker (S20-12), and in a paragraph writes a tab.
 'use client';
 
-import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
-import {
-  absolutePositionToRelativePosition,
-  relativePositionToAbsolutePosition,
-  ySyncPluginKey,
-  type ProsemirrorBinding,
-} from '@tiptap/y-tiptap';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type * as Y from 'yjs';
 import { Button, FormFault } from '@ekdotico/domico/components';
 import pageStyles from '../../../pages.module.css';
 import styles from './editor.module.css';
 import { FOLLOWING, type Following } from './footnotes.ts';
 import { Heard } from './heard.tsx';
+import { keptNow, putBack, type Kept } from './place-left.ts';
 import { SCROLL_THRESHOLD } from './status-room.ts';
 
 // For the owner's approval (register D665).
 const WAY_BACK = 'Go back to previous position';
 const WAY_BACK_KEY = 'Alt+F10 moves to Go back.';
 const GO_BACK = 'Go back';
+/** Heard only, where the cursor could not go back to where it was. */
+const PLACE_GONE = 'The place you left no longer exists.';
 
 const SHOWN_MS = 8000;
-
-/** A selection by the shared document's own positions, which what others write does not move. */
-interface Kept {
-  anchor: Y.RelativePosition | null;
-  head: Y.RelativePosition | null;
-}
 
 /** The place left, as it was before the jump. */
 interface Left extends Following, Kept {
@@ -52,38 +41,15 @@ interface Left extends Following, Kept {
   onLink: boolean;
 }
 
-const bindingOf = (editor: Editor) =>
-  (ySyncPluginKey.getState(editor.state) as { binding: ProsemirrorBinding | null } | undefined)?.binding;
-
-function keptNow(editor: Editor): Kept {
-  const binding = bindingOf(editor);
-  const named = (position: number) =>
-    binding
-      ? (absolutePositionToRelativePosition(position, binding.type, binding.mapping) as Y.RelativePosition)
-      : null;
-  const { anchor, head } = editor.state.selection;
-  return { anchor: named(anchor), head: named(head) };
-}
-
 /** The focus back to the text. A document that cannot be edited takes none itself, so the link left has it. */
 function focusText(editor: Editor, left: Left) {
   editor.view.focus();
   if (!editor.isEditable) left.link()?.focus({ preventScroll: true });
 }
 
-/** The selection, the focus and the scroll, as they were. */
-function goBack(editor: Editor, left: Left) {
-  const binding = bindingOf(editor);
-  const at = (position: Y.RelativePosition | null) =>
-    binding && position
-      ? relativePositionToAbsolutePosition(binding.doc, binding.type, position, binding.mapping)
-      : null;
-  const anchor = at(left.anchor);
-  const head = at(left.head);
-  if (anchor !== null && head !== null) {
-    const { doc, tr } = editor.state;
-    editor.view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head))));
-  }
+/** The selection, the focus and the scroll, as they were. True where the place left is gone. */
+function goBack(editor: Editor, left: Left): boolean {
+  const gone = putBack(editor, left, left.link());
   focusText(editor, left);
   const link = left.link();
   if (left.onLink) link?.focus({ preventScroll: true });
@@ -92,6 +58,7 @@ function goBack(editor: Editor, left: Left) {
   if (link && left.linkTop !== null) {
     window.scrollBy({ top: link.getBoundingClientRect().top - left.linkTop, behavior: 'instant' });
   } else window.scrollTo({ top: left.scrollY, behavior: 'instant' });
+  return gone;
 }
 
 /**
@@ -149,6 +116,8 @@ function keepClear(editor: Editor, element: HTMLElement, target: Following['targ
 export function WayBack({ editor }: { editor: Editor }) {
   const [left, setLeft] = useState<Left | null>(null);
   const [held, setHeld] = useState({ pointer: false, focus: false });
+  /** The jump whose place was gone when Go back was pressed: it is said once the notice has left. */
+  const [lost, setLost] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const turns = useRef(0);
   /** What had the focus before the notice took it: where Escape returns it. */
@@ -158,23 +127,26 @@ export function WayBack({ editor }: { editor: Editor }) {
     const text = editor.view.dom;
     // The press on a link of the text moves the cursor to the link: the selection is kept as it stood before,
     // and the press is left alone. A press elsewhere forgets it.
-    let pressed: (Kept & { link: Element }) | null = null;
+    let pressed: { link: Element; kept: Kept } | null = null;
     const press = (event: Event) => {
       const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
-      pressed = link && text.contains(link) ? { link, ...keptNow(editor) } : null;
+      pressed = link && text.contains(link) ? { link, kept: keptNow(editor) } : null;
+    };
+    // A press that ends elsewhere, or as a drag, makes no click: what it kept is not for a later one.
+    const release = (event: Event) => {
+      if (event.type === 'dragstart' || !pressed?.link.contains(event.target as Node)) pressed = null;
     };
     const follow = (event: Event) => {
       const following = (event as CustomEvent<Following>).detail;
       const link = following.link();
-      const { anchor, head } =
-        !following.keyboard && pressed?.link === link && pressed ? pressed : keptNow(editor);
+      const kept = !following.keyboard && pressed && pressed.link === link ? pressed.kept : keptNow(editor);
       pressed = null;
+      setLost(0);
       turns.current += 1;
       setHeld({ pointer: false, focus: false });
       setLeft({
         ...following,
-        anchor,
-        head,
+        ...kept,
         turn: turns.current,
         scrollY: window.scrollY,
         linkTop: link?.getBoundingClientRect().top ?? null,
@@ -191,21 +163,35 @@ export function WayBack({ editor }: { editor: Editor }) {
       button.focus({ preventScroll: true });
     };
     window.addEventListener('mousedown', press, true);
+    window.addEventListener('mouseup', release, true);
+    window.addEventListener('dragstart', release, true);
     text.addEventListener(FOLLOWING, follow);
     text.addEventListener('keydown', key);
     return () => {
       window.removeEventListener('mousedown', press, true);
+      window.removeEventListener('mouseup', release, true);
+      window.removeEventListener('dragstart', release, true);
       text.removeEventListener(FOLLOWING, follow);
       text.removeEventListener('keydown', key);
     };
   }, [editor]);
 
-  const stays = left?.keyboard || held.pointer || held.focus;
+  // Eight seconds from the jump, and again from when the pointer comes or goes. A pointer resting on the notice
+  // holds it. A browser may not say that the pointer has left (WebKit, where the notice moves from under a still
+  // one), so it is asked once more when the time is up.
+  const stays = left?.keyboard || held.focus;
   useEffect(() => {
     if (!left || stays) return;
-    const timer = setTimeout(() => setLeft(null), SHOWN_MS);
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      timer = setTimeout(() => {
+        if (held.pointer && box.current?.matches(':hover')) wait();
+        else setLeft(null);
+      }, SHOWN_MS);
+    };
+    wait();
     return () => clearTimeout(timer);
-  }, [left, stays]);
+  }, [left, stays, held.pointer]);
 
   useLayoutEffect(() => {
     if (!left || !box.current) return;
@@ -214,7 +200,11 @@ export function WayBack({ editor }: { editor: Editor }) {
 
   return (
     <>
-      <Heard kind="way-back" words={left ? `${WAY_BACK}. ${WAY_BACK_KEY}` : ''} again={String(left?.turn)} />
+      <Heard
+        kind="way-back"
+        words={left ? `${WAY_BACK}. ${WAY_BACK_KEY}` : lost ? PLACE_GONE : ''}
+        again={String(left?.turn ?? lost)}
+      />
       {left ? (
         <div
           ref={box}
@@ -255,7 +245,7 @@ export function WayBack({ editor }: { editor: Editor }) {
                 variant="secondary"
                 size="small"
                 onClick={() => {
-                  goBack(editor, left);
+                  if (goBack(editor, left)) setLost(left.turn);
                   setLeft(null);
                 }}
               >

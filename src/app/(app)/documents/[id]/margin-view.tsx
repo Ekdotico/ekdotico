@@ -15,7 +15,7 @@ import { leaderPath, stacked } from './margin-place.ts';
 import styles from './margin.module.css';
 
 /** The width from which there is a margin, as ./editor.module.css has it: 1100px at the default text size. */
-const WIDE = '(min-width: 68.75em)';
+const WIDE = 'screen and (min-width: 68.75em)';
 /** The width of the column of sidenotes (10.25rem) at a scale of 1, by which the leader's lengths grow with it. */
 const COLUMN_PX = 164;
 
@@ -43,17 +43,19 @@ export function MarginView({
 
 let canvas: HTMLCanvasElement | null = null;
 
-/** How far the baseline of an element's font stands under the top of its own box, in pixels. */
-function ascentOf(element: Element, known: Map<string, number>): number {
-  const style = getComputedStyle(element);
-  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  let ascent = known.get(font);
+/**
+ * How far the baseline of an element's font stands under the top of its own box, in pixels. Kept by the element:
+ * its style is read once, until the window, the text's width or the fonts change.
+ */
+function ascentOf(element: Element, known: WeakMap<Element, number>): number {
+  let ascent = known.get(element);
   if (ascent === undefined) {
+    const style = getComputedStyle(element);
     canvas ??= document.createElement('canvas');
     const context = canvas.getContext('2d')!;
-    context.font = font;
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     ascent = context.measureText('x').fontBoundingBoxAscent;
-    known.set(font, ascent);
+    known.set(element, ascent);
   }
   return ascent;
 }
@@ -68,6 +70,7 @@ function place(
   column: HTMLElement,
   leader: SVGPathElement,
   pointed: string | null,
+  ascents: WeakMap<Element, number>,
 ) {
   const notes = [...column.querySelectorAll<HTMLElement>('[data-note]')];
   // A document with no footnote, or a margin that is switched off: nothing is read of the text.
@@ -81,7 +84,6 @@ function place(
   for (const link of editor.view.dom.querySelectorAll<HTMLAnchorElement>('a[role="doc-noteref"]')) {
     if (!markers.has(link.hash)) markers.set(link.hash, link);
   }
-  const ascents = new Map<string, number>();
   const gap = Number.parseFloat(getComputedStyle(notes[0]!).marginBlockEnd) || 0;
   const rows = notes.flatMap((element) => {
     const link = markers.get(`#footnote-${element.dataset.note}`);
@@ -104,7 +106,7 @@ function place(
   let end = 0;
   rows.forEach(({ element, height }, at) => {
     element.style.transform = `translateY(${tops[at]}px)`;
-    element.setAttribute('data-placed', '');
+    element.toggleAttribute('data-placed', true);
     element.toggleAttribute('data-pointed', element.dataset.note === pointed);
     end = Math.max(end, tops[at]! + height);
   });
@@ -120,6 +122,13 @@ function place(
   }
 }
 
+const same = (some: readonly MarginNote[], others: readonly MarginNote[]) =>
+  some.length === others.length &&
+  some.every((note, at) => {
+    const other = others[at]!;
+    return note.id === other.id && note.number === other.number && note.text === other.text;
+  });
+
 function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTMLDivElement | null> }) {
   const [notes, setNotes] = useState<readonly MarginNote[]>([]);
   const column = useRef<HTMLDivElement>(null);
@@ -132,10 +141,12 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
   useEffect(() => {
     let frame = 0;
     let read: PMNode | null = null;
-    let last = '[]';
+    let last: readonly MarginNote[] = [];
+    let ascents = new WeakMap<Element, number>();
+    let width = 0;
     measure.current = () => {
       if (surface.current && column.current && leader.current && !editor.isDestroyed) {
-        place(editor, surface.current, column.current, leader.current, pointed.current);
+        place(editor, surface.current, column.current, leader.current, pointed.current, ascents);
       }
     };
     // One measurement a frame, however many changes asked for it.
@@ -146,10 +157,9 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
       if (doc !== read) {
         read = doc;
         const next = marginNotes(doc);
-        const key = JSON.stringify(next);
         // Other words to draw: they are measured once they are drawn (below).
-        if (key !== last) {
-          last = key;
+        if (!same(next, last)) {
+          last = next;
           setNotes(next);
           return;
         }
@@ -160,6 +170,16 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
       frame ||= requestAnimationFrame(draw);
     };
     const changed = () => schedule.current();
+    // A transaction that moves the cursor alone moves no marker; where it changes the text's size (a block's
+    // controls), the observer below says so.
+    const written = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (transaction.docChanged) changed();
+    };
+    // The fonts, or their size, may be others now.
+    const restyled = () => {
+      ascents = new WeakMap();
+      changed();
+    };
 
     const text = editor.view.dom;
     const markerAt = (target: EventTarget | null) =>
@@ -179,22 +199,27 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
     text.addEventListener('focusout', out);
 
     // Every change of the text, this writer's or another's; its size; the window's; and the fonts as they arrive.
-    editor.on('transaction', changed);
-    const observer = new ResizeObserver(changed);
+    editor.on('transaction', written);
+    const observer = new ResizeObserver(([entry]) => {
+      // Typing changes the text's height; another text size changes its width.
+      if (entry!.contentRect.width === width) return changed();
+      width = entry!.contentRect.width;
+      restyled();
+    });
     observer.observe(text);
-    window.addEventListener('resize', changed);
-    document.fonts.addEventListener('loadingdone', changed);
-    void document.fonts.ready.then(changed);
+    window.addEventListener('resize', restyled);
+    document.fonts.addEventListener('loadingdone', restyled);
+    void document.fonts.ready.then(restyled);
     changed();
     const held = surface.current;
     return () => {
       cancelAnimationFrame(frame);
       schedule.current = () => {};
       measure.current = () => {};
-      editor.off('transaction', changed);
+      editor.off('transaction', written);
       observer.disconnect();
-      window.removeEventListener('resize', changed);
-      document.fonts.removeEventListener('loadingdone', changed);
+      window.removeEventListener('resize', restyled);
+      document.fonts.removeEventListener('loadingdone', restyled);
       text.removeEventListener('mouseover', over);
       text.removeEventListener('mouseleave', out);
       text.removeEventListener('focusin', over);

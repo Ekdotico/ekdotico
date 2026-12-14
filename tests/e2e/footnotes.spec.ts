@@ -46,13 +46,7 @@ async function openNew(page: Page): Promise<string> {
 /** The footnote of the palette, chosen by keyboard: the marker where the command was, and the cursor in its entry. */
 async function addFootnote(page: Page, command = '/footnote') {
   await page.keyboard.type(command);
-  await expect(rows(page).first())
-    .toContainText('Footnote')
-    .catch(async (error: unknown) => {
-      // Where the command went, for the log of a run that cannot be looked at.
-      console.log('the paragraphs when no list showed:', await text(page).locator('p').allTextContents());
-      throw error;
-    });
+  await expect(rows(page).first()).toContainText('Footnote');
   await expect(rows(page).first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   await expect(palette(page)).toBeHidden();
@@ -66,13 +60,24 @@ const blockWithCursor = (page: Page) =>
     };
     return view.editor.state.selection.$from.parent.type.name;
   });
+const cursorAtEdge = (page: Page, edge: 'End' | 'Home') =>
+  page.evaluate((key) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        state: { selection: { $head: { parentOffset: number; parent: { content: { size: number } } } } };
+      };
+    };
+    const { $head } = view.editor.state.selection;
+    return $head.parentOffset === (key === 'End' ? $head.parent.content.size : 0);
+  }, edge);
 /**
  * The cursor at the end (or the start) of a paragraph, put there by the pointer and the End (or Home) key: the
  * keys for the start of a document differ by platform, and a test that used them would have held the cursor
  * where it was. It is looked for in the editor's state and not in the page's: a change the editor applies in the
  * moment between the pointer's press and the editor's reading of it (another client's cursor, which is what
  * the editor draws) writes the old selection over the new, as ProseMirror does everywhere, and the press is
- * made again.
+ * made again. The editor reads a caret moved by End or Home from the page's `selectionchange`, so it is also
+ * waited until the editor's cursor is at that edge: an Enter answered before that splits where the press was.
  */
 async function toParagraph(page: Page, index: number, edge: 'End' | 'Home' = 'End') {
   const paragraph = text(page).locator('p').nth(index);
@@ -81,6 +86,7 @@ async function toParagraph(page: Page, index: number, edge: 'End' | 'Home' = 'En
     await paragraph.click({ position: { x: 2, y: 2 } });
     await page.keyboard.press(edge);
     expect(await blockWithCursor(page)).toBe('paragraph');
+    expect(await cursorAtEdge(page, edge)).toBe(true);
   }).toPass({ intervals: [100, 250, 500] });
 }
 const toEndOfFirstParagraph = (page: Page, edge: 'End' | 'Home' = 'End') => toParagraph(page, 0, edge);
@@ -755,6 +761,7 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   await theirs.evaluate(() => window.scrollTo(0, 0));
   await expect(sidenotes(theirs)).toContainText(['Source and more']);
   await beside(theirs, 1);
+  await marker(theirs, 1).scrollIntoViewIfNeeded();
   const from = await scrolled(theirs);
   await marker(theirs, 1).click();
   await expect(notice(theirs)).toContainText(NOTICE);
@@ -825,15 +832,18 @@ test('from 1100px each footnote stands beside its marker, clear of the one befor
 
   // Switched off by the root's attribute, the text takes the outer margin; on paper there is none.
   const narrow = (await text(page).boundingBox())!.width;
+  await expect(sidenotes(page).first()).toBeVisible();
   await page.evaluate(() => document.documentElement.setAttribute('data-notes-hidden', ''));
-  await expect(page.locator('[data-margin]')).toBeHidden();
+  await expect(sidenotes(page).first()).toBeHidden();
   await expect.poll(async () => (await text(page).boundingBox())!.width).toBeGreaterThan(narrow + 100);
   await page.evaluate(() => document.documentElement.removeAttribute('data-notes-hidden'));
   await expect(sidenotes(page).first()).toBeVisible();
   await beside(page, 1);
+  await expect(sidenotes(page).first()).toBeVisible();
   await page.emulateMedia({ media: 'print' });
-  await expect(page.locator('[data-margin]')).toBeHidden();
+  await expect(sidenotes(page).first()).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
+  await expect(sidenotes(page).first()).toBeVisible();
 
   // Under 1100px nothing of it is drawn, and the entries are where they were.
   for (const width of [1099, 1024, 375]) {
@@ -934,6 +944,17 @@ test('a press on a marker or on its sidenote goes to the entry, and Go back retu
     expect(await selectionNow(page)).toEqual(from.selection);
     await expect(text(page)).toBeFocused();
   }
+
+  // A press that ended elsewhere makes no click: a later click that had no press keeps the cursor of its time.
+  await caret(page, 'start');
+  await marker(page, 1).dispatchEvent('mousedown');
+  await page.getByRole('banner').dispatchEvent('mouseup');
+  await cursorAfter(page, 'Line 3');
+  const later = await selectionNow(page);
+  await marker(page, 1).dispatchEvent('click', { detail: 1 });
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  expect(await selectionNow(page)).toEqual(later);
 });
 
 test('the notice goes after eight seconds, stays while pointed at or focused, and waits for a keyboard', async ({
@@ -965,6 +986,15 @@ test('the notice goes after eight seconds, stays while pointed at or focused, an
   await page.keyboard.press('Escape');
   await expect(notice(page)).toHaveCount(0, AT_ONCE);
   await expect(text(page)).toBeFocused();
+
+  // Said to be under the pointer, which is elsewhere and will not be said to leave: it still goes.
+  await caret(page, 'start');
+  await page.mouse.move(600, 300);
+  await marker(page, 1).click();
+  await expect(notice(page)).toBeVisible();
+  await page.mouse.move(5, 300);
+  await notice(page).dispatchEvent('pointerover');
+  await expect(notice(page)).toHaveCount(0, { timeout: 12_000 });
 
   // By the keyboard: it does not go by itself, Alt+F10 from the text reaches it, and Enter goes back.
   await caret(page, 'start');
@@ -1114,11 +1144,30 @@ test('a link of the contents list is followed as a marker is: the notice, and Go
   expect(await scrolled(page)).toBeGreaterThanOrEqual(from.scroll - 2);
   expect(await selectionNow(page)).toEqual(from.selection);
 
+  // A heading listed before the one followed: the rows are drawn anew, and the link is found by its heading.
+  const linkTop = async () => (await link.boundingBox())!.y;
+  await link.scrollIntoViewIfNeeded();
+  const stood = await linkTop();
+  await link.click();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { insertContentAt(position: number, html: string): boolean } };
+    };
+    view.editor.commands.insertContentAt(0, '<h2>Added above</h2>');
+  });
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect.poll(async () => Math.abs((await linkTop()) - stood)).toBeLessThan(3);
+
   // By the keyboard: the link has the focus again after Go back.
   await link.focus();
   await page.keyboard.press('Enter');
   await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(text(page)).toBeFocused();
+  await expect(goBack(page)).toBeVisible();
+  // Past the eight seconds: Enter on a link is no press of a pointer.
+  await page.waitForTimeout(9000);
   await expect(goBack(page)).toBeVisible();
   await page.keyboard.press('Alt+F10');
   await expect(goBack(page)).toBeFocused();
@@ -1188,6 +1237,166 @@ test('Go back holds while another writer types above, and where the other has de
   await expect(text(page)).toBeFocused();
   expect(errors).toEqual([]);
   await context.close();
+});
+
+const PLACE_GONE = 'The place you left no longer exists.';
+const heard = (page: Page) => page.locator('[data-heard="way-back"]');
+/** The cursor at the end of the text block that holds exactly these words. */
+async function cursorAfter(page: Page, words: string) {
+  await page.evaluate((wanted) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { focus(position: number): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (
+                node: { isTextblock: boolean; textContent: string; nodeSize: number },
+                pos: number,
+              ) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    let at = 0;
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.isTextblock && node.textContent === wanted) at = pos + node.nodeSize - 1;
+    });
+    view.editor.commands.focus(at);
+  }, words);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+/** Go back where the place is gone: it is said, and what is typed next is not written in the entry. */
+async function goBackToNowhere(page: Page) {
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect(heard(page)).toHaveText(PLACE_GONE);
+  await expect(text(page)).toBeFocused();
+  expect(await entryWithCursor(page)).toBeNull();
+  await page.keyboard.type('Z');
+  await expect(text(page).locator('p, h2, h3', { hasText: 'Z' })).toHaveCount(1);
+  await expect(entries(page).first()).toHaveText('The source of the claim');
+}
+
+test('Go back where another writer has deleted the paragraph left, or replaced the document', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const person = await enter(page);
+  await writeWithFootnote(page);
+  const { context, other } = await joined(browser, page, person);
+
+  await cursorAfter(page, 'Line 5');
+  await marker(page, 1).click();
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(visit: (node: { textContent: string; nodeSize: number }, pos: number) => void): void;
+          };
+        };
+      };
+    };
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.textContent === 'Line 5' && node.nodeSize === 8) {
+        view.editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize });
+      }
+    });
+  });
+  await expect(text(page).getByText('Line 5', { exact: true })).toHaveCount(0);
+  await goBackToNowhere(page);
+  // Where the paragraph stood: the start of the one that now follows the one before it.
+  await expect(text(page).getByText('ZLine 6', { exact: true })).toHaveCount(1);
+
+  // The whole body replaced, the footnote's marker and entry kept.
+  await cursorAfter(page, 'Line 9');
+  await marker(page, 1).click();
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        getJSON(): { content: { type: string; content: { type: string }[] }[] };
+        commands: { setContent(content: unknown): boolean };
+      };
+    };
+    const body = view.editor.getJSON().content;
+    const mark = body[0]!.content.find((node) => node.type === 'footnoteReference');
+    view.editor.commands.setContent({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Replaced' }, mark] },
+        body.at(-1),
+      ],
+    });
+  });
+  await expect(text(page).getByRole('heading', { name: 'Replaced' })).toBeVisible();
+  await goBackToNowhere(page);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("Go back where this writer's own undo has taken away the paragraph left", async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  await cursorAfter(page, 'Line 5');
+  await page.waitForTimeout(700); // An undo step of its own.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Of my own');
+  await marker(page, 1).click();
+  await expect(notice(page)).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(text(page).getByText('Of my own')).toHaveCount(0);
+  await goBackToNowhere(page);
+});
+
+test('a selected block and a selection of cells come back as what they were', async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  await caret(page, 'end');
+  await insert(page, '<pre><code>let one = 1</code></pre><table><tr><td>a</td><td>b</td></tr></table>');
+  const selected = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { state: { selection: { toJSON(): { type: string } } } };
+      };
+      return view.editor.state.selection.toJSON();
+    });
+  for (const kind of ['node', 'cell'] as const) {
+    await page.evaluate((what) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: {
+          commands: {
+            setNodeSelection(position: number): boolean;
+            setCellSelection(cells: { anchorCell: number; headCell: number }): boolean;
+          };
+          state: {
+            doc: { descendants(visit: (node: { type: { name: string } }, pos: number) => void): void };
+          };
+        };
+      };
+      const found: Record<string, number[]> = {};
+      view.editor.state.doc.descendants((node, pos) => (found[node.type.name] ??= []).push(pos));
+      if (what === 'node') view.editor.commands.setNodeSelection(found.codeBlock![0]!);
+      else {
+        const [anchorCell, headCell] = found.tableCell!;
+        view.editor.commands.setCellSelection({ anchorCell: anchorCell!, headCell: headCell! });
+      }
+    }, kind);
+    const before = await selected();
+    expect(before.type).toBe(kind);
+    await marker(page, 1).click();
+    await expect.poll(async () => (await selected()).type).toBe('text');
+    await goBack(page).click();
+    await expect(notice(page)).toHaveCount(0, AT_ONCE);
+    expect(await selected()).toEqual(before);
+  }
 });
 
 test('Alt+F10 goes to the toolbar over a selection and to the controls of a block before the notice', async ({

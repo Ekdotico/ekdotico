@@ -310,13 +310,19 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
     // Said before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
     const link = event.currentTarget as HTMLElement;
     const list = link.closest('nav');
-    const at = [...(list?.querySelectorAll('a') ?? [])].indexOf(link as HTMLAnchorElement);
     const to = editor.view.nodeDOM(pos) as HTMLElement | null;
     if (to) {
       sayFollowing(editor, {
         // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
         keyboard: event.detail === 0,
-        link: () => (link.isConnected ? link : (list?.querySelectorAll('a')[at] ?? null)),
+        // Found again by the heading it names: the rows are drawn anew as headings are added above, and the
+        // heading's identifier is renumbered with them.
+        link: () =>
+          to.isConnected && list?.isConnected
+            ? list.querySelector<HTMLElement>(`a[href="#${to.id}"]`)
+            : link.isConnected
+              ? link
+              : null,
         target: () => to,
       });
     }

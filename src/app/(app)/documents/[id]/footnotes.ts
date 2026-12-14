@@ -195,11 +195,20 @@ export interface MarginNote {
   text: string;
 }
 
+// An entry that has not changed is the same node, so its words are read once.
+const WORDS = new WeakMap<PMNode, string>();
+
 /** Each footnote that has a marker and an entry, in the order of the markers; a line break of an entry is kept. */
 export function marginNotes(doc: PMNode): MarginNote[] {
   const words = new Map<unknown, string>();
   for (const { id, node } of entriesOf(doc)) {
-    if (!words.has(id)) words.set(id, node.textBetween(0, node.content.size, undefined, '\n'));
+    if (words.has(id)) continue;
+    let text = WORDS.get(node);
+    if (text === undefined) {
+      text = node.textBetween(0, node.content.size, undefined, '\n');
+      WORDS.set(node, text);
+    }
+    words.set(id, text);
   }
   return [...numbering(doc)].flatMap(([id, number]) => {
     const text = words.get(id);
