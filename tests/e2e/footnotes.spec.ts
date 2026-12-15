@@ -1807,7 +1807,9 @@ test("another writer's changes do not count towards the notice going, and do not
 
   // One move of this writer's own outside the place: the count stands at one, so that a change of another's
   // that was counted would take the notice away at once. Then back inside, which begins the count again.
-  await page.keyboard.press('ArrowUp');
+  // By the editor's command and not by ArrowUp: that stops at a gap cursor before the entry, which another
+  // writer's change does not keep (it turns it into a cursor in the next text) today.
+  await cursorAfter(page, 'Line 79');
   await expect.poll(() => entryWithCursor(page)).toBeNull();
   await settled(page);
   await expect(notice(page)).toBeVisible();
@@ -1828,13 +1830,14 @@ test("another writer's changes do not count towards the notice going, and do not
   await expect(notice(page)).toBeVisible();
 
   // Back inside the entry, which is still the place after the shift: moves inside it do not count.
-  await page.keyboard.press('ArrowDown');
+  await caret(page, 'entry');
   await expect.poll(() => entryWithCursor(page)).toBe(entry);
   for (let along = 0; along < 3; along += 1) await page.keyboard.press('ArrowLeft');
   await settled(page);
   await expect(notice(page)).toBeVisible();
-  // This writer's own moves outside do: one is not enough, the second is.
-  await page.keyboard.press('ArrowUp');
+  // This writer's own moves outside do: one is not enough, the second is. By the command again, since another
+  // writer's change follows.
+  await cursorAfter(page, 'Line 79');
   await expect.poll(() => entryWithCursor(page)).toBeNull();
   await settled(page);
   await expect(notice(page)).toBeVisible();
@@ -1845,7 +1848,7 @@ test("another writer's changes do not count towards the notice going, and do not
   await expect(text(page).getByText('Line 30 one two three four', { exact: true })).toHaveCount(1);
   await settled(page);
   await expect(notice(page)).toBeVisible();
-  await page.keyboard.press('ArrowUp');
+  await cursorAfter(page, 'Line 78');
   await expect(notice(page)).toHaveCount(0, AT_ONCE);
   await context.close();
 });
