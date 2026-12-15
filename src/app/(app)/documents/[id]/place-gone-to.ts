@@ -63,37 +63,87 @@ function hold(editor: Editor, position: number): { at(): number | null; stop(): 
   const named = relativeOf(editor, position);
   if (named) return { at: () => absoluteOf(editor, named), stop: () => {} };
   // A reader's text follows the shared document by one replace from the first difference to the last
-  // (`showText`), so a position inside that stretch is not carried by the mapping: the heading is looked for again
-  // in what replaced it, by its words, and given up where there is none or more than one. A position that the
-  // change did not cover goes where the mapping takes it, and its heading's words are read again.
-  const own = editor.state.doc.resolve(position).parent;
-  let words = own.textContent;
-  let level = Number(own.attrs.level);
-  let held: number | null = words === '' ? null : position;
-  const again = (doc: PMNode): number | null => {
-    const found: { at: number; level: number }[] = [];
-    doc.descendants((node, pos) => {
-      if (node.type.name === 'heading' && node.textContent === words)
-        found.push({ at: pos + node.nodeSize - 1, level: Number(node.attrs.level) });
-    });
-    const same = found.length > 1 ? found.filter((each) => each.level === level) : found;
-    return same.length === 1 ? same[0]!.at : null;
-  };
-  const mapped = ({ transaction }: { transaction: Transaction }) => {
-    if (held === null || !transaction.docChanged) return;
-    const { doc } = editor.state;
-    const result = transaction.mapping.mapResult(held, -1);
-    held = result.deleted ? again(doc) : result.pos;
-    const heading = held === null || held > doc.content.size ? null : doc.resolve(held).parent;
-    if (heading?.type.name !== 'heading') {
-      held = null;
+  // (`showText`), which can cover the heading, so the heading is held by both of its tokens, the one that opens it
+  // and the one that closes it, each mapped through every change:
+  //  1. the opening survives, and the first letter with it: the heading it now lies in is the held one (read again,
+  //     its words too; this holds where its last letters change, where something is joined onto it, and where it is
+  //     split, the first part stays);
+  //  2. both are gone with the stretch that the change replaced: the headings with its words that lay wholly in
+  //     that stretch are counted before and after. Where the number is the same, the nth after is the held one if
+  //     it was the nth before and the block before it or after it is the same; where it differs, the held one is
+  //     not among them. Another heading that shares the words is never taken for it;
+  //  3. anything else (only the closing survives, which is a join onto what stood before it; the first letter
+  //     replaced; more than one step): gone. The place is given up, which is a stated limit; another heading's
+  //     section is not what is said.
+  const inside = editor.state.doc.resolve(position);
+  let words = inside.parent.textContent;
+  let opens: number | null = words === '' ? null : inside.start();
+  let closes: number | null = words === '' ? null : inside.end();
+  const read = (doc: PMNode, at: number) => {
+    const heading = at < 0 || at > doc.content.size ? null : doc.resolve(at);
+    if (heading?.parent.type.name !== 'heading') {
+      opens = closes = null;
       return;
     }
-    words = heading.textContent;
-    level = Number(heading.attrs.level);
+    opens = heading.start();
+    closes = heading.end();
+    words = heading.parent.textContent;
+  };
+  const mapped = ({ transaction }: { transaction: Transaction }) => {
+    if (opens === null || closes === null || !transaction.docChanged) return;
+    const { doc } = editor.state;
+    const { mapping } = transaction;
+    const opening = mapping.mapResult(opens, -1);
+    const closing = mapping.mapResult(closes, 1);
+    // The opening is kept, and so is the first letter after it: a change that began later than the start of the
+    // words. Where the first letter is replaced it is not known whether the heading was written over or taken
+    // away, and the next heading's words may have come into its place.
+    // The position is the one after what was put in at the start of the words: the heading is the one that the
+    // first letter is in.
+    const first = mapping.mapResult(opens, 1);
+    if (!opening.deleted && !first.deleted) return read(doc, first.pos);
+    // Both tokens are gone with the stretch that the change replaced. Where it is not one step the stretch is not
+    // known; where the first letter alone was replaced the heading was written over or taken away, and which is
+    // not known either.
+    if (opening.deleted && closing.deleted && transaction.steps.length === 1) {
+      const [step] = mapping.maps;
+      let found: number | null = null;
+      step!.forEach((oldFrom, oldTo, newFrom, newTo) => {
+        if (oldFrom > opens! || oldTo < closes!) return;
+        // The headings with these words that lie wholly in the stretch, before and after: where the number is the
+        // same and the held one was the nth, the nth after is it. Where another heading shares the words, a number
+        // that differs says that the held one is not among them.
+        const sameIn = (of: PMNode, from: number, to: number) => {
+          const at: number[] = [];
+          of.nodesBetween(from, to, (node, pos) => {
+            if (node.type.name !== 'heading') return !node.isTextblock;
+            if (pos >= from && pos + node.nodeSize <= to && node.textContent === words) at.push(pos);
+            return false;
+          });
+          return at;
+        };
+        const before = sameIn(transaction.before, oldFrom, oldTo);
+        const after = sameIn(doc, newFrom, newTo);
+        const nth = before.indexOf(opens! - 1);
+        if (nth < 0 || before.length !== after.length) return;
+        // And the block before it, or the block after it, is the same: a heading that is written again somewhere
+        // else, with the same words, is not the held one that stood here.
+        const around = (of: PMNode, pos: number) => {
+          const $pos = of.resolve(pos);
+          return [$pos.parent.maybeChild($pos.index() - 1), $pos.parent.maybeChild($pos.index() + 1)];
+        };
+        const [was0, was1] = around(transaction.before, opens! - 1);
+        const [now0, now1] = around(doc, after[nth]!);
+        const same = (a: PMNode | null | undefined, b: PMNode | null | undefined) =>
+          a != null && b != null && a.eq(b);
+        if (same(was0, now0) || same(was1, now1)) found = after[nth]! + 1;
+      });
+      if (found !== null) return read(doc, found);
+    }
+    opens = closes = null;
   };
   editor.on('transaction', mapped);
-  return { at: () => held, stop: () => void editor.off('transaction', mapped) };
+  return { at: () => opens, stop: () => void editor.off('transaction', mapped) };
 }
 
 /**

@@ -487,15 +487,14 @@ describe("a reader's place: the reader's text is not bound to the shared documen
 
       const twice = reader(before);
       const held = heading(twice.editor);
-      follows(twice.editor, [
-        p('Opening!'),
-        h('Zed', 2),
-        p('Zed 1'),
-        h('Inv', 2),
-        p('Inv 1!'),
-        h('Inv', 2),
-        p('Next 1'),
-      ]);
+      // The whole text shown again, with a second heading of the same words that was not there: the number of
+      // headings with these words differs, so the held one is not known to be among them.
+      const { tr } = twice.editor.state;
+      const next = twice.editor.schema.nodeFromJSON({
+        type: 'doc',
+        content: [p('x'), h('Inv', 2), p('a'), h('Inv', 2)],
+      });
+      twice.editor.view.dispatch(arrives(tr.replaceWith(0, tr.doc.content.size, next.content)));
       expect(held.range()).toBeNull();
       held.stop();
     });
