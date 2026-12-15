@@ -41,7 +41,7 @@
 // and removing the attribute a moment later are made here (`markerView`, `followMarker`, `NUMBERS`).
 import { Extension, Node, type Editor } from '@tiptap/core';
 import { Fragment, Slice, type DOMOutputSpec, type Node as PMNode, type NodeType } from '@tiptap/pm/model';
-import { Transform } from '@tiptap/pm/transform';
+import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
@@ -213,6 +213,22 @@ export function marginNotes(doc: PMNode): MarginNote[] {
   return [...numbering(doc)].flatMap(([id, number]) => {
     const text = words.get(id);
     return text === undefined ? [] : [{ id, number, text }];
+  });
+}
+
+/**
+ * Whether a change is text put for text in the body, which leaves each footnote's number and words as they
+ * were. Anything else may not: another writer's change and an undo arrive as the whole document replaced.
+ */
+export function onlyTyping(transaction: Transaction): boolean {
+  return transaction.steps.every((step, at) => {
+    if (!(step instanceof ReplaceStep) || step.slice.openStart > 0 || step.slice.openEnd > 0) return false;
+    const before = transaction.docs[at]!;
+    const [$from, $to] = [before.resolve(step.from), before.resolve(step.to)];
+    if (!$from.parent.inlineContent || !$from.sameParent($to) || $from.node(1).type.name === LIST)
+      return false;
+    const replaced = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
+    return [...replaced.content, ...step.slice.content.content].every((node) => node.isText);
   });
 }
 

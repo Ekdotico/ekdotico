@@ -795,9 +795,10 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
 
 test('from 1100px each footnote stands beside its marker, clear of the one before, out of the accessibility tree', async ({
   page,
+  browser,
 }) => {
   test.slow();
-  await enter(page);
+  const person = await enter(page);
   await openNew(page);
   await text(page).focus();
   await page.keyboard.type('One ');
@@ -812,15 +813,24 @@ test('from 1100px each footnote stands beside its marker, clear of the one befor
   await expect(sidenotes(page).nth(1)).toContainText('The second note');
   await beside(page, 1);
   // Both markers are on one line: the second note is pushed down, and stands clear of the first.
+  const clear = async () => {
+    const [first, second] = await Promise.all([
+      sidenotes(page).nth(0).boundingBox(),
+      sidenotes(page).nth(1).boundingBox(),
+    ]);
+    return second!.y - (first!.y + first!.height);
+  };
+  await expect.poll(clear).toBeGreaterThan(0);
+  // And still when another writer makes the first one longer: its height is read again.
+  const { context, other } = await joined(browser, page, person);
+  const height = (await sidenotes(page).first().boundingBox())!.height;
+  await caret(other, 'entry');
+  await other.keyboard.type(', and then a good deal more, so that it takes some further lines of the margin');
   await expect
-    .poll(async () => {
-      const [first, second] = await Promise.all([
-        sidenotes(page).nth(0).boundingBox(),
-        sidenotes(page).nth(1).boundingBox(),
-      ]);
-      return second!.y - (first!.y + first!.height);
-    })
-    .toBeGreaterThan(0);
+    .poll(async () => (await sidenotes(page).first().boundingBox())!.height)
+    .toBeGreaterThan(height + 20);
+  await expect.poll(clear).toBeGreaterThan(0);
+  await context.close();
   // In the margin: to the right of the text, and inside the window.
   const written = (await text(page).locator('p').first().boundingBox())!;
   const note = (await sidenotes(page).first().boundingBox())!;

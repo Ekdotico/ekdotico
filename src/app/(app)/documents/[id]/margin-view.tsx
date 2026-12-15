@@ -8,9 +8,9 @@
 'use client';
 
 import type { Editor } from '@tiptap/react';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Transaction } from '@tiptap/pm/state';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { followMarker, marginNotes, type MarginNote } from './footnotes.ts';
+import { followMarker, marginNotes, onlyTyping, type MarginNote } from './footnotes.ts';
 import { leaderPath, stacked } from './margin-place.ts';
 import styles from './margin.module.css';
 
@@ -159,7 +159,8 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
 
   useEffect(() => {
     let frame = 0;
-    let read: PMNode | null = null;
+    // The footnotes are to be read again: at first, and after a change that is more than typing.
+    let stale = true;
     let last: readonly MarginNote[] = [];
     let known = unknown();
     let width = 0;
@@ -174,10 +175,9 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
     const draw = () => {
       frame = 0;
       if (editor.isDestroyed) return;
-      const { doc } = editor.state;
-      if (doc !== read) {
-        read = doc;
-        const next = marginNotes(doc);
+      if (stale) {
+        stale = false;
+        const next = marginNotes(editor.state.doc);
         // Other words to draw: they are measured once they are drawn (below).
         if (!same(next, last)) {
           last = next;
@@ -193,8 +193,11 @@ function Sidenotes({ editor, surface }: { editor: Editor; surface: RefObject<HTM
     const changed = () => schedule.current();
     // A transaction that moves the cursor alone moves no marker; where it changes the text's size (a block's
     // controls), the observer below says so.
-    const written = ({ transaction }: { transaction: { docChanged: boolean } }) => {
-      if (transaction.docChanged) changed();
+    const written = (made: { transaction: Transaction; appendedTransactions: Transaction[] }) => {
+      const changes = [made.transaction, ...made.appendedTransactions].filter((each) => each.docChanged);
+      if (changes.length === 0) return;
+      stale ||= !changes.every(onlyTyping);
+      changed();
     };
     // The fonts, or their size, may be others now.
     const restyled = () => {
