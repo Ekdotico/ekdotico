@@ -160,8 +160,11 @@ async function writeWithFootnote(page: Page, note = 'The source of the claim') {
   await expect(entries(page).first()).not.toBeInViewport({ ratio: 1 });
 }
 
-/** The cursor at the start or the end of the first paragraph, or at the end of the first entry, put by the editor. */
-async function caret(page: Page, at: 'start' | 'end' | 'entry') {
+/**
+ * The cursor at the start or the end of the first paragraph, at the end of the first entry, or just before the first
+ * marker, put by the editor.
+ */
+async function caret(page: Page, at: 'start' | 'end' | 'entry' | 'marker') {
   await page.evaluate((where) => {
     const view = document.querySelector('[role="textbox"]') as unknown as {
       editor: {
@@ -182,6 +185,13 @@ async function caret(page: Page, at: 'start' | 'end' | 'entry') {
       let found = 0;
       doc.descendants((node, pos) => {
         if (node.type.name === 'footnote') found ||= pos + node.nodeSize - 1;
+      });
+      position = found;
+    }
+    if (where === 'marker') {
+      let found = 0;
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'footnoteReference') found ||= pos;
       });
       position = found;
     }
@@ -1660,8 +1670,9 @@ test('the notice says at which footnote the person is, by the number as drawn', 
   test.slow();
   await enter(page);
   await writeWithFootnote(page);
-  // A footnote put before the first makes the first the second.
-  await caret(page, 'start');
+  // A footnote put before the first makes the first the second. The cursor is put just before the first marker
+  // by the editor: a word after the command would run into it (R33), and "A claim" stands at the start.
+  await caret(page, 'marker');
   await page.keyboard.type('Before ');
   await addFootnote(page);
   await page.keyboard.type('Earlier source');
@@ -1688,7 +1699,7 @@ test('a second jump while the first notice stands is not lost to the first notic
   test.slow();
   await enter(page);
   await writeWithFootnote(page);
-  await caret(page, 'start');
+  await caret(page, 'marker');
   await page.keyboard.type('Before ');
   await addFootnote(page);
   await page.keyboard.type('Earlier source');
@@ -1827,7 +1838,9 @@ test("another writer's changes do not count towards the notice going, and do not
   await expect.poll(() => entryWithCursor(page)).toBeNull();
   await settled(page);
   await expect(notice(page)).toBeVisible();
-  // Another's change between the two is no move of this writer's.
+  // Another's change between the two is no move of this writer's. The paragraphs put above took the other
+  // writer's cursor to their end (the editor's command moves it there), so it is put back where it was typing.
+  await cursorAfter(other, 'Line 30 one two three');
   await other.keyboard.type(' four');
   await expect(text(page).getByText('Line 30 one two three four', { exact: true })).toHaveCount(1);
   await settled(page);
