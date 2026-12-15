@@ -1665,6 +1665,36 @@ async function jumpByKeyboard(page: Page, number = 1) {
 }
 /** Time for a notice that is going to go to have gone, which is far less than its eight seconds. */
 const settled = (page: Page) => page.waitForTimeout(500);
+/**
+ * Waits until the editor has read the caret the browser has. The browser moves the caret as the key is answered,
+ * and the editor reads it from `selectionchange`, a task later: a key sent in that moment is answered by the editor
+ * from the caret before, and one such (an ArrowRight, at the end of an entry) put a gap cursor after the entry
+ * (traced in CI). Measured on a bare ProseMirror with the gap-cursor plugin: keys 2 ms apart did it in 22 of 25
+ * runs, 5 and 10 ms apart gave a different caret in some, 16 ms and more gave the same each time.
+ */
+const caretRead = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { view } = (
+          document.querySelector('[role="textbox"]') as unknown as {
+            editor: {
+              view: {
+                domObserver: { currentSelection: { eq(selection: unknown): boolean } };
+                domSelectionRange(): unknown;
+              };
+            };
+          }
+        ).editor;
+        return view.domObserver.currentSelection.eq(view.domSelectionRange());
+      }),
+    )
+    .toBe(true);
+/** A key that moves the caret natively, and the wait until the editor has read where it went. */
+async function caretKey(page: Page, key: string) {
+  await page.keyboard.press(key);
+  await caretRead(page);
+}
 
 test('the notice says at which footnote the person is, by the number as drawn', async ({ page }) => {
   test.slow();
@@ -1709,7 +1739,7 @@ test('a second jump while the first notice stands is not lost to the first notic
   await expect(notice(page)).toContainText(AT_FOOTNOTE(1));
   await expect.poll(() => entryWithCursor(page)).toBe('Earlier source');
   // One move outside the first place, which the jump to the second footnote will make the second.
-  await page.keyboard.press('ArrowUp');
+  await caretKey(page, 'ArrowUp');
   await expect.poll(() => entryWithCursor(page)).toBeNull();
   await settled(page);
   await expect(notice(page)).toBeVisible();
@@ -1737,25 +1767,26 @@ test('after a jump by the keyboard the notice goes once the writer has left the 
 
   // Inside the place: typing, moving, selecting.
   await page.keyboard.type(' typed');
-  for (let along = 0; along < 3; along += 1) await page.keyboard.press('ArrowLeft');
-  for (let along = 0; along < 2; along += 1) await page.keyboard.press('Shift+ArrowLeft');
-  await page.keyboard.press('ArrowRight');
+  await caretRead(page);
+  for (let along = 0; along < 3; along += 1) await caretKey(page, 'ArrowLeft');
+  for (let along = 0; along < 2; along += 1) await caretKey(page, 'Shift+ArrowLeft');
+  await caretKey(page, 'ArrowRight');
   await expect.poll(() => entryWithCursor(page)).toBe(`${entry} typed`);
   await settled(page);
   await expect(notice(page)).toBeVisible();
 
   // One move outside does not take it away; a move back inside begins the count again; the second in a row does.
-  await page.keyboard.press('ArrowUp');
+  await caretKey(page, 'ArrowUp');
   await expect.poll(() => entryWithCursor(page)).toBeNull();
   await settled(page);
   await expect(notice(page)).toBeVisible();
-  await page.keyboard.press('ArrowDown');
+  await caretKey(page, 'ArrowDown');
   await expect.poll(() => entryWithCursor(page)).toBe(`${entry} typed`);
-  await page.keyboard.press('ArrowUp');
+  await caretKey(page, 'ArrowUp');
   await expect.poll(() => entryWithCursor(page)).toBeNull();
   await settled(page);
   await expect(notice(page)).toBeVisible();
-  await page.keyboard.press('ArrowUp');
+  await caretKey(page, 'ArrowUp');
   await expect(notice(page)).toHaveCount(0, AT_ONCE);
   // Without a word, and the focus is where it was.
   await settled(page);
@@ -1784,8 +1815,8 @@ test('after a jump by the keyboard the notice goes once the writer has left the 
   await caret(page, 'start');
   await marker(page, 1).click();
   await expect(notice(page)).toBeVisible();
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
+  await caretKey(page, 'ArrowUp');
+  await caretKey(page, 'ArrowUp');
   await expect.poll(() => entryWithCursor(page)).toBeNull();
   await settled(page);
   await expect(notice(page)).toBeVisible();
@@ -1832,7 +1863,7 @@ test("another writer's changes do not count towards the notice going, and do not
   // Back inside the entry, which is still the place after the shift: moves inside it do not count.
   await caret(page, 'entry');
   await expect.poll(() => entryWithCursor(page)).toBe(entry);
-  for (let along = 0; along < 3; along += 1) await page.keyboard.press('ArrowLeft');
+  for (let along = 0; along < 3; along += 1) await caretKey(page, 'ArrowLeft');
   await settled(page);
   await expect(notice(page)).toBeVisible();
   // This writer's own moves outside do: one is not enough, the second is. By the command again, since another
