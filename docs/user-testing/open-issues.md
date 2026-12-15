@@ -367,9 +367,9 @@ Add an entry whenever the owner decides something provisionally. When a point ha
 
 **Where the behaviour lives:** `src/app/(app)/documents/[id]/way-back.tsx`.
 
-**What happens.** After a footnote marker, its sidenote, or a link of a table of contents is followed, a notice at the foot of the window offers "Go back", which returns the scroll and the selection. Where the place left is no longer there (another writer has deleted it, or an undo has), the cursor goes where its block stood and a screen reader is told so. Followed by the pointer, the notice goes after eight seconds unless the pointer or the focus is on it. Followed by the keyboard, it stays until it is used, put away with Escape, or replaced by the next jump; Alt+F10 moves to its button, where the formatting toolbar and a block’s controls do not answer it first. Where the notice would cover the cursor’s line or the place gone to, it stands under the top bar. Cmd or Ctrl with Z stays undo.
+**What happens.** After a footnote marker, its sidenote, or a link of a table of contents is followed, a notice at the foot of the window offers "Go back", which returns the scroll and the selection. Where the place left is no longer there (another writer has deleted it, or an undo has), the cursor goes where its block stood and a screen reader is told so. Followed by the pointer, the notice goes after eight seconds unless the pointer or the focus is on it. The notice says where the person has landed (“You are at footnote 2.”, “You are at the heading “The inventory”.”). Followed by the keyboard, it stays until it is used, put away with Escape, or replaced by the next jump, or until the person has clearly left the place they jumped to, and then it goes without a word: a writer’s second move of their own cursor outside the place in a row, a reader’s focus leaving it. The place is the footnote’s entry, or the whole section under the heading. Alt+F10 moves to its button, where the formatting toolbar and a block’s controls do not answer it first. Where the notice would cover the cursor’s line or the place gone to, it stands under the top bar. Cmd or Ctrl with Z stays undo.
 
-**Decided** by the owner on 3 December 2026 (register D662). How long the notice stays is not decided; eight seconds is the prototype's.
+**Decided** by the owner on 3 December 2026 (register D662). How long the notice stays after a press is not decided; eight seconds is the prototype's. On 15 December 2026 the owner approved the words that say where the person has landed (answer v4a7-way-back-words, option c) and chose when a notice that the keyboard made goes (answer v4a7-notice-leaves, option b).
 
 **Watch for:**
 
@@ -384,6 +384,27 @@ Add an entry whenever the owner decides something provisionally. When a point ha
 - People who do not see where the cursor went when the place they left was gone: nothing on screen says it.
 
 **What would change the decision.** If people miss it, lengthen the time or let it stay until the next thing they do; if it is in the way, let it go at the first edit.
+
+## A screen reader in its typing mode takes the offer away without a word (way-back)
+
+**Where the behaviour lives:** `src/app/(app)/documents/[id]/way-back.tsx` and `place-gone-to.ts`.
+
+**What happens.** After a footnote or a link of the contents is followed by the keyboard, the notice that offers “Go back” goes by itself once the writer’s own cursor has moved outside the place they jumped to twice in a row. With a screen reader in its typing mode (the mode that moves the cursor by line, word or character), moving a little too far is such a move. The notice then goes and nothing is said: the offer is gone, and the person is not told that it was there or that it has gone.
+
+**Decided** by the owner on 15 December 2026 (answer v4a7-notice-leaves, option b), knowing this. No text is approved for the going, so none is shown or spoken.
+
+**Alternatives considered:**
+
+- The notice stays until it is used, put away with Escape, or replaced by the next jump (as it was).
+- A sentence says that the offer has gone.
+
+**Watch for**, with a screen reader:
+
+- Whether a person who reads on past the end of the footnote’s entry, or of the section, finds the offer already gone when they want it.
+- Whether Alt+F10 is pressed in vain, with nothing said, once the notice has gone.
+- Whether it goes while a person is still reading it.
+
+**What would change the decision.** If people lose the offer when they wanted it, return to the notice that stays until it is used, or have the going said in words the owner approves.
 
 ## Footnotes in the margin (margin-view)
 

@@ -176,6 +176,8 @@
 
 .wayBackRow p {
   margin: var(--sp-0);
+  /* A heading's own words may be long, and one word of them longer than the box: it wraps, and is not cut. */
+  overflow-wrap: anywhere;
 }
 
 /* Under the top bar (way-back.tsx), flush with it: the room is wanted below. */

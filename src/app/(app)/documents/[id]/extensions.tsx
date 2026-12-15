@@ -305,13 +305,14 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
   // A heading without text would be a link without a name: it is listed once it has one (./heading-ids.ts).
   const entries = headings.filter(({ level }) => level <= depth);
 
-  function go(event: React.MouseEvent, pos: number) {
+  function go(event: React.MouseEvent, pos: number, text: string) {
     event.preventDefault();
     // Said before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
     const link = event.currentTarget as HTMLElement;
     const list = link.closest('nav');
     const to = editor.view.nodeDOM(pos) as HTMLElement | null;
-    if (to) {
+    // A row is listed only for a heading that has words (./heading-ids.ts), so there is always a name to say.
+    if (to && text.trim() !== '') {
       sayFollowing(editor, {
         // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
         keyboard: event.detail === 0,
@@ -324,6 +325,7 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
               ? link
               : null,
         target: () => to,
+        landed: { heading: { pos, text } },
       });
     }
     if (editor.isEditable)
@@ -350,7 +352,7 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
         <ol className="ekd-toc-list">
           {entries.map(({ level, text, pos, id }, index) => (
             <li key={`${index}-${pos}`} data-level={level}>
-              <a href={`#${id}`} onClick={(event) => go(event, pos)}>
+              <a href={`#${id}`} onClick={(event) => go(event, pos, text)}>
                 {text}
               </a>
             </li>
