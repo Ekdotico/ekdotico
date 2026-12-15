@@ -1324,12 +1324,13 @@ async function cursorAfter(page: Page, words: string) {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 /** Go back where the place is gone: it is said, and what is typed next is not written in the entry. */
-async function goBackToNowhere(page: Page, letter = 'Z') {
+async function goBackToNowhere(page: Page, letter = 'Z', meanwhile?: () => Promise<void>) {
   await goBack(page).click();
   await expect(notice(page)).toHaveCount(0, AT_ONCE);
   await expect(heard(page)).toHaveText(PLACE_GONE);
   await expect(text(page)).toBeFocused();
   expect(await entryWithCursor(page)).toBeNull();
+  await meanwhile?.();
   await page.keyboard.type(letter);
   await expect(text(page).locator('p, h2, h3', { hasText: letter })).toHaveCount(1);
   await expect(heard(page)).toHaveText('');
@@ -1367,7 +1368,14 @@ test('Go back where another writer has deleted the paragraph left, or replaced t
     });
   });
   await expect(text(page).getByText('Line 5', { exact: true })).toHaveCount(0);
-  await goBackToNowhere(page);
+  // What the other writes next does not take the sentence away, which could be before it was heard.
+  await goBackToNowhere(page, 'Z', async () => {
+    await cursorAfter(other, 'Line 30');
+    await other.keyboard.type(' theirs');
+    await expect(text(page).getByText('Line 30 theirs', { exact: true })).toHaveCount(1);
+    await page.waitForTimeout(400); // Past the moment a region is left empty before it is written.
+    await expect(heard(page)).toHaveText(PLACE_GONE);
+  });
   // Where the paragraph stood: the start of the one that now follows the one before it.
   await expect(text(page).getByText('ZLine 6', { exact: true })).toHaveCount(1);
 
@@ -1550,9 +1558,12 @@ test('Alt+F10 goes to the toolbar over a selection and to the controls of a bloc
   await expect(notice(page)).toBeVisible();
 
   // Over a selection in a paragraph: the formatting toolbar.
-  await caret(page, 'start');
-  for (let along = 0; along < 3; along += 1) await page.keyboard.press('Shift+ArrowRight');
-  await expect(page.getByRole('toolbar')).toBeVisible();
+  // Made again where the keys came so close upon the focus that the editor put its own caret back.
+  await expect(async () => {
+    await caret(page, 'start');
+    for (let along = 0; along < 3; along += 1) await page.keyboard.press('Shift+ArrowRight');
+    await expect(page.getByRole('toolbar')).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await page.keyboard.press('Alt+F10');
   await expect(page.locator('[role="toolbar"] :focus')).toHaveCount(1);
   await page.keyboard.press('Escape');
