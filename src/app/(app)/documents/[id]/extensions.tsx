@@ -335,11 +335,10 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
     const heading = editor.view.nodeDOM(pos) as HTMLElement | null;
     // Without motion of its own: the browser's, which follows the reader's setting.
     heading?.scrollIntoView({ block: 'start' });
-    // A reader's focus goes to the heading too: it takes a tabindex of -1 for as long as it holds the focus,
-    // so the text stays one stop in the Tab order.
+    // A reader's focus goes to the heading too: it takes a tabindex of -1, which adds no stop to the Tab order,
+    // and keeps it, so that the focus can come back to it (from the notice of the way back, on Escape).
     if (heading && !editor.isEditable) {
       heading.setAttribute('tabindex', '-1');
-      heading.addEventListener('blur', () => heading.removeAttribute('tabindex'), { once: true });
       heading.focus({ preventScroll: true });
     }
   }

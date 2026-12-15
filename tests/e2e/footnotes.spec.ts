@@ -784,6 +784,27 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   await theirs.keyboard.press('Escape');
   await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
   await expect(entries(theirs).first()).toBeFocused();
+  // And the heading that a link of the contents list led them to, by the pointer and by Enter (WCAG 2.4.3).
+  await page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { insertContentAt(position: number, html: string): boolean } };
+    };
+    view.editor.commands.insertContentAt(0, '<nav class="ekd-toc"></nav><h2>The inventory</h2>');
+  });
+  const row = theirs
+    .getByRole('navigation', { name: 'Table of contents' })
+    .getByRole('link', { name: 'The inventory' });
+  const heading = text(theirs).getByRole('heading', { name: 'The inventory' });
+  for (const follow of [() => row.click(), () => row.press('Enter')]) {
+    await follow();
+    await expect(heading).toBeFocused();
+    await expect(goBack(theirs)).toBeVisible();
+    await theirs.keyboard.press('Alt+F10');
+    await expect(goBack(theirs)).toBeFocused();
+    await theirs.keyboard.press('Escape');
+    await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
+    await expect(heading).toBeFocused();
+  }
   await other.close();
   // The titles of the list of documents carry no arrow either.
   await page.goto('/');
@@ -1414,6 +1435,20 @@ test("Go back where this writer's own undo has taken away the paragraph left", a
   await page.keyboard.press('ControlOrMeta+z');
   await expect(text(page).getByText('Of my own')).toHaveCount(0);
   await goBackToNowhere(page);
+
+  // The sentence goes with this writer's next change, and an undo is one.
+  await cursorAfter(page, 'Line 7');
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Once more');
+  await marker(page, 1).click();
+  await expect(notice(page)).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(text(page).getByText('Once more')).toHaveCount(0);
+  await goBack(page).click();
+  await expect(heard(page)).toHaveText(PLACE_GONE);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(heard(page)).toHaveText('');
 });
 
 test('a selected block and a selection of cells come back as what they were', async ({ page }) => {

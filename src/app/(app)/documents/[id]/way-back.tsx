@@ -206,14 +206,15 @@ export function WayBack({ editor }: { editor: Editor }) {
     return () => clearTimeout(timer);
   }, [left, stays, held.pointer]);
 
-  // Said until this writer next changes the document, as the editor's other statements are. Another's change
-  // does not take it away, which could be before it was heard.
+  // Said until this writer next changes the document, by an undo too, as the editor's other statements are.
+  // Another's change does not take it away, which could be before it was heard.
   useEffect(() => {
     if (!lost) return;
     const written = ({ transaction }: { transaction: Transaction }) => {
-      const theirs = (transaction.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined)
-        ?.isChangeOrigin;
-      if (transaction.docChanged && !theirs) setLost(0);
+      // The binding marks this writer's undo as a change of its own too, and says that it is an undo.
+      const by = transaction.getMeta(ySyncPluginKey) as
+        { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean } | undefined;
+      if (transaction.docChanged && (!by?.isChangeOrigin || by.isUndoRedoOperation)) setLost(0);
     };
     editor.on('transaction', written);
     return () => {
