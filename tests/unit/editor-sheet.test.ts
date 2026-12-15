@@ -15,8 +15,10 @@ describe('the document sheet (/4 adoption A3)', () => {
     expect(page).toContain('<div className="ekd-sheet" data-sheet="">');
     expect(title).toContain("const TITLE = 'ekd-document-title';");
     expect(css).not.toMatch(/\.sheet\b/);
-    // The app may read the sheet's inset, to place against it; it sets nothing of the sheet's.
-    expect(css + pages).not.toMatch(/\.ekd-|--ekd-sheet[\w-]*\s*:/);
+    // The app may read the sheet's inset, to place against it. It sets one thing of the sheet's: the end margin
+    // the package offers an application for notes (its one optional property), once, for the margin view.
+    expect(css + pages).not.toMatch(/\.ekd-|--ekd-sheet(?!-margin\b)[\w-]*\s*:/);
+    expect((css + pages).match(/--ekd-sheet-margin\s*:/g)).toHaveLength(1);
   });
 
   // The sheet's width is 64 characters of the face it sets, so what is drawn in it must be given the interface's.
@@ -102,7 +104,7 @@ describe('the document sheet (/4 adoption A3)', () => {
 
   it('prints the mark and neither the controls nor the hint', () => {
     expect(css).toMatch(
-      /\.working > \.people,\s*\.working > \.workingEnd,\s*\.hint,\s*\.reader,\s*\.tip,\s*\.picker \{\s*display: none;/,
+      /\.working > \.people,\s*\.working > \.workingEnd,\s*\.hint,\s*\.reader,\s*\.tip,\s*\.wayBack,\s*\.picker \{\s*display: none;/,
     );
   });
 });

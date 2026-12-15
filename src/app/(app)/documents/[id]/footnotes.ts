@@ -41,7 +41,7 @@
 // and removing the attribute a moment later are made here (`markerView`, `followMarker`, `NUMBERS`).
 import { Extension, Node, type Editor } from '@tiptap/core';
 import { Fragment, Slice, type DOMOutputSpec, type Node as PMNode, type NodeType } from '@tiptap/pm/model';
-import { Transform } from '@tiptap/pm/transform';
+import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
@@ -186,6 +186,50 @@ export function numbering(doc: PMNode): ReadonlyMap<string, number> {
 export function entryOf(doc: PMNode, id: string): { pos: number; node: PMNode } | null {
   const found = entriesOf(doc).find((each) => each.id === id);
   return found ? { pos: found.pos, node: found.node } : null;
+}
+
+/** A footnote as the margin view repeats it (register D651): its identifier, its number, and its words, plain. */
+export interface MarginNote {
+  id: string;
+  number: number;
+  text: string;
+}
+
+// An entry that has not changed is the same node, so its words are read once.
+const WORDS = new WeakMap<PMNode, string>();
+
+/** Each footnote that has a marker and an entry, in the order of the markers; a line break of an entry is kept. */
+export function marginNotes(doc: PMNode): MarginNote[] {
+  const words = new Map<unknown, string>();
+  for (const { id, node } of entriesOf(doc)) {
+    if (words.has(id)) continue;
+    let text = WORDS.get(node);
+    if (text === undefined) {
+      text = node.textBetween(0, node.content.size, undefined, '\n');
+      WORDS.set(node, text);
+    }
+    words.set(id, text);
+  }
+  return [...numbering(doc)].flatMap(([id, number]) => {
+    const text = words.get(id);
+    return text === undefined ? [] : [{ id, number, text }];
+  });
+}
+
+/**
+ * Whether a change is text put for text in the body, which leaves each footnote's number and words as they
+ * were. Anything else may not: another writer's change and an undo arrive as the whole document replaced.
+ */
+export function onlyTyping(transaction: Transaction): boolean {
+  return transaction.steps.every((step, at) => {
+    if (!(step instanceof ReplaceStep) || step.slice.openStart > 0 || step.slice.openEnd > 0) return false;
+    const before = transaction.docs[at]!;
+    const [$from, $to] = [before.resolve(step.from), before.resolve(step.to)];
+    if (!$from.parent.inlineContent || !$from.sameParent($to) || $from.node(1).type.name === LIST)
+      return false;
+    const replaced = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
+    return [...replaced.content, ...step.slice.content.content].every((node) => node.isText);
+  });
 }
 
 // What a pasted marker's entry is made with. A marker that is pasted is a new footnote with a new
@@ -344,10 +388,16 @@ export function insertingFootnote(
  * goes to the end of the entry, and the entry is scrolled to; where it cannot,
  * the entry is scrolled to and takes the focus, so that what it holds is read.
  */
-export function followMarker(editor: Editor, id: unknown): boolean {
+export function followMarker(editor: Editor, id: unknown, keyboard = false): boolean {
   if (!isFootnoteId(id)) return false;
   const entry = entryOf(editor.state.doc, id);
   if (!entry) return false;
+  // Before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
+  sayFollowing(editor, {
+    keyboard,
+    link: () => editor.view.dom.querySelector<HTMLElement>(`a[role="doc-noteref"][href="#footnote-${id}"]`),
+    target: () => editor.view.dom.querySelector(`#footnote-${id}`),
+  });
   if (editor.isEditable) {
     editor
       .chain()
@@ -363,6 +413,20 @@ export function followMarker(editor: Editor, id: unknown): boolean {
   }
   markTarget(editor, id);
   return true;
+}
+
+/** Said on the editor's element when a link of the text (a marker, a contents entry) is about to be followed. */
+export const FOLLOWING = 'ekdotico-following';
+export interface Following {
+  /** Followed by the keyboard or by a screen reader, and not by the pointer. */
+  keyboard: boolean;
+  /** The link followed, as it stands now: what others write draws the text again. Null where it is gone. */
+  link: () => HTMLElement | null;
+  /** Where it leads: the footnote's entry, or the heading. */
+  target: () => Element | null;
+}
+export function sayFollowing(editor: Editor, following: Following) {
+  editor.view.dom.dispatchEvent(new CustomEvent<Following>(FOLLOWING, { detail: following }));
 }
 
 /** How long the entry a reader has jumped to keeps `data-footnote-target`, the package's wash that fades. */
@@ -423,7 +487,8 @@ export function markerView({
   dom.append(link);
   link.addEventListener('click', (event) => {
     event.preventDefault();
-    followMarker(editor, id);
+    // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
+    followMarker(editor, id, event.detail === 0);
   });
   const draw = (given: PMNode, decorations: readonly Decoration[]) => {
     id = given.attrs.id;

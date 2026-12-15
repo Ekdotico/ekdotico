@@ -8,6 +8,7 @@ import * as Y from 'yjs';
 import { extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
 import {
   ENTRY_PROMPT,
+  FOLLOWING,
   FOOTNOTES_NAME,
   followMarker,
   markerName,
@@ -26,6 +27,7 @@ class Fake {
   tabIndex = 0;
   scrolled: unknown[] = [];
   focused: unknown[] = [];
+  said: Event[] = [];
   readonly tag: string;
   constructor(tag: string) {
     this.tag = tag;
@@ -43,6 +45,10 @@ class Fake {
   addEventListener(type: string, listener: (event: { preventDefault(): void }) => void) {
     this.listeners[type] = listener;
   }
+  dispatchEvent(event: Event) {
+    this.said.push(event);
+    return true;
+  }
   scrollIntoView(options: unknown) {
     this.scrolled.push(options);
   }
@@ -54,6 +60,7 @@ class Fake {
 beforeEach(() => {
   vi.stubGlobal('document', { createElement: (tag: string) => new Fake(tag) });
   vi.stubGlobal('HTMLElement', Fake);
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -134,7 +141,6 @@ describe('the view of a marker', () => {
     expect(stops('keydown')).toBe(true);
     expect(stops('keyup')).toBe(true);
     expect(stops('keypress')).toBe(true);
-    // A press of the pointer on it is the editor's, which puts the cursor where it was pressed.
     expect(stops('mousedown')).toBe(false);
     expect(stops('click')).toBe(false);
   });
@@ -183,7 +189,7 @@ describe('the way from a marker to its entry (FR-ED-05)', () => {
       state: editor.state,
       isEditable: true,
       chain: () => chain,
-      view: { nodeDOM: () => entry, dispatch: () => undefined },
+      view: { dom: new Fake('div'), nodeDOM: () => entry, dispatch: () => undefined },
     } as unknown as Editor;
     expect(followMarker(stand, ID)).toBe(true);
     // The entry stands after the paragraph, one step in; its text ends one step before its close.
@@ -202,7 +208,7 @@ describe('the way from a marker to its entry (FR-ED-05)', () => {
       chain: () => {
         throw new Error('nothing is selected in a document that cannot be edited');
       },
-      view: { nodeDOM: () => entry, dispatch: () => undefined },
+      view: { dom: new Fake('div'), nodeDOM: () => entry, dispatch: () => undefined },
     } as unknown as Editor;
     expect(followMarker(stand, ID)).toBe(true);
     expect(entry.scrolled).toEqual([{ block: 'center' }]);
@@ -215,7 +221,7 @@ describe('the way from a marker to its entry (FR-ED-05)', () => {
     const stand = {
       state: editor.state,
       isEditable: false,
-      view: { nodeDOM: () => entry, dispatch: () => undefined },
+      view: { dom: new Fake('div'), nodeDOM: () => entry, dispatch: () => undefined },
     } as unknown as Editor;
     const drawn = view(stand);
     let prevented = false;
@@ -224,12 +230,43 @@ describe('the way from a marker to its entry (FR-ED-05)', () => {
     expect(entry.scrolled).toHaveLength(1);
   });
 
+  it('says that it is about to be followed, and whether a pointer did it', () => {
+    const editor = editorOf();
+    const entry = new Fake('li');
+    const dom = new Fake('div');
+    const stand = {
+      state: editor.state,
+      isEditable: false,
+      view: { dom, nodeDOM: () => entry, dispatch: () => undefined },
+    } as unknown as Editor;
+    const click = view(stand).dom.children[0]!.listeners.click as unknown as (event: object) => void;
+    click({ preventDefault: () => undefined, detail: 1 });
+    click({ preventDefault: () => undefined, detail: 0 });
+    expect(dom.said.map((event) => [event.type, (event as CustomEvent).detail.keyboard])).toEqual([
+      [FOLLOWING, false],
+      [FOLLOWING, true],
+    ]);
+  });
+
+  it('washes the entry where less motion is asked for too: the package draws the wash without its fade', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+    const editor = editorOf();
+    const dispatched: unknown[] = [];
+    const stand = {
+      state: editor.state,
+      isEditable: false,
+      view: { dom: new Fake('div'), nodeDOM: () => null, dispatch: (tr: unknown) => dispatched.push(tr) },
+    } as unknown as Editor;
+    expect(followMarker(stand, ID)).toBe(true);
+    expect(dispatched).toHaveLength(1);
+  });
+
   it('does nothing for an identifier that is not one, or whose entry is not there', () => {
     const editor = editorOf();
     const stand = {
       state: editor.state,
       isEditable: false,
-      view: { nodeDOM: () => null, dispatch: () => undefined },
+      view: { dom: new Fake('div'), nodeDOM: () => null, dispatch: () => undefined },
     } as unknown as Editor;
     expect(followMarker(stand, 'not an identifier')).toBe(false);
     expect(followMarker(stand, null)).toBe(false);
@@ -250,6 +287,7 @@ describe('the entry just jumped to (data-footnote-target of the package, S20-1)'
       value: new Proxy(real, {
         get: (target, key) => {
           if (key === 'nodeDOM') return () => null;
+          if (key === 'dom') return new Fake('div');
           const value = Reflect.get(target, key) as unknown;
           return typeof value === 'function' ? value.bind(target) : value;
         },

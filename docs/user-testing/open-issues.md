@@ -362,3 +362,42 @@ Add an entry whenever the owner decides something provisionally. When a point ha
 - Screen reader users: what they make of the longer description of the text, and whether their reading mode passes the Escape to the page at all.
 
 **What would change the decision.** If keyboard users are held in the text, or writers lose their place by leaving it unawares, take one of the alternatives.
+
+## The way back after a jump (way-back)
+
+**Where the behaviour lives:** `src/app/(app)/documents/[id]/way-back.tsx`.
+
+**What happens.** After a footnote marker, its sidenote, or a link of a table of contents is followed, a notice at the foot of the window offers "Go back", which returns the scroll and the selection. Where the place left is no longer there (another writer has deleted it, or an undo has), the cursor goes where its block stood and a screen reader is told so. Followed by the pointer, the notice goes after eight seconds unless the pointer or the focus is on it. Followed by the keyboard, it stays until it is used, put away with Escape, or replaced by the next jump; Alt+F10 moves to its button, where the formatting toolbar and a block’s controls do not answer it first. Where the notice would cover the cursor’s line or the place gone to, it stands under the top bar. Cmd or Ctrl with Z stays undo.
+
+**Decided** by the owner on 3 December 2026 (register D662). How long the notice stays is not decided; eight seconds is the prototype's.
+
+**Watch for:**
+
+- Writers who press Cmd or Ctrl with Z expecting to be taken back, and see text undone instead.
+- Readers who do not notice the notice before it goes, or are reading it as it goes.
+- Keyboard users who do not find Alt+F10, or who follow several footnotes and are bothered by a notice that stays.
+- Screen reader users: whether the announcement is heard after the entry is read, and whether it cuts it off.
+- Writers who want the notice gone as soon as they type.
+- The notice over text the person wanted to read, in a narrow window.
+- A second jump while the notice stands: Go back returns to where that second jump was made from, not to where the first was. Some may expect the first.
+- A keyboard user whose role changes while the notice stands: the editor is made anew, the notice goes, and the focus falls to the page.
+- People who do not see where the cursor went when the place they left was gone: nothing on screen says it.
+
+**What would change the decision.** If people miss it, lengthen the time or let it stay until the next thing they do; if it is in the way, let it go at the first edit.
+
+## Footnotes in the margin (margin-view)
+
+**Where the behaviour lives:** `src/app/(app)/documents/[id]/margin-view.tsx` and the sheet’s margin in `editor.module.css`.
+
+**What happens.** From 1100px each footnote is repeated in the sheet’s end margin beside its marker; a press on it goes to the entry at the foot. The sheet takes that margin on every document, with or without a footnote, so the column of text stands left of the window’s centre (92px at 1440).
+
+**Decided** by the owner on 3 December 2026 (register D651). That the margin is there before the first footnote follows the prototype, so that the page does not move when one is added.
+
+**Watch for:**
+
+- People who read an off-centre column on a document with no footnote as a fault.
+- People who read the sidenote, against people who press it and are taken to the foot when they wanted to stay.
+- People who try to edit a footnote’s words in the margin.
+- At 1100px, where the text is a little narrower than before (62 characters a line against 64).
+
+**What would change the decision.** If the empty margin reads as a fault, take it only where there is a footnote; if people try to write in the margin, say where the words are written.

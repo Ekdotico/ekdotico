@@ -21,6 +21,7 @@ import {
   insertingFootnote,
   numbering,
   lineBreakInEntry,
+  onlyTyping,
 } from '../../src/app/(app)/documents/[id]/footnotes.ts';
 import { chooseSlashCommand, slashPalette } from '../../src/app/(app)/documents/[id]/slash-palette.tsx';
 import { LIMITS } from '../../src/lib/collab/shape.ts';
@@ -892,5 +893,28 @@ describe('applyNotes', () => {
     }
     arriving.sort((a, b) => a - b);
     expect(arriving[10]!).toBeLessThan(50);
+  });
+});
+
+describe('what the margin view reads the footnotes again for (FR-ED-05)', () => {
+  // "One[a] two" and "Three", then the list: the marker stands at 4, the second paragraph's text from 11.
+  const made = () =>
+    editorOf(p(text('One'), marker(A), text(' two')), p(text('Three')), list(entry(A, text('Note'))));
+  const typing = (make: (editor: Editor) => Transaction) => onlyTyping(make(made()));
+
+  it('not for text put in, taken out or put for other text in the body', () => {
+    expect(typing((e) => e.state.tr.insertText('x', 2))).toBe(true);
+    expect(typing((e) => e.state.tr.delete(1, 3))).toBe(true);
+    expect(typing((e) => e.state.tr.insertText('new', 5, 8))).toBe(true);
+  });
+
+  it('for a marker put in or taken out, words of an entry, a change of blocks, and a whole document', () => {
+    expect(typing((e) => e.state.tr.insert(2, e.schema.nodes[MARKER]!.create({ id: B })))).toBe(false);
+    expect(typing((e) => e.state.tr.delete(4, 5))).toBe(false);
+    expect(typing((e) => e.state.tr.delete(3, 6))).toBe(false);
+    expect(typing((e) => e.state.tr.insertText('x', entryOf(e.state.doc, A)!.pos + 1))).toBe(false);
+    expect(typing((e) => e.state.tr.split(2))).toBe(false);
+    expect(typing((e) => e.state.tr.delete(3, 13))).toBe(false);
+    expect(typing((e) => e.state.tr.replace(0, e.state.doc.content.size, e.state.doc.slice(0)))).toBe(false);
   });
 });

@@ -110,12 +110,15 @@ describe('the stylesheet of the bar', () => {
   // The sheet's width: 64 characters of the writing serif and its room, which the status line's row states alike.
   it('stands on the sheet’s edges on the page of a document, as the status line does', () => {
     const line = readFileSync('src/app/(app)/documents/[id]/status-line.module.css', 'utf8');
+    // Laid out on several lines or one: the same declaration. The end margin is the sheet's own where no document
+    // has a margin view (two steps of 32px, its inset).
+    const flat = (sheet: string) => sheet.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
     for (const width of [
-      'max-inline-size: min(calc(64ch + 4 * var(--sp-7)), calc(100% - 2 * var(--sp-6)));',
+      'max-inline-size: min(calc(64ch + 2 * var(--sp-7) + var(--ekd-sheet-margin, calc(2 * var(--sp-7)))), calc(100% - 2 * var(--sp-6)));',
       'max-inline-size: min(calc(64ch + 2 * var(--sp-8)), calc(100% - 2 * var(--sp-6)));',
     ]) {
-      expect(css).toContain(width);
-      expect(line).toContain(width);
+      expect(flat(css)).toContain(width);
+      expect(flat(line)).toContain(width);
     }
     for (const sheet of [css, line]) {
       expect(sheet).toMatch(/font-family: var\(--font-serif\);\s*font-size: var\(--fs-writing\);/);

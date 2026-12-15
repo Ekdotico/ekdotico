@@ -35,15 +35,18 @@ import { TAB_HINT } from './shortcuts.ts';
 import { BLOCK_CONTROLS, Editable, SLASH_HINT, copyText, extensions } from './extensions.tsx';
 import { IMAGE_TEXT } from './images.tsx';
 import { MARKDOWN_INPUT } from './input-rules.ts';
+import { MarginView } from './margin-view.tsx';
 import { createPortal } from 'react-dom';
 import { PeopleRow } from './people-row.tsx';
 import { STATUS_SLOT } from './people-slot.ts';
 import { closedText } from './ended-text.ts';
+import { HEARD_AFTER_MS, Heard } from './heard.tsx';
 import { HISTORY_DONE, SYNC_HELP } from './spoken.ts';
 import { signInAgainHref } from './sign-in-return.ts';
 import { SelectionToolbar } from './selection-toolbar.tsx';
 import { SlashPaletteList } from './slash-palette.tsx';
 import { StatusCounts } from './status-counts.tsx';
+import { WayBack } from './way-back.tsx';
 import { SCROLL_MARGIN, SCROLL_THRESHOLD } from './status-room.ts';
 
 // The fixed texts, word for word.
@@ -152,39 +155,6 @@ const UNSHOWN = {
   href: '/',
   link: 'Documents',
 };
-// How long the region of a refusal stands empty before its words are written:
-// long enough for a screen reader to have seen it empty.
-const HEARD_AFTER_MS = 150;
-
-/**
- * What a screen reader is given of the statements about the document (capacity,
- * a role or its permissions changed, a clearing, a change that could not be
- * repaired): one region that is in the page throughout, emptied and then written
- * at each change, as `heard` is for a refusal. A region created in the same
- * render as its words is not certain to be spoken (WCAG 4.1.3). `again` changes
- * when the same words are to be said again.
- */
-function Heard({
-  words,
-  again,
-  kind = 'statements',
-}: {
-  words: string;
-  again: string;
-  /** Which region it is, for a page that has more than one (`data-heard`). */
-  kind?: 'statements' | 'history' | 'upload';
-}) {
-  const region = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const element = region.current;
-    if (!element) return;
-    element.textContent = '';
-    if (!words) return;
-    const timer = setTimeout(() => (element.textContent = words), HEARD_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [words, again]);
-  return <span ref={region} role="status" className="sr-only" data-heard={kind} />;
-}
 // NFR-IC-19: every control of the editor is reached by keyboard. The package
 // leaves the key to the application; this is the one editors commonly use.
 // Before it, the sentence that tells of the slash palette (`SLASH_HINT`): the
@@ -473,7 +443,11 @@ function Text({
         >
           {editor ? <SelectionToolbar editor={editor} surface={surface} rowRef={row} /> : null}
           <EditorContent editor={editor} />
+          {/* D651: the footnotes once more, in the sheet's end margin; hidden from a screen reader. */}
+          {editor ? <MarginView editor={editor} surface={surface} /> : null}
           {editor ? <SlashPaletteList editor={editor} /> : null}
+          {/* D662: the way back from a footnote. Before the Insert control, so that Tab meets it after the text. */}
+          {editor ? <WayBack editor={editor} /> : null}
           {/* After the text in the Tab order: Tab from the text reaches it. Not for a person who can only read. */}
           {editor && editable && !reads ? <InsertButton editor={editor} surface={surface} /> : null}
           {/* A reader by role: a clearing has its own statement. */}

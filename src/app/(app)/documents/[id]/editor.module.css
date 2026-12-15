@@ -152,6 +152,44 @@
   }
 }
 
+/* The notice of the way back (way-back.tsx): at the foot of the window's end side, over the status line, or under
+   the top bar where it would hide the entry gone to (the distance is written there). The box is the design package's `FormFault`; only its place and its shadow are
+   here. */
+.wayBack {
+  position: fixed;
+  z-index: 40;
+  inset-inline-end: var(--sp-4);
+  margin-block: var(--sp-4);
+  max-inline-size: min(calc(24rem * var(--scale)), calc(100vw - 2 * var(--sp-4)));
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+}
+
+.wayBackRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.wayBackRow p {
+  margin: var(--sp-0);
+}
+
+/* Under the top bar (way-back.tsx), flush with it: the room is wanted below. */
+.wayBack[data-above] {
+  margin-block-start: var(--sp-0);
+}
+
+/* The key, where there is a keyboard to press it on. */
+@media (hover: none) and (pointer: coarse) {
+  .wayBackKey {
+    display: none;
+  }
+}
+
 /* On paper: the title, the mark and the text. */
 @media print {
   .working {
@@ -170,6 +208,7 @@
   .hint,
   .reader,
   .tip,
+  .wayBack,
   .picker {
     display: none;
   }
@@ -207,12 +246,40 @@
   margin-block-start: var(--sp-2);
 }
 
+/* The margin view (./margin.module.css; register D651), from 1100px at the default text size (68.75em, so that
+   a reader who has enlarged the browser's text keeps the whole column until the window has room for both): the sheet's end margin, which the design
+   package makes room for, is /4's gap (3rem) and notes column (12.5rem). The text keeps its 64 characters: the
+   rows above it run into the margin, as far as the sheet's inset from its edge, and the surface is put back. The
+   top bar and the status line read the same property, so that their ends stay on the sheet's edges. */
+@media screen and (min-width: 68.75em) {
+  :global(body):has(.within) {
+    --ekd-sheet-margin: calc(15.5rem * var(--scale));
+  }
+
+  .within {
+    margin-inline-end: calc(var(--ekd-sheet-inset) - var(--ekd-sheet-margin));
+  }
+
+  .surface {
+    /* The last sidenote may stand lower than the end of the text (written by margin-view.tsx). */
+    min-block-size: var(--notes-end, 0px);
+    margin-inline-end: calc(var(--ekd-sheet-margin) - var(--ekd-sheet-inset));
+  }
+
+  /* Switched off (`data-notes-hidden`), the surface is left wide: the text takes the outer margin. */
+  :global(:root[data-notes-hidden]) .surface {
+    min-block-size: var(--sp-0);
+    margin-inline-end: var(--sp-0);
+  }
+}
+
 /* The margin that keeps the Insert control inside the surface where the cursor is at the end of a full line,
    for a person who may edit: the control is absolute, so that it moves nothing as the cursor moves. */
 .writable {
   padding-inline-end: var(--sp-8);
   /* That room hangs in the sheet's own margin, so that a writer's measure is a reader's (64 characters). */
   margin-inline-end: calc(-1 * min(var(--sp-8), var(--ekd-sheet-inset)));
+  --margin-hang: var(--sp-8);
   /* The Insert control's box and its gap from the cursor: its one copy. On an empty block the control stands
      at the start of the line and the placeholder begins after it, by the property the design package reads
      (`--ekd-editor-placeholder-offset`, from 0.44.0; harmless before). Set only here, where the control is.
@@ -221,6 +288,16 @@
   --insert-box: calc(20px * var(--scale));
   --insert-gap: var(--sp-2);
   --ekd-editor-placeholder-offset: calc(var(--insert-box) + var(--insert-gap));
+}
+
+@media screen and (min-width: 68.75em) {
+  .surface.writable {
+    margin-inline-end: calc(var(--ekd-sheet-margin) - var(--ekd-sheet-inset) - var(--sp-8));
+  }
+
+  :global(:root[data-notes-hidden]) .surface.writable {
+    margin-inline-end: calc(-1 * var(--sp-8));
+  }
 }
 
 @media print {

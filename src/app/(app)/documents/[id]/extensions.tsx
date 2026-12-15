@@ -74,7 +74,7 @@ import { BLOCK_CONTROLS, BlockControls, Editable } from './block-controls.tsx';
 import { useBlockPlace } from './block-place.ts';
 import { codeBlockName } from '../../../../lib/editor/block-names.ts';
 import styles from './editor.module.css';
-import { ENTRY, ENTRY_PROMPT, Footnotes, MARKER, TrailingParagraph } from './footnotes.ts';
+import { ENTRY, ENTRY_PROMPT, Footnotes, MARKER, TrailingParagraph, sayFollowing } from './footnotes.ts';
 import { keptCursor } from './kept-cursor.ts';
 import { ImageBlockView, ImageUpload } from './images.tsx';
 import { MarkdownInput } from './input-rules.ts';
@@ -307,6 +307,25 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
 
   function go(event: React.MouseEvent, pos: number) {
     event.preventDefault();
+    // Said before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
+    const link = event.currentTarget as HTMLElement;
+    const list = link.closest('nav');
+    const to = editor.view.nodeDOM(pos) as HTMLElement | null;
+    if (to) {
+      sayFollowing(editor, {
+        // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
+        keyboard: event.detail === 0,
+        // Found again by the heading it names: the rows are drawn anew as headings are added above, and the
+        // heading's identifier is renumbered with them.
+        link: () =>
+          to.isConnected && list?.isConnected
+            ? list.querySelector<HTMLElement>(`a[href="#${CSS.escape(to.id)}"]`)
+            : link.isConnected
+              ? link
+              : null,
+        target: () => to,
+      });
+    }
     if (editor.isEditable)
       editor
         .chain()
@@ -316,11 +335,10 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
     const heading = editor.view.nodeDOM(pos) as HTMLElement | null;
     // Without motion of its own: the browser's, which follows the reader's setting.
     heading?.scrollIntoView({ block: 'start' });
-    // A reader's focus goes to the heading too: it takes a tabindex of -1 for as long as it holds the focus,
-    // so the text stays one stop in the Tab order.
+    // A reader's focus goes to the heading too: it takes a tabindex of -1, which adds no stop to the Tab order,
+    // and keeps it, so that the focus can come back to it (from the notice of the way back, on Escape).
     if (heading && !editor.isEditable) {
       heading.setAttribute('tabindex', '-1');
-      heading.addEventListener('blur', () => heading.removeAttribute('tabindex'), { once: true });
       heading.focus({ preventScroll: true });
     }
   }

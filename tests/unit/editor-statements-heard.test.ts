@@ -8,10 +8,12 @@ import { describe, expect, it } from 'vitest';
 describe('the statements about the open document', () => {
   const source = readFileSync('src/app/(app)/documents/[id]/editor.tsx', 'utf8');
   const open = source.slice(source.indexOf('function OpenDocument'));
+  const region = readFileSync('src/app/(app)/documents/[id]/heard.tsx', 'utf8');
 
   it('are heard from one always-present region, written after it has stood empty', () => {
-    expect(source).toContain('function Heard(');
-    expect(source).toMatch(/element\.textContent = '';/);
+    expect(source).toContain("import { HEARD_AFTER_MS, Heard } from './heard.tsx';");
+    expect(region).toContain('function Heard(');
+    expect(region).toMatch(/element\.textContent = '';/);
     expect(open).toMatch(/<Heard words=\{spoken\.join\(' '\)\} again=\{again\.join\('\|'\)\} \/>/);
   });
 
@@ -19,8 +21,8 @@ describe('the statements about the open document', () => {
     // tests/e2e/editor.spec.ts watches the refusal region; two hidden status regions stand in the page.
     expect(source).toContain('data-heard="refusal"');
     // The standing region of the statements is the default kind of Heard (the others are named where they are used).
-    expect(source).toMatch(/kind = 'statements'/);
-    expect(source).toContain('data-heard={kind}');
+    expect(region).toMatch(/kind = 'statements'/);
+    expect(region).toContain('data-heard={kind}');
   });
 
   it('are not announced a second time by their visible copy', () => {

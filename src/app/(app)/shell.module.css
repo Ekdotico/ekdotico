@@ -30,7 +30,11 @@
    nothing moves after the page is drawn. */
 @media (min-width: 759.02px) {
   .top[data-document] .bar {
-    max-inline-size: min(calc(64ch + 4 * var(--sp-7)), calc(100% - 2 * var(--sp-6)));
+    /* The sheet's end margin is wider where a document has its margin view (documents/[id]/editor.module.css). */
+    max-inline-size: min(
+      calc(64ch + 2 * var(--sp-7) + var(--ekd-sheet-margin, calc(2 * var(--sp-7)))),
+      calc(100% - 2 * var(--sp-6))
+    );
     padding-inline: var(--sp-0);
     font-family: var(--font-serif);
     font-size: var(--fs-writing);
