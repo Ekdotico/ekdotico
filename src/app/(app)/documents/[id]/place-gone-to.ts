@@ -2,12 +2,13 @@
 // have clearly left it (register D662; /4 adoption A7, answers v4a7-way-back-words and v4a7-notice-leaves).
 // The notice of the way back (./way-back.tsx) says where the person is, and after a jump by the keyboard it goes
 // by itself once they have left that place. The place is held by the shared document's own positions, so that what
-// others write does not move it.
+// others write does not move it; a reader's text, which is not bound to the shared document, holds it by mapping it
+// through each change.
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import type { Editor } from '@tiptap/react';
-import { entryOf } from './footnotes.ts';
+import { LIST, entryOf } from './footnotes.ts';
 import { absoluteOf, relativeOf } from './place-left.ts';
 
 /** What the person landed on: a footnote, by its number as drawn, or a heading, by its own words. */
@@ -20,9 +21,16 @@ export interface Range {
   to: number;
 }
 
+/** The place landed on: where it stands now, and the end of what holds it. */
+export interface Place {
+  /** Where the place stands now; null where it is gone (the entry deleted, the heading deleted). */
+  range(): Range | null;
+  stop(): void;
+}
+
 /**
  * The section a heading opens: from the heading to the next heading of its level or a higher one (a lower number),
- * or to the end of the document. Null where there is no heading at `pos`.
+ * or to the list of footnotes, or to the end of the document. Null where there is no heading at `pos`.
  */
 export function sectionAt(doc: PMNode, pos: number): Range | null {
   const heading = doc.nodeAt(pos);
@@ -33,7 +41,10 @@ export function sectionAt(doc: PMNode, pos: number): Range | null {
   let found = false;
   doc.nodesBetween(start, doc.content.size, (node, at) => {
     if (found) return false;
-    if (node.type.name === 'heading' && at >= start && Number(node.attrs.level) <= level) {
+    const ends =
+      at >= start &&
+      (node.type.name === LIST || (node.type.name === 'heading' && Number(node.attrs.level) <= level));
+    if (ends) {
       to = at;
       found = true;
       return false;
@@ -43,19 +54,50 @@ export function sectionAt(doc: PMNode, pos: number): Range | null {
   return { from: pos, to };
 }
 
-/** The place landed on, as it stands now; null where it is gone (the entry deleted, the heading deleted). */
-export function placeGoneTo(editor: Editor, landed: Landed): () => Range | null {
+/**
+ * A position that stays with what it was put in. Where the text is bound to the shared document it is a position
+ * of that document, which another writer's changes do not move and which is gone with what held it. Where it is
+ * not (a reader's), it is mapped through each change that is made to the text.
+ */
+function hold(editor: Editor, position: number): { at(): number | null; stop(): void } {
+  const named = relativeOf(editor, position);
+  if (named) return { at: () => absoluteOf(editor, named), stop: () => {} };
+  let held: number | null = position;
+  const mapped = ({ transaction }: { transaction: Transaction }) => {
+    if (held !== null && transaction.docChanged) held = transaction.mapping.map(held, -1);
+  };
+  editor.on('transaction', mapped);
+  return { at: () => held, stop: () => void editor.off('transaction', mapped) };
+}
+
+/**
+ * The place landed on. A footnote's is its entry, found again by its identifier. A heading's is the section it
+ * opens, and the heading is held by the end of its own words: that stays inside it whatever is written above, and
+ * where another writer deletes the heading it is gone, and does not become that of the heading that took its place.
+ */
+export function placeGoneTo(editor: Editor, landed: Landed): Place {
   if ('footnote' in landed) {
     const { id } = landed.footnote;
-    return () => {
-      const entry = entryOf(editor.state.doc, id);
-      return entry ? { from: entry.pos, to: entry.pos + entry.node.nodeSize } : null;
+    return {
+      range() {
+        const entry = entryOf(editor.state.doc, id);
+        return entry ? { from: entry.pos, to: entry.pos + entry.node.nodeSize } : null;
+      },
+      stop() {},
     };
   }
-  const named = relativeOf(editor, landed.heading.pos);
-  return () => {
-    const at = absoluteOf(editor, named);
-    return at === null ? null : sectionAt(editor.state.doc, at);
+  const heading = editor.state.doc.nodeAt(landed.heading.pos);
+  const held =
+    heading?.type.name === 'heading' ? hold(editor, landed.heading.pos + heading.nodeSize - 1) : null;
+  return {
+    range() {
+      const at = held?.at();
+      const { doc } = editor.state;
+      if (at === null || at === undefined || at < 0 || at > doc.content.size) return null;
+      const $at = doc.resolve(at);
+      return $at.parent.type.name === 'heading' ? sectionAt(doc, $at.before()) : null;
+    },
+    stop: () => held?.stop(),
   };
 }
 
@@ -66,11 +108,13 @@ const within = (range: Range | null, position: number) =>
 /**
  * Calls `leave` once the person has clearly left the place, and never while the focus is on the notice itself.
  *
- * A writer has left it when two moves of their own cursor in a row end outside it: only their own moves count, and
- * not a change that another writer makes, nor one that shifts positions (the binding marks both). A move back
- * inside begins the count again. Typing, selecting and scrolling inside leave it standing.
+ * A writer has left it when two moves or changes of their own outside it come one after the other: only their own
+ * count, and not a change that another writer makes, nor one that shifts positions (the binding marks both). A
+ * letter typed, a mark put on, a paste are changes of their own as much as a move of the cursor. One that is back
+ * inside begins the count again. Typing, selecting and scrolling inside the place leave it standing.
  *
- * A reader has no cursor: the focus leaving the place is the leaving, to anything outside it or to nothing.
+ * A reader has no cursor: the focus leaving the place is the leaving, to anything outside it or to nothing. A press
+ * on the text gives the text's own element the focus, and then the place is where the press was.
  *
  * Returns what stops the watching.
  */
@@ -109,28 +153,42 @@ export function watchLeaving(
     };
   }
 
+  // Where the last press was, for the moment the text's own element takes the focus by it.
+  let pressed: Element | null = null;
+  let unpress: ReturnType<typeof setTimeout> | undefined;
+  const press = (event: Event) => {
+    pressed = event.target instanceof Element ? event.target : null;
+    clearTimeout(unpress);
+    unpress = setTimeout(() => (pressed = null), 0);
+  };
   const where = (element: Element | null) => {
-    if (element === null || !editor.view.dom.contains(element)) return false;
-    return within(place(), editor.view.posAtDOM(element, 0));
+    const at = element === editor.view.dom && pressed !== null ? pressed : element;
+    if (at === null || !editor.view.dom.contains(at) || at === editor.view.dom) return false;
+    return within(place(), editor.view.posAtDOM(at, 0));
   };
   const focusin = (event: FocusEvent) => {
     const to = event.target instanceof Element ? event.target : null;
     if (!onNotice(to) && !where(to)) leave();
   };
-  // The focus let go to nothing (a press on plain text): once the browser has settled where it is, and only where
-  // the window itself still has the focus, which a window put aside does not.
-  let settle = 0;
+  // The focus let go to nothing (a press on something that takes none): once the browser has settled where it is,
+  // and only where the window itself still has the focus, which a window put aside does not.
+  let settle: ReturnType<typeof setTimeout> | undefined;
   const focusout = (event: FocusEvent) => {
     if (event.relatedTarget !== null) return;
-    window.clearTimeout(settle);
-    settle = window.setTimeout(() => {
-      if (document.hasFocus() && !onNotice(document.activeElement) && !where(document.activeElement)) leave();
+    clearTimeout(settle);
+    // Where it went to an element, `focusin` has judged it.
+    settle = setTimeout(() => {
+      const now = document.activeElement;
+      if (document.hasFocus() && (now === null || now === document.body)) leave();
     }, 0);
   };
+  document.addEventListener('pointerdown', press, true);
   document.addEventListener('focusin', focusin);
   document.addEventListener('focusout', focusout);
   return () => {
-    window.clearTimeout(settle);
+    clearTimeout(settle);
+    clearTimeout(unpress);
+    document.removeEventListener('pointerdown', press, true);
     document.removeEventListener('focusin', focusin);
     document.removeEventListener('focusout', focusout);
   };

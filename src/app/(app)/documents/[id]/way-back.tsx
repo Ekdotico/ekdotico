@@ -7,7 +7,8 @@
 // - followed by the pointer, it stands for eight seconds, and for as long as the pointer or the focus is on it;
 // - followed by the keyboard or a screen reader, it stands until it is used, put away with Escape, or replaced
 //   by the next jump (WCAG 2.2.1), or until the person has clearly left the place they jumped to: a writer's
-//   second move outside it in a row, a reader's focus leaving it (register D662, answer v4a7-notice-leaves).
+//   second move or change of their own outside it in a row (a letter typed counts as much as the cursor
+//   moved), a reader's focus leaving it (register D662, answer v4a7-notice-leaves).
 // The keyboard reaches it by Alt+F10, the key to the controls (./editor.tsx), where no toolbar and no block's
 // controls answer it: Tab from the text goes to the first marker (S20-12), and in a paragraph writes a tab.
 'use client';
@@ -21,7 +22,7 @@ import pageStyles from '../../../pages.module.css';
 import styles from './editor.module.css';
 import { FOLLOWING, type Following } from './footnotes.ts';
 import { Heard } from './heard.tsx';
-import { placeGoneTo, watchLeaving, type Range } from './place-gone-to.ts';
+import { placeGoneTo, watchLeaving, type Place } from './place-gone-to.ts';
 import { keptNow, putBack, type Kept } from './place-left.ts';
 import { SCROLL_THRESHOLD } from './status-room.ts';
 import { GO_BACK, PLACE_GONE, WAY_BACK_KEY, youAreAt } from './way-back-words.ts';
@@ -31,7 +32,7 @@ const SHOWN_MS = 8000;
 /** The place left, as it was before the jump. */
 interface Left extends Following, Kept {
   /** The place landed on, as it stands now, for when the person has left it. */
-  place: () => Range | null;
+  place: Place;
   /** Which jump of this page it is, so that the words are said again at the next. */
   turn: number;
   scrollY: number;
@@ -120,6 +121,8 @@ export function WayBack({ editor }: { editor: Editor }) {
   const [lost, setLost] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const turns = useRef(0);
+  /** The place of the latest jump, which stops being held when the next one is made or the editor goes. */
+  const places = useRef<Place | null>(null);
   /** Where the pointer last moved to, in the window. */
   const pointer = useRef({ x: -1, y: -1 });
   /** What had the focus before the notice took it: where Escape returns it. */
@@ -146,10 +149,13 @@ export function WayBack({ editor }: { editor: Editor }) {
       setLost(0);
       turns.current += 1;
       setHeld({ pointer: false, focus: false });
+      // The place of the jump before it is not wanted any more; a reader's holds it by a listener.
+      places.current?.stop();
+      places.current = placeGoneTo(editor, following.landed);
       setLeft({
         ...following,
         ...kept,
-        place: placeGoneTo(editor, following.landed),
+        place: places.current,
         turn: turns.current,
         scrollY: window.scrollY,
         linkTop: link?.getBoundingClientRect().top ?? null,
@@ -205,15 +211,18 @@ export function WayBack({ editor }: { editor: Editor }) {
     return () => clearTimeout(timer);
   }, [left, stays, held.pointer]);
 
+  useEffect(() => () => places.current?.stop(), [editor]);
+
   // Followed by the keyboard, it also goes by itself once the person has clearly left the place they jumped to,
   // and says nothing as it goes (./place-gone-to.ts). Followed by the pointer, it keeps its eight seconds.
+  // It takes away its own notice only: the watching of one jump can see the move that the next makes.
   useEffect(() => {
     if (!left?.keyboard) return;
     return watchLeaving(
       editor,
-      left.place,
+      left.place.range,
       () => box.current,
-      () => setLeft(null),
+      () => setLeft((was) => (was === left ? null : was)),
     );
   }, [editor, left]);
 

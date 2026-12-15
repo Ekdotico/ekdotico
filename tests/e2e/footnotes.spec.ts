@@ -795,7 +795,7 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
     // A link inside the section of the heading, and a second heading, past which the first section ends.
     view.editor.commands.insertContentAt(
       0,
-      '<nav class="ekd-toc"></nav><h2>The inventory</h2><p><a href="https://example.org/z">inside link</a></p><h2>Elsewhere</h2>',
+      '<nav class="ekd-toc"></nav><h2>The inventory</h2><p><a href="https://example.org/z">inside link</a></p><p>Inside words</p><h2>Elsewhere</h2>',
     );
   });
   const row = theirs
@@ -828,6 +828,33 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
   await expect(heard(theirs)).toHaveText('');
   await expect(text(theirs).locator(':focus')).toHaveCount(1);
+
+  // A press on the text inside the section: the reader's text takes the focus itself, and the place is where
+  // the press was. Inside it the notice stands; on a paragraph beyond the section it goes.
+  await row.press('Enter');
+  await expect(notice(theirs)).toContainText(AT_HEADING('The inventory'));
+  await text(theirs).getByText('Inside words', { exact: true }).click();
+  await theirs.waitForTimeout(500);
+  await expect(notice(theirs)).toBeVisible();
+  await text(theirs).getByText('Line 3', { exact: true }).click();
+  await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
+
+  // A second jump while the first notice stands is not lost to the first's watching: the section of the last
+  // heading holds the marker, and the entry the marker leads to is beyond the section, where the focus lands.
+  await theirs
+    .getByRole('navigation', { name: 'Table of contents' })
+    .getByRole('link', { name: 'Elsewhere' })
+    .press('Enter');
+  await expect(notice(theirs)).toContainText(AT_HEADING('Elsewhere'));
+  await marker(theirs, 1).focus();
+  await theirs.waitForTimeout(500);
+  await expect(notice(theirs)).toContainText(AT_HEADING('Elsewhere'));
+  await marker(theirs, 1).press('Enter');
+  await expect(entries(theirs).first()).toBeFocused();
+  await expect(notice(theirs)).toContainText(AT_FOOTNOTE(1));
+  await expect(heard(theirs)).toHaveText(`${AT_FOOTNOTE(1)} ${KEY}`);
+  await theirs.waitForTimeout(500);
+  await expect(notice(theirs)).toContainText(AT_FOOTNOTE(1));
   await other.close();
   // The titles of the list of documents carry no arrow either.
   await page.goto('/');
@@ -1655,6 +1682,35 @@ test('the notice says at which footnote the person is, by the number as drawn', 
   }
 });
 
+test('a second jump while the first notice stands is not lost to the first notice going', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  await caret(page, 'start');
+  await page.keyboard.type('Before ');
+  await addFootnote(page);
+  await page.keyboard.type('Earlier source');
+  await expect(entries(page)).toHaveText(['Earlier source', 'The source of the claim']);
+
+  await jumpByKeyboard(page, 1);
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(1));
+  await expect.poll(() => entryWithCursor(page)).toBe('Earlier source');
+  // One move outside the first place, which the jump to the second footnote will make the second.
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await marker(page, 2).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => entryWithCursor(page)).toBe('The source of the claim');
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(2));
+  await expect(heard(page)).toHaveText(`${AT_FOOTNOTE(2)} ${KEY}`);
+  await settled(page);
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(2));
+});
+
 test('after a jump by the keyboard the notice goes once the writer has left the place twice in a row, and not before', async ({
   page,
 }) => {
@@ -1735,6 +1791,13 @@ test("another writer's changes do not count towards the notice going, and do not
   await jumpByKeyboard(page);
   await expect.poll(() => entryWithCursor(page)).toBe(entry);
 
+  // One move of this writer's own outside the place: the count stands at one, so that a change of another's
+  // that was counted would take the notice away at once. Then back inside, which begins the count again.
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+
   // Typing elsewhere, as many times as the notice needs moves to go, and two paragraphs above the entry, which
   // shift every position of the page.
   await cursorAfter(other, 'Line 30');
@@ -1750,7 +1813,9 @@ test("another writer's changes do not count towards the notice going, and do not
   await settled(page);
   await expect(notice(page)).toBeVisible();
 
-  // The place is still the entry after the shift: moves inside it do not count.
+  // Back inside the entry, which is still the place after the shift: moves inside it do not count.
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => entryWithCursor(page)).toBe(entry);
   for (let along = 0; along < 3; along += 1) await page.keyboard.press('ArrowLeft');
   await settled(page);
   await expect(notice(page)).toBeVisible();
@@ -1803,7 +1868,7 @@ test('a link of the contents list leads to its section, and the notice stays whi
   await expect(text(page)).toContainText('And again');
 
   // Reading on, down to the end of the section and into the heading below the first: nothing leaves.
-  for (const words of ['Inv 2', 'Det 1', 'Det 2', 'Inv 1', 'Det 2']) {
+  for (const words of ['Inv 2', 'Detail', 'Det 1', 'Det 2', 'Inv 1', 'Det 2']) {
     await cursorAfter(page, words);
     await settled(page);
     await expect(notice(page)).toBeVisible();

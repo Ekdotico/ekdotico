@@ -102,6 +102,28 @@ describe('the section a contents link leads to (answer v4a7-notice-leaves)', () 
     expect(sectionAt(blank, start)!.to).toBe(span(blank, '').start);
   });
 
+  it('is ended by a heading that stands inside a quotation, which the contents list too lists', () => {
+    const quoted = open(
+      heading('First', 2),
+      paragraph('a'),
+      { type: 'blockquote', content: [heading('Inside', 2), paragraph('b')] },
+      paragraph('c'),
+    );
+    const { start } = span(quoted, 'First');
+    expect(sectionAt(quoted, start)!.to).toBe(span(quoted, 'Inside').start);
+  });
+
+  it('is ended by the list of footnotes, which is no part of the text', () => {
+    const noted = open(heading('Last', 2), paragraph('words'), {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: 'a'.repeat(24) }, content: [{ type: 'text', text: 'Source' }] },
+      ],
+    });
+    const { start } = span(noted, 'Last');
+    expect(sectionAt(noted, start)).toEqual({ from: start, to: span(noted, 'words').end });
+  });
+
   it('is none where no heading stands', () => {
     expect(sectionAt(doc, span(doc, 'one').start)).toBeNull();
     expect(sectionAt(doc, doc.content.size)).toBeNull();
