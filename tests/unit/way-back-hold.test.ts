@@ -1,8 +1,9 @@
 // A reader's heading, held through the change that `showText` makes (FR-ED-05; answer v4a7-notice-leaves). A reader's
 // text is not bound to the shared document, and follows it by one replace from the first difference to the last,
 // which can cover the heading. The heading is held by the token that opens it and the one that closes it: it is the
-// heading the opening is in now, gone where only the closing is left, and looked for again by its words, then its
-// level, in what the change put in where neither is. Another heading with the same words is never taken for it.
+// heading the opening and the first letter are in now, and where both are gone with the stretch that was replaced it
+// is the one heading with its words that lay in that stretch before and the one after, else gone. A heading put
+// directly before it that begins with the same letters can be taken for it (the known limit of `hold`).
 // The cases are those of the reviewers of #202; the fuzz is the idea of reviewer B's.
 import { Editor, type JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';

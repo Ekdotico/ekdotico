@@ -67,7 +67,13 @@ function hold(editor: Editor, position: number): { at(): number | null; stop(): 
   //  1. the opening and the first letter survive: the heading they now lie in is it, read again;
   //  2. the replace covered the whole heading: if exactly one heading with its words lay wholly in the stretch
   //     before, and exactly one lies wholly in what replaced it, that is it (a cut and paste looks the same);
-  //  3. anything else: gone. The place is given up, a stated limit; another heading's section is never named.
+  //  3. anything else: gone. The place is given up, a stated limit.
+  // KNOWN LIMIT: a heading put directly before the held one, whose words begin with the same letters ("Chapter 2"
+  // before "Chapter 3"), can be taken for it: the one replace is then written inside the held heading, after what
+  // they share, so its opening and first letter now lie in the new heading (rule 1). Inside one replace that is
+  // the same change as a split after those letters, so no rule over the mapping tells them apart. Holding the
+  // heading by its element of the shared document would, but the shown text does not keep that document's shape
+  // (what the schema leaves out, strays, what is filled in), so an element's place in it is not its place here.
   const inside = editor.state.doc.resolve(position);
   let words = inside.parent.textContent;
   let opens: number | null = words === '' ? null : inside.start();
