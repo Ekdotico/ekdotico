@@ -319,7 +319,7 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
         // heading's identifier is renumbered with them.
         link: () =>
           to.isConnected && list?.isConnected
-            ? list.querySelector<HTMLElement>(`a[href="#${to.id}"]`)
+            ? list.querySelector<HTMLElement>(`a[href="#${CSS.escape(to.id)}"]`)
             : link.isConnected
               ? link
               : null,

@@ -62,7 +62,9 @@ function asItWas(doc: PMNode, kind: string, from: number | null, to: number | nu
   if (kind === 'cell' && isCell($anchor) && isCell($head) && $anchor.start(-1) === $head.start(-1)) {
     return new CellSelection($anchor, $head);
   }
-  if (kind === 'gapcursor' && !$head.parent.inlineContent) return new GapCursor($head);
+  // Only where there is still a gap: a table gone from beside one leaves none. (`valid` is not typed.)
+  const { valid } = GapCursor as unknown as { valid($pos: ResolvedPos): boolean };
+  if (kind === 'gapcursor' && valid($head)) return new GapCursor($head);
   if (!$head.parent.inlineContent) return null;
   return TextSelection.between($anchor.parent.inlineContent ? $anchor : $head, $head);
 }

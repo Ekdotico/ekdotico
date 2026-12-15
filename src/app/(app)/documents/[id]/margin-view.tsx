@@ -50,8 +50,10 @@ let canvas: HTMLCanvasElement | null = null;
 interface Known {
   ascents: WeakMap<Element, number>;
   heights: WeakMap<Element, number>;
+  /** How far down each sidenote was last put, so that it is written only when it moves. */
+  tops: WeakMap<Element, number>;
 }
-const unknown = (): Known => ({ ascents: new WeakMap(), heights: new WeakMap() });
+const unknown = (): Known => ({ ascents: new WeakMap(), heights: new WeakMap(), tops: new WeakMap() });
 
 /**
  * How far the baseline of an element's font stands under the top of its own box, in pixels. */
@@ -78,7 +80,7 @@ function place(
   column: HTMLElement,
   leader: SVGPathElement,
   pointed: string | null,
-  { ascents, heights }: Known,
+  { ascents, heights, tops: put }: Known,
 ) {
   const notes = [...column.querySelectorAll<HTMLElement>('[data-note]')];
   // A document with no footnote, or a margin that is switched off: nothing is read of the text.
@@ -118,7 +120,10 @@ function place(
   const tops = stacked(rows, gap);
   let end = 0;
   rows.forEach(({ element, height }, at) => {
-    element.style.transform = `translateY(${tops[at]}px)`;
+    if (put.get(element) !== tops[at]) {
+      element.style.transform = `translateY(${tops[at]}px)`;
+      put.set(element, tops[at]!);
+    }
     element.toggleAttribute('data-placed', true);
     element.toggleAttribute('data-pointed', element.dataset.note === pointed);
     end = Math.max(end, tops[at]! + height);

@@ -12,6 +12,8 @@
 'use client';
 
 import type { Editor } from '@tiptap/react';
+import type { Transaction } from '@tiptap/pm/state';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, FormFault } from '@ekdotico/domico/components';
 import pageStyles from '../../../pages.module.css';
@@ -37,7 +39,7 @@ interface Left extends Following, Kept {
   scrollY: number;
   /** How far down the window the link followed stood. */
   linkTop: number | null;
-  /** The link followed had the focus. */
+  /** The link followed had the focus, by the keyboard. A press gives it the focus only for a moment. */
   onLink: boolean;
 }
 
@@ -120,6 +122,8 @@ export function WayBack({ editor }: { editor: Editor }) {
   const [lost, setLost] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const turns = useRef(0);
+  /** Where the pointer last moved to, in the window. */
+  const pointer = useRef({ x: -1, y: -1 });
   /** What had the focus before the notice took it: where Escape returns it. */
   const cameFrom = useRef<HTMLElement | null>(null);
 
@@ -150,7 +154,7 @@ export function WayBack({ editor }: { editor: Editor }) {
         turn: turns.current,
         scrollY: window.scrollY,
         linkTop: link?.getBoundingClientRect().top ?? null,
-        onLink: link !== null && document.activeElement === link,
+        onLink: following.keyboard && link !== null && document.activeElement === link,
       });
     };
     // Alt+F10 from the text, where the editor's own answer (the toolbar, a block's controls) did not take it:
@@ -162,12 +166,15 @@ export function WayBack({ editor }: { editor: Editor }) {
       event.preventDefault();
       button.focus({ preventScroll: true });
     };
+    const moved = ({ clientX: x, clientY: y }: PointerEvent) => (pointer.current = { x, y });
+    window.addEventListener('pointermove', moved, true);
     window.addEventListener('mousedown', press, true);
     window.addEventListener('mouseup', release, true);
     window.addEventListener('dragstart', release, true);
     text.addEventListener(FOLLOWING, follow);
     text.addEventListener('keydown', key);
     return () => {
+      window.removeEventListener('pointermove', moved, true);
       window.removeEventListener('mousedown', press, true);
       window.removeEventListener('mouseup', release, true);
       window.removeEventListener('dragstart', release, true);
@@ -177,21 +184,42 @@ export function WayBack({ editor }: { editor: Editor }) {
   }, [editor]);
 
   // Eight seconds from the jump, and again from when the pointer comes or goes. A pointer resting on the notice
-  // holds it. A browser may not say that the pointer has left (WebKit, where the notice moves from under a still
-  // one), so it is asked once more when the time is up.
+  // holds it. A browser may not say that the pointer has left, and may go on answering that it is there (WebKit,
+  // where the notice moves from under a still one), so when the time is up the place it last moved to is compared
+  // with where the notice stands.
   const stays = left?.keyboard || held.focus;
   useEffect(() => {
     if (!left || stays) return;
     let timer: ReturnType<typeof setTimeout>;
+    const under = () => {
+      const own = box.current?.getBoundingClientRect();
+      const { x, y } = pointer.current;
+      return own !== undefined && x >= own.left && x <= own.right && y >= own.top && y <= own.bottom;
+    };
     const wait = () => {
       timer = setTimeout(() => {
-        if (held.pointer && box.current?.matches(':hover')) wait();
+        if (held.pointer && under()) wait();
         else setLeft(null);
       }, SHOWN_MS);
     };
     wait();
     return () => clearTimeout(timer);
   }, [left, stays, held.pointer]);
+
+  // Said until this writer next changes the document, as the editor's other statements are. Another's change
+  // does not take it away, which could be before it was heard.
+  useEffect(() => {
+    if (!lost) return;
+    const written = ({ transaction }: { transaction: Transaction }) => {
+      const theirs = (transaction.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined)
+        ?.isChangeOrigin;
+      if (transaction.docChanged && !theirs) setLost(0);
+    };
+    editor.on('transaction', written);
+    return () => {
+      editor.off('transaction', written);
+    };
+  }, [editor, lost]);
 
   useLayoutEffect(() => {
     if (!left || !box.current) return;

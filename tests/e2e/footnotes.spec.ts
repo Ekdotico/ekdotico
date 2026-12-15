@@ -64,11 +64,16 @@ const cursorAtEdge = (page: Page, edge: 'End' | 'Home') =>
   page.evaluate((key) => {
     const view = document.querySelector('[role="textbox"]') as unknown as {
       editor: {
-        state: { selection: { $head: { parentOffset: number; parent: { content: { size: number } } } } };
+        state: {
+          selection: {
+            empty: boolean;
+            $head: { parentOffset: number; parent: { content: { size: number } } };
+          };
+        };
       };
     };
-    const { $head } = view.editor.state.selection;
-    return $head.parentOffset === (key === 'End' ? $head.parent.content.size : 0);
+    const { $head, empty } = view.editor.state.selection;
+    return empty && $head.parentOffset === (key === 'End' ? $head.parent.content.size : 0);
   }, edge);
 /**
  * The cursor at the end (or the start) of a paragraph, put there by the pointer and the End (or Home) key: the
@@ -955,6 +960,16 @@ test('a press on a marker or on its sidenote goes to the entry, and Go back retu
   await goBack(page).click();
   await expect(notice(page)).toHaveCount(0, AT_ONCE);
   expect(await selectionNow(page)).toEqual(later);
+
+  // A press so quick that the link still has the focus at the click, as a tap can be: Go back goes to the text,
+  // where what is typed next is written, and not to the link.
+  await marker(page, 1).evaluate((link: HTMLElement) => {
+    link.focus();
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect(text(page)).toBeFocused();
 });
 
 test('the notice goes after eight seconds, stays while pointed at or focused, and waits for a keyboard', async ({
@@ -995,6 +1010,15 @@ test('the notice goes after eight seconds, stays while pointed at or focused, an
   await page.mouse.move(5, 300);
   await notice(page).dispatchEvent('pointerover');
   await expect(notice(page)).toHaveCount(0, { timeout: 12_000 });
+
+  // Moved from under a still pointer, by a lower window: it goes, whatever the browser says of the pointer.
+  const size = page.viewportSize()!;
+  await caret(page, 'start');
+  await marker(page, 1).click();
+  await notice(page).hover();
+  await page.setViewportSize({ width: size.width, height: size.height - 240 });
+  await expect(notice(page)).toHaveCount(0, { timeout: 12_000 });
+  await page.setViewportSize(size);
 
   // By the keyboard: it does not go by itself, Alt+F10 from the text reaches it, and Enter goes back.
   await caret(page, 'start');
@@ -1166,7 +1190,8 @@ test('a link of the contents list is followed as a marker is: the notice, and Go
   await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(text(page)).toBeFocused();
   await expect(goBack(page)).toBeVisible();
-  // Past the eight seconds: Enter on a link is no press of a pointer.
+  // Past the eight seconds: Enter on a link is no press of a pointer. The pointer is away, where it holds nothing.
+  await page.mouse.move(0, 0);
   await page.waitForTimeout(9000);
   await expect(goBack(page)).toBeVisible();
   await page.keyboard.press('Alt+F10');
@@ -1268,14 +1293,15 @@ async function cursorAfter(page: Page, words: string) {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 /** Go back where the place is gone: it is said, and what is typed next is not written in the entry. */
-async function goBackToNowhere(page: Page) {
+async function goBackToNowhere(page: Page, letter = 'Z') {
   await goBack(page).click();
   await expect(notice(page)).toHaveCount(0, AT_ONCE);
   await expect(heard(page)).toHaveText(PLACE_GONE);
   await expect(text(page)).toBeFocused();
   expect(await entryWithCursor(page)).toBeNull();
-  await page.keyboard.type('Z');
-  await expect(text(page).locator('p, h2, h3', { hasText: 'Z' })).toHaveCount(1);
+  await page.keyboard.type(letter);
+  await expect(text(page).locator('p, h2, h3', { hasText: letter })).toHaveCount(1);
+  await expect(heard(page)).toHaveText('');
   await expect(entries(page).first()).toHaveText('The source of the claim');
 }
 
@@ -1313,6 +1339,31 @@ test('Go back where another writer has deleted the paragraph left, or replaced t
   await goBackToNowhere(page);
   // Where the paragraph stood: the start of the one that now follows the one before it.
   await expect(text(page).getByText('ZLine 6', { exact: true })).toHaveCount(1);
+
+  // The last paragraph before the footnotes: what follows where it stood is the list, which is passed over.
+  const last = `Line ${LINES - 1}`;
+  await cursorAfter(page, last);
+  await marker(page, 1).click();
+  await other.evaluate((words) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(visit: (node: { textContent: string; nodeSize: number }, pos: number) => void): void;
+          };
+        };
+      };
+    };
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.textContent === words && node.nodeSize === words.length + 2) {
+        view.editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize });
+      }
+    });
+  }, last);
+  await expect(text(page).getByText(last, { exact: true })).toHaveCount(0);
+  await goBackToNowhere(page, 'Q');
+  await expect(text(page).getByText(`Line ${LINES - 2}Q`, { exact: true })).toHaveCount(1);
 
   // The whole body replaced, the footnote's marker and entry kept.
   await cursorAfter(page, 'Line 9');
@@ -1397,6 +1448,42 @@ test('a selected block and a selection of cells come back as what they were', as
     await expect(notice(page)).toHaveCount(0, AT_ONCE);
     expect(await selected()).toEqual(before);
   }
+
+  // A cursor in the gap before a table that is then taken away: there is no gap left to come back to.
+  await page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: {
+          insertContentAt(position: number, html: string): boolean;
+          setTextSelection(position: number): boolean;
+          focus(): boolean;
+        };
+      };
+    };
+    view.editor.commands.insertContentAt(0, '<table><tr><td>g</td></tr></table>');
+    // The start of the first cell's text: Left from there is the gap before the table.
+    view.editor.commands.setTextSelection(4);
+    view.editor.commands.focus();
+  });
+  await expect.poll(async () => (await selected()).type).toBe('text');
+  await page.waitForTimeout(100); // Past the frame in which the text takes the focus.
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => (await selected()).type).toBe('gapcursor');
+  await marker(page, 1).click();
+  await page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: { doc: { child(index: number): { nodeSize: number } } };
+      };
+    };
+    view.editor.commands.deleteRange({ from: 0, to: view.editor.state.doc.child(0).nodeSize });
+  });
+  await goBack(page).click();
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect(heard(page)).toHaveText(PLACE_GONE);
+  expect((await selected()).type).toBe('text');
+  expect(await entryWithCursor(page)).toBeNull();
 });
 
 test('Alt+F10 goes to the toolbar over a selection and to the controls of a block before the notice', async ({
