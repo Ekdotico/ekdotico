@@ -114,17 +114,23 @@ describe('a heading whose words another heading shares is never taken for the he
 });
 
 describe('where one change covers the heading', () => {
-  it('a heading written again elsewhere in the stretch, with the same words, is not the held one', () => {
+  it('a heading deleted and one with the same words written elsewhere in the stretch is the heading moved', () => {
     const { shows, said } = reader([h('Sub', 2), p('para 1'), p('N text'), p('x')], 'Sub');
-    // The held heading turned into the paragraph below it, and another "Sub" put in further down.
+    // What a cut and paste looks like: the held heading turned into the paragraph below it, and a "Sub" put below.
     shows([p('Subpara 1'), p('N text'), h('Sub', 2), p('x')]);
-    expect(said()).toBeNull();
+    expect(said()).toBe('2 "Sub"');
   });
 
-  it('the second of two headings with the same words, both kept, is the second still', () => {
-    const { editor, place, shows } = reader(twice(), 'Notes', 1);
+  it('two headings with the same words in one stretch give the place up', () => {
+    const { place, shows } = reader(twice(), 'Notes', 1);
     shows([h('Chapter one!', 1), h('Notes', 2), p('a'), h('Chapter two', 1), h('Notes', 2), p('b!')]);
-    expect(place.range()?.from).toBe(at(editor.state.doc, 'Notes', 1));
+    expect(place.range()).toBeNull();
+  });
+
+  it('two headings with the same words before, and one after, give the place up', () => {
+    const { place, shows } = reader(twice(), 'Notes', 0);
+    shows([h('Chapter one!', 1), p('a!'), h('Chapter two', 1), h('Notes', 2), p('b!')]);
+    expect(place.range()).toBeNull();
   });
 
   it('a change of more than one step that covers it gives the place up', () => {

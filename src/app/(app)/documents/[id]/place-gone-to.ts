@@ -63,18 +63,11 @@ function hold(editor: Editor, position: number): { at(): number | null; stop(): 
   const named = relativeOf(editor, position);
   if (named) return { at: () => absoluteOf(editor, named), stop: () => {} };
   // A reader's text follows the shared document by one replace from the first difference to the last
-  // (`showText`), which can cover the heading, so the heading is held by both of its tokens, the one that opens it
-  // and the one that closes it, each mapped through every change:
-  //  1. the opening survives, and the first letter with it: the heading it now lies in is the held one (read again,
-  //     its words too; this holds where its last letters change, where something is joined onto it, and where it is
-  //     split, the first part stays);
-  //  2. both are gone with the stretch that the change replaced: the headings with its words that lay wholly in
-  //     that stretch are counted before and after. Where the number is the same, the nth after is the held one if
-  //     it was the nth before and the block before it or after it is the same; where it differs, the held one is
-  //     not among them. Another heading that shares the words is never taken for it;
-  //  3. anything else (only the closing survives, which is a join onto what stood before it; the first letter
-  //     replaced; more than one step): gone. The place is given up, which is a stated limit; another heading's
-  //     section is not what is said.
+  // (`showText`), which can cover the heading, so it is held by both of its tokens, mapped through every change:
+  //  1. the opening and the first letter survive: the heading they now lie in is it, read again;
+  //  2. the replace covered the whole heading: if exactly one heading with its words lay wholly in the stretch
+  //     before, and exactly one lies wholly in what replaced it, that is it (a cut and paste looks the same);
+  //  3. anything else: gone. The place is given up, a stated limit; another heading's section is never named.
   const inside = editor.state.doc.resolve(position);
   let words = inside.parent.textContent;
   let opens: number | null = words === '' ? null : inside.start();
@@ -95,24 +88,16 @@ function hold(editor: Editor, position: number): { at(): number | null; stop(): 
     const { mapping } = transaction;
     const opening = mapping.mapResult(opens, -1);
     const closing = mapping.mapResult(closes, 1);
-    // The opening is kept, and so is the first letter after it: a change that began later than the start of the
-    // words. Where the first letter is replaced it is not known whether the heading was written over or taken
-    // away, and the next heading's words may have come into its place.
-    // The position is the one after what was put in at the start of the words: the heading is the one that the
-    // first letter is in.
+    // Where the first letter is replaced it is not known whether the heading was written over or taken away, and
+    // the next heading's words may have come into its place: that is rule 3. The position is read after what was
+    // put in at the start of the words, so that an inserted heading is not taken for the held one.
     const first = mapping.mapResult(opens, 1);
     if (!opening.deleted && !first.deleted) return read(doc, first.pos);
-    // Both tokens are gone with the stretch that the change replaced. Where it is not one step the stretch is not
-    // known; where the first letter alone was replaced the heading was written over or taken away, and which is
-    // not known either.
+    // Rule 2, of one step only: where there is more than one the stretch is not known.
     if (opening.deleted && closing.deleted && transaction.steps.length === 1) {
       const [step] = mapping.maps;
       let found: number | null = null;
       step!.forEach((oldFrom, oldTo, newFrom, newTo) => {
-        if (oldFrom > opens! || oldTo < closes!) return;
-        // The headings with these words that lie wholly in the stretch, before and after: where the number is the
-        // same and the held one was the nth, the nth after is it. Where another heading shares the words, a number
-        // that differs says that the held one is not among them.
         const sameIn = (of: PMNode, from: number, to: number) => {
           const at: number[] = [];
           of.nodesBetween(from, to, (node, pos) => {
@@ -124,19 +109,8 @@ function hold(editor: Editor, position: number): { at(): number | null; stop(): 
         };
         const before = sameIn(transaction.before, oldFrom, oldTo);
         const after = sameIn(doc, newFrom, newTo);
-        const nth = before.indexOf(opens! - 1);
-        if (nth < 0 || before.length !== after.length) return;
-        // And the block before it, or the block after it, is the same: a heading that is written again somewhere
-        // else, with the same words, is not the held one that stood here.
-        const around = (of: PMNode, pos: number) => {
-          const $pos = of.resolve(pos);
-          return [$pos.parent.maybeChild($pos.index() - 1), $pos.parent.maybeChild($pos.index() + 1)];
-        };
-        const [was0, was1] = around(transaction.before, opens! - 1);
-        const [now0, now1] = around(doc, after[nth]!);
-        const same = (a: PMNode | null | undefined, b: PMNode | null | undefined) =>
-          a != null && b != null && a.eq(b);
-        if (same(was0, now0) || same(was1, now1)) found = after[nth]! + 1;
+        // Both tokens lie in the stretch, so the held heading is wholly in it, and is the one if it is the only one.
+        if (before.length === 1 && after.length === 1) found = after[0]! + 1;
       });
       if (found !== null) return read(doc, found);
     }

@@ -468,12 +468,12 @@ describe("a reader's place: the reader's text is not bound to the shared documen
       place.stop();
     });
 
-    it('two headings with the same words are told apart by their level', () => {
+    it('is given up where one showing covers two headings with the same words', () => {
       const same = [p('Opening'), h('Inv', 2), p('Inv 1'), h('Inv', 3), p('Sub 1'), h('Next', 2)];
       const { editor } = reader(same);
       const place = heading(editor);
       follows(editor, [p('Opening!'), h('Inv', 2), p('Inv 1'), h('Inv', 3), p('Sub 1!'), h('Next', 2)]);
-      expect(place.range()).toEqual(sectionOf(editor, 'Inv', 'Next'));
+      expect(place.range()).toBeNull();
       place.stop();
     });
 
