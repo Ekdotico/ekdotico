@@ -3,7 +3,7 @@
 // The notice of the way back (./way-back.tsx) says where the person is, and after a jump by the keyboard it goes
 // by itself once they have left that place. The place is held by the shared document's own positions, so that what
 // others write does not move it; a reader's text, which is not bound to the shared document, holds it by mapping it
-// through each change.
+// through each change, and by finding the heading again by its words where one change covers it.
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
@@ -62,9 +62,35 @@ export function sectionAt(doc: PMNode, pos: number): Range | null {
 function hold(editor: Editor, position: number): { at(): number | null; stop(): void } {
   const named = relativeOf(editor, position);
   if (named) return { at: () => absoluteOf(editor, named), stop: () => {} };
-  let held: number | null = position;
+  // A reader's text follows the shared document by one replace from the first difference to the last
+  // (`showText`), so a position inside that stretch is not carried by the mapping: the heading is looked for again
+  // in what replaced it, by its words, and given up where there is none or more than one. A position that the
+  // change did not cover goes where the mapping takes it, and its heading's words are read again.
+  const own = editor.state.doc.resolve(position).parent;
+  let words = own.textContent;
+  let level = Number(own.attrs.level);
+  let held: number | null = words === '' ? null : position;
+  const again = (doc: PMNode): number | null => {
+    const found: { at: number; level: number }[] = [];
+    doc.descendants((node, pos) => {
+      if (node.type.name === 'heading' && node.textContent === words)
+        found.push({ at: pos + node.nodeSize - 1, level: Number(node.attrs.level) });
+    });
+    const same = found.length > 1 ? found.filter((each) => each.level === level) : found;
+    return same.length === 1 ? same[0]!.at : null;
+  };
   const mapped = ({ transaction }: { transaction: Transaction }) => {
-    if (held !== null && transaction.docChanged) held = transaction.mapping.map(held, -1);
+    if (held === null || !transaction.docChanged) return;
+    const { doc } = editor.state;
+    const result = transaction.mapping.mapResult(held, -1);
+    held = result.deleted ? again(doc) : result.pos;
+    const heading = held === null || held > doc.content.size ? null : doc.resolve(held).parent;
+    if (heading?.type.name !== 'heading') {
+      held = null;
+      return;
+    }
+    words = heading.textContent;
+    level = Number(heading.attrs.level);
   };
   editor.on('transaction', mapped);
   return { at: () => held, stop: () => void editor.off('transaction', mapped) };
@@ -156,15 +182,26 @@ export function watchLeaving(
   // Where the last press was, for the moment the text's own element takes the focus by it.
   let pressed: Element | null = null;
   let unpress: ReturnType<typeof setTimeout> | undefined;
-  const press = (event: Event) => {
-    pressed = event.target instanceof Element ? event.target : null;
-    clearTimeout(unpress);
-    unpress = setTimeout(() => (pressed = null), 0);
-  };
   const where = (element: Element | null) => {
     const at = element === editor.view.dom && pressed !== null ? pressed : element;
     if (at === null || !editor.view.dom.contains(at) || at === editor.view.dom) return false;
     return within(place(), editor.view.posAtDOM(at, 0));
+  };
+  const press = (event: Event) => {
+    pressed = event.target instanceof Element ? event.target : null;
+    clearTimeout(unpress);
+    unpress = setTimeout(() => (pressed = null), 0);
+    // Where the text's own element has the focus already, a press on the text does not move it and no `focusin`
+    // comes, so the press is judged here. Otherwise the focus moves, and `focusin` judges it by the press.
+    if (
+      pressed !== null &&
+      document.activeElement === editor.view.dom &&
+      pressed !== editor.view.dom &&
+      editor.view.dom.contains(pressed) &&
+      !onNotice(pressed) &&
+      !where(pressed)
+    )
+      leave();
   };
   const focusin = (event: FocusEvent) => {
     const to = event.target instanceof Element ? event.target : null;

@@ -8,7 +8,12 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import { ySyncPluginKey, yUndoPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { arrives, extensions, holdBinding } from '../../src/app/(app)/documents/[id]/extensions.tsx';
+import {
+  arrives,
+  extensions,
+  holdBinding,
+  showText,
+} from '../../src/app/(app)/documents/[id]/extensions.tsx';
 import { ENTRY, LIST, MARKER, entryOf } from '../../src/app/(app)/documents/[id]/footnotes.ts';
 import type { Editor as EditorType } from '@tiptap/react';
 import { placeGoneTo, watchLeaving } from '../../src/app/(app)/documents/[id]/place-gone-to.ts';
@@ -346,6 +351,156 @@ describe("a reader's place: the reader's text is not bound to the shared documen
     place.stop();
   });
 
+  describe("when followShared's one change covers the heading (`showText`, the real change)", () => {
+    const follows = (editor: EditorType, made: Json[]) =>
+      showText(editor.view, editor.schema.nodeFromJSON({ type: 'doc', content: made }));
+    const heading = (editor: EditorType, words = 'Inv') =>
+      placeGoneTo(editor, { heading: { pos: at(editor.state.doc, 'heading', words), text: words } });
+    const sectionOf = (editor: EditorType, words: string, to: string) => ({
+      from: at(editor.state.doc, 'heading', words),
+      to: at(editor.state.doc, 'heading', to),
+    });
+    const before = [
+      p('Opening'),
+      h('Zed', 2),
+      p('Zed 1'),
+      h('Inv', 2),
+      p('Inv 1'),
+      h('Next', 2),
+      p('Next 1'),
+    ];
+
+    it('typing above and below the heading within one showing keeps the place', () => {
+      const { editor } = reader(before);
+      const place = heading(editor);
+      follows(editor, [
+        p('Opening!'),
+        h('Zed', 2),
+        p('Zed 1'),
+        h('Inv', 2),
+        p('Inv 1!'),
+        h('Next', 2),
+        p('Next 1'),
+      ]);
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv', 'Next'));
+      place.stop();
+    });
+
+    it('a change of its level keeps the place, with the level it has now', () => {
+      const { editor } = reader(before);
+      const place = heading(editor);
+      follows(editor, [
+        p('Opening'),
+        h('Zed', 2),
+        p('Zed 1'),
+        h('Inv', 3),
+        p('Inv 1!'),
+        h('Next', 2),
+        p('Next 1'),
+      ]);
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv', 'Next'));
+      follows(editor, [
+        p('Opening'),
+        h('Zed', 2),
+        p('Zed 1'),
+        h('Inv', 3),
+        h('Sub', 3),
+        p('Inv 1!'),
+        h('Next', 2),
+      ]);
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv', 'Sub'));
+      place.stop();
+    });
+
+    it("an edit in the heading before it and one in its section do not make the place that heading's", () => {
+      const { editor } = reader(before);
+      const place = heading(editor);
+      follows(editor, [
+        p('Opening'),
+        h('Zed again', 2),
+        p('Zed 1'),
+        h('Inv', 2),
+        p('Inv 1!'),
+        h('Next', 2),
+        p('Next 1'),
+      ]);
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv', 'Next'));
+      place.stop();
+    });
+
+    it('the whole-text fallback keeps the place too', () => {
+      const { editor } = reader(before);
+      const place = heading(editor);
+      const next = editor.schema.nodeFromJSON({
+        type: 'doc',
+        content: [p('Another opening'), h('Inv', 2), p('Inv 1'), h('Next', 2)],
+      });
+      editor.view.dispatch(
+        arrives(editor.state.tr.replaceWith(0, editor.state.doc.content.size, next.content)),
+      );
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv', 'Next'));
+      place.stop();
+    });
+
+    it('the words of the heading rewritten while the place stands are followed, and a covering change finds them', () => {
+      const { editor } = reader(before);
+      const place = heading(editor);
+      follows(editor, [
+        p('Opening'),
+        h('Zed', 2),
+        p('Zed 1'),
+        h('Inv list', 2),
+        p('Inv 1'),
+        h('Next', 2),
+        p('Next 1'),
+      ]);
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv list', 'Next'));
+      follows(editor, [
+        p('Opening!'),
+        h('Zed', 2),
+        p('Zed 1'),
+        h('Inv list', 2),
+        p('Inv 1!'),
+        h('Next', 2),
+        p('Next 1'),
+      ]);
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv list', 'Next'));
+      place.stop();
+    });
+
+    it('two headings with the same words are told apart by their level', () => {
+      const same = [p('Opening'), h('Inv', 2), p('Inv 1'), h('Inv', 3), p('Sub 1'), h('Next', 2)];
+      const { editor } = reader(same);
+      const place = heading(editor);
+      follows(editor, [p('Opening!'), h('Inv', 2), p('Inv 1'), h('Inv', 3), p('Sub 1!'), h('Next', 2)]);
+      expect(place.range()).toEqual(sectionOf(editor, 'Inv', 'Next'));
+      place.stop();
+    });
+
+    it('is given up where the heading is deleted, and where its words are now another heading too', () => {
+      const { editor } = reader(before);
+      const place = heading(editor);
+      // The heading, with the paragraph above, gone in one change; the section of another heading takes its place.
+      follows(editor, [p('Opening'), h('Zed', 2), p('Zed 1'), h('Next', 2), p('Next 1')]);
+      expect(place.range()).toBeNull();
+      place.stop();
+
+      const twice = reader(before);
+      const held = heading(twice.editor);
+      follows(twice.editor, [
+        p('Opening!'),
+        h('Zed', 2),
+        p('Zed 1'),
+        h('Inv', 2),
+        p('Inv 1!'),
+        h('Inv', 2),
+        p('Next 1'),
+      ]);
+      expect(held.range()).toBeNull();
+      held.stop();
+    });
+  });
+
   it('after a footnote, is the entry', () => {
     const { editor } = reader(withFootnote());
     const entry = entryOf(editor.state.doc, A)!;
@@ -405,14 +560,43 @@ describe("a reader's place: the reader's text is not bound to the shared documen
       expect(leave).toHaveBeenCalledTimes(1);
     });
 
-    it('by a press on the text, which gives the text its own element the focus, is judged by the press', () => {
-      const { editor, inside, outside, heard, leave, focus } = watched();
+    // What a browser does: a press on the text from elsewhere moves the focus to the text's own element (a
+    // `focusin`); a press when the focus is on that element already moves nothing, and no `focusin` comes.
+    const focused = (element: unknown) => {
+      (globalThis.document as unknown as { activeElement: unknown }).activeElement = element;
+    };
+
+    it('by a first press, which gives the text its own element the focus, is judged by the press', () => {
+      const { editor, inside, heard, leave, focus } = watched();
       heard.get('pointerdown')!({ target: inside });
       focus(editor.view.dom);
       expect(leave).not.toHaveBeenCalled();
+    });
+
+    it('by a first press beyond the section, the same', () => {
+      const { editor, outside, heard, leave, focus } = watched();
       heard.get('pointerdown')!({ target: outside });
       focus(editor.view.dom);
       expect(leave).toHaveBeenCalledTimes(1);
+    });
+
+    it('by a later press, which moves nothing and brings no focusin, is judged by the press too', () => {
+      const { editor, inside, outside, heard, leave, focus } = watched();
+      heard.get('pointerdown')!({ target: inside });
+      focus(editor.view.dom);
+      focused(editor.view.dom);
+      // Inside again, and then outside: only pointerdown is heard.
+      heard.get('pointerdown')!({ target: inside });
+      expect(leave).not.toHaveBeenCalled();
+      heard.get('pointerdown')!({ target: outside });
+      expect(leave).toHaveBeenCalledTimes(1);
+    });
+
+    it('a press on the text element itself (the gap between blocks) is not judged where the focus stays on it', () => {
+      const { editor, heard, leave } = watched();
+      focused(editor.view.dom);
+      heard.get('pointerdown')!({ target: editor.view.dom });
+      expect(leave).not.toHaveBeenCalled();
     });
 
     it('to the text by a key, with no press, is the leaving', () => {

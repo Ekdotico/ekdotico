@@ -1352,6 +1352,29 @@ export const arrives = (tr: Transaction) =>
   tr.setMeta('addToHistory', false).setMeta(ySyncPluginKey, { isChangeOrigin: true });
 
 /**
+ * The change that makes the text of `view` equal `next`: one replace from the first difference to the last, or
+ * the whole text where that cannot be made. What `followShared` does at each showing.
+ */
+export function showText(view: EditorView, next: PMNode) {
+  const start = view.state.doc.content.findDiffStart(next.content);
+  if (start === null) return;
+  try {
+    let { a, b } = view.state.doc.content.findDiffEnd(next.content)!;
+    const overlap = start - Math.min(a, b);
+    if (overlap > 0) {
+      a += overlap;
+      b += overlap;
+    }
+    view.dispatch(arrives(view.state.tr.replace(start, a, next.slice(start, b))));
+  } catch {
+    // Not made by the smallest change: the whole text is, below.
+  }
+  if (!view.state.doc.eq(next)) {
+    view.dispatch(arrives(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content)));
+  }
+}
+
+/**
  * Shows the text of the shared document in `view`, now and after each change
  * of the document, whoever made it: the way a reader's browser follows an
  * editor, and follows the repair when one is written. Nothing is written to
@@ -1384,22 +1407,7 @@ export function followShared(view: EditorView, document: Y.Doc, unshown: () => v
       unshown();
       return;
     }
-    const start = view.state.doc.content.findDiffStart(next.content);
-    if (start === null) return;
-    try {
-      let { a, b } = view.state.doc.content.findDiffEnd(next.content)!;
-      const overlap = start - Math.min(a, b);
-      if (overlap > 0) {
-        a += overlap;
-        b += overlap;
-      }
-      view.dispatch(arrives(view.state.tr.replace(start, a, next.slice(start, b))));
-    } catch {
-      // Not made by the smallest change: the whole text is, below.
-    }
-    if (!view.state.doc.eq(next)) {
-      view.dispatch(arrives(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content)));
-    }
+    showText(view, next);
   };
   const show = () => {
     timer = undefined;

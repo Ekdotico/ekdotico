@@ -1703,6 +1703,9 @@ test('a second jump while the first notice stands is not lost to the first notic
   await settled(page);
   await expect(notice(page)).toBeVisible();
   await marker(page, 2).focus();
+  // The focus is no move of the writer's: the first notice still says what it said, so the jump that follows
+  // is the one that would have taken it away.
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(1));
   await page.keyboard.press('Enter');
   await expect.poll(() => entryWithCursor(page)).toBe('The source of the claim');
   await expect(notice(page)).toContainText(AT_FOOTNOTE(2));
