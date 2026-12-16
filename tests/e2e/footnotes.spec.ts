@@ -1172,6 +1172,12 @@ test('the notice stands clear of the bars in a narrow window and at twice the te
       const { top, bottom } = view.editor.view.coordsAtPos(view.editor.state.selection.head);
       return { y: top, height: bottom - top };
     });
+  const textSize = (size: string) =>
+    page.evaluate((percent) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`html { font-size: ${percent}; }`);
+      document.adoptedStyleSheets = [sheet];
+    }, size);
   // Typed into only after the enlarged pass: a longer entry would no longer fit such a window beside the notice.
   for (const [width, height, size, typed] of [
     [320, 640, '200%', false],
@@ -1179,11 +1185,7 @@ test('the notice stands clear of the bars in a narrow window and at twice the te
     [1100, 640, '100%', true],
   ] as const) {
     await page.setViewportSize({ width, height });
-    await page.evaluate((percent) => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`html { font-size: ${percent}; }`);
-      document.adoptedStyleSheets = [sheet];
-    }, size);
+    await textSize(size);
     await caret(page, 'start');
     await marker(page, 1).click();
     await expect(notice(page)).toBeVisible();
@@ -1211,6 +1213,27 @@ test('the notice stands clear of the bars in a narrow window and at twice the te
     await goBack(page).click();
     await expect(notice(page)).toHaveCount(0, AT_ONCE);
   }
+
+  // A long heading's words must not push the key line and Go back out of the box, nor may Alt+F10 put the focus
+  // on a Go back that the box has cut out of sight (WCAG 2.2, 2.4.7).
+  const long =
+    'How the witnesses of the text were gathered, compared and weighed against one another in the preparation of ' +
+    'this edition, and what had to be left out';
+  await textSize('100%');
+  await caret(page, 'end');
+  await insert(page, `<nav class="ekd-toc"></nav><h2>${long}</h2>${linesOfText}`);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await textSize('200%');
+  await page.getByRole('navigation', { name: 'Table of contents' }).getByRole('link', { name: long }).focus();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toContainText(AT_HEADING(long));
+  await expect(notice(page).getByText(KEY)).toBeInViewport({ ratio: 1 });
+  await expect(goBack(page)).toBeInViewport({ ratio: 1 });
+  // A phone on its side: the room is less than the notice, and the key brings the button into it.
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.keyboard.press('Alt+F10');
+  await expect(goBack(page)).toBeFocused();
+  await expect(goBack(page)).toBeInViewport({ ratio: 1 });
 });
 
 /** A second writer of the same account, on the document the first has open. */
@@ -1662,6 +1685,9 @@ async function jumpByKeyboard(page: Page, number = 1) {
   await expect(marker(page, number)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(notice(page)).toBeVisible();
+  // The editor takes the focus a frame late after the jump, the marker's link having had it: an Alt+F10 pressed
+  // within that frame has its focus taken back from Go back (seen once on a loaded machine).
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 /** Time for a notice that is going to go to have gone, which is far less than its eight seconds. */
 const settled = (page: Page) => page.waitForTimeout(500);

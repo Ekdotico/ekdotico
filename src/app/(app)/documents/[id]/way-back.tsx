@@ -170,6 +170,9 @@ export function WayBack({ editor }: { editor: Editor }) {
       if (!button) return;
       event.preventDefault();
       button.focus({ preventScroll: true });
+      // In a window too short for the whole notice the box scrolls, and the focus is not left on a button it has
+      // cut out of sight (WCAG 2.4.7). The box alone scrolls: it is fixed, and the window stays where it is.
+      button.scrollIntoView({ block: 'nearest' });
     };
     const moved = ({ clientX: x, clientY: y }: PointerEvent) => (pointer.current = { x, y });
     window.addEventListener('pointermove', moved, true);
@@ -287,7 +290,7 @@ export function WayBack({ editor }: { editor: Editor }) {
           <FormFault tone="neutral" announce="off" autoFocus={false}>
             <div className={styles.wayBackRow}>
               <div>
-                <p>{youAreAt(left.landed)}</p>
+                <p className={styles.wayBackWords}>{youAreAt(left.landed)}</p>
                 <p className={`${pageStyles.meta} ${styles.wayBackKey}`}>{WAY_BACK_KEY}</p>
               </div>
               <Button
