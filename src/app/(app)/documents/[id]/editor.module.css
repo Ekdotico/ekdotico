@@ -176,6 +176,20 @@
 
 .wayBackRow p {
   margin: var(--sp-0);
+  /* A heading's own words may be long, and one word of them longer than the box: it wraps, and is not cut. */
+  overflow-wrap: anywhere;
+}
+
+/* A long heading's words scroll where the window is short or its text large, so that the key line and Go back stay
+   in sight and, in an upright window, the cursor's line stays clear. (In a short landscape window with large text
+   two lines of words are already too many to miss the cursor.) The 17rem is the room the words leave for the rest:
+   the top bar, the status line, the key line, Go back, the box's own space and the cursor's line. Measured at 200%
+   text; with 16rem a third line came in from 650px of height and reached the cursor. Never less than two lines, and
+   cut between lines where `round()` is known (Chrome and Edge 120 to 124 take the first value). */
+.wayBackWords {
+  max-block-size: max(2lh, 100dvh - 17rem);
+  max-block-size: max(2lh, round(down, 100dvh - 17rem, 1lh));
+  overflow-y: auto;
 }
 
 /* Under the top bar (way-back.tsx), flush with it: the room is wanted below. */

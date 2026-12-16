@@ -105,7 +105,10 @@ const entryWithCursor = (page: Page) =>
 
 // The margin view and the way back (FR-ED-05; register D651, D662; /4 adoption A7).
 
-const NOTICE = 'Go back to previous position';
+// The texts the owner approved (register D665; answer v4a7-way-back-words), written out whole.
+const AT_FOOTNOTE = (number: number) => `You are at footnote ${number}.`;
+const AT_HEADING = (words: string) => `You are at the heading “${words}”.`;
+const KEY = 'Alt+F10 moves to Go back.';
 const sidenotes = (page: Page) => page.locator('[data-margin] [data-note]');
 const notice = (page: Page) => page.locator('[data-way-back]');
 const goBack = (page: Page) => notice(page).getByRole('button', { name: 'Go back' });
@@ -157,8 +160,11 @@ async function writeWithFootnote(page: Page, note = 'The source of the claim') {
   await expect(entries(page).first()).not.toBeInViewport({ ratio: 1 });
 }
 
-/** The cursor at the start or the end of the first paragraph, or at the end of the first entry, put by the editor. */
-async function caret(page: Page, at: 'start' | 'end' | 'entry') {
+/**
+ * The cursor at the start or the end of the first paragraph, at the end of the first entry, or just before the first
+ * marker, put by the editor.
+ */
+async function caret(page: Page, at: 'start' | 'end' | 'entry' | 'marker') {
   await page.evaluate((where) => {
     const view = document.querySelector('[role="textbox"]') as unknown as {
       editor: {
@@ -179,6 +185,13 @@ async function caret(page: Page, at: 'start' | 'end' | 'entry') {
       let found = 0;
       doc.descendants((node, pos) => {
         if (node.type.name === 'footnote') found ||= pos + node.nodeSize - 1;
+      });
+      position = found;
+    }
+    if (where === 'marker') {
+      let found = 0;
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'footnoteReference') found ||= pos;
       });
       position = found;
     }
@@ -769,7 +782,7 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
   await marker(theirs, 1).scrollIntoViewIfNeeded();
   const from = await scrolled(theirs);
   await marker(theirs, 1).click();
-  await expect(notice(theirs)).toContainText(NOTICE);
+  await expect(notice(theirs)).toContainText(AT_FOOTNOTE(1));
   await goBack(theirs).click();
   await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
   await expect.poll(() => scrolled(theirs)).toBeLessThanOrEqual(from + 2);
@@ -789,7 +802,11 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
     const view = document.querySelector('[role="textbox"]') as unknown as {
       editor: { commands: { insertContentAt(position: number, html: string): boolean } };
     };
-    view.editor.commands.insertContentAt(0, '<nav class="ekd-toc"></nav><h2>The inventory</h2>');
+    // A link inside the section of the heading, and a second heading, past which the first section ends.
+    view.editor.commands.insertContentAt(
+      0,
+      '<nav class="ekd-toc"></nav><h2>The inventory</h2><p><a href="https://example.org/z">inside link</a></p><p>Inside words</p><h2>Elsewhere</h2>',
+    );
   });
   const row = theirs
     .getByRole('navigation', { name: 'Table of contents' })
@@ -805,6 +822,49 @@ test('a Viewer reads the footnotes, follows a marker to its entry, and changes n
     await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
     await expect(heading).toBeFocused();
   }
+
+  // By the keyboard, a reader's notice says where they are, and goes when their focus leaves the heading's section
+  // (answer v4a7-notice-leaves): a Tab to a link inside it leaves it standing, a Tab past it takes it away, and the
+  // focus is where Tab put it.
+  await row.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(notice(theirs)).toContainText(AT_HEADING('The inventory'));
+  await expect(heard(theirs)).toHaveText(`${AT_HEADING('The inventory')} ${KEY}`);
+  await theirs.keyboard.press('Tab');
+  await expect(text(theirs).getByRole('link', { name: /inside link/ })).toBeFocused();
+  await theirs.waitForTimeout(500);
+  await expect(notice(theirs)).toBeVisible();
+  await theirs.keyboard.press('Tab');
+  await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
+  await expect(heard(theirs)).toHaveText('');
+  await expect(text(theirs).locator(':focus')).toHaveCount(1);
+
+  // A press on the text inside the section: the reader's text takes the focus itself, and the place is where
+  // the press was. Inside it the notice stands; on a paragraph beyond the section it goes.
+  await row.press('Enter');
+  await expect(notice(theirs)).toContainText(AT_HEADING('The inventory'));
+  await text(theirs).getByText('Inside words', { exact: true }).click();
+  await theirs.waitForTimeout(500);
+  await expect(notice(theirs)).toBeVisible();
+  await text(theirs).getByText('Line 3', { exact: true }).click();
+  await expect(notice(theirs)).toHaveCount(0, AT_ONCE);
+
+  // A second jump while the first notice stands is not lost to the first's watching: the section of the last
+  // heading holds the marker, and the entry the marker leads to is beyond the section, where the focus lands.
+  await theirs
+    .getByRole('navigation', { name: 'Table of contents' })
+    .getByRole('link', { name: 'Elsewhere' })
+    .press('Enter');
+  await expect(notice(theirs)).toContainText(AT_HEADING('Elsewhere'));
+  await marker(theirs, 1).focus();
+  await theirs.waitForTimeout(500);
+  await expect(notice(theirs)).toContainText(AT_HEADING('Elsewhere'));
+  await marker(theirs, 1).press('Enter');
+  await expect(entries(theirs).first()).toBeFocused();
+  await expect(notice(theirs)).toContainText(AT_FOOTNOTE(1));
+  await expect(heard(theirs)).toHaveText(`${AT_FOOTNOTE(1)} ${KEY}`);
+  await theirs.waitForTimeout(500);
+  await expect(notice(theirs)).toContainText(AT_FOOTNOTE(1));
   await other.close();
   // The titles of the list of documents carry no arrow either.
   await page.goto('/');
@@ -966,8 +1026,9 @@ test('a press on a marker or on its sidenote goes to the entry, and Go back retu
     await press.click();
     await expect(entries(page).first()).toBeInViewport({ ratio: 1 });
     await expect.poll(() => entryWithCursor(page)).toBe('The source of the claim');
-    await expect(notice(page)).toContainText(NOTICE);
-    await expect(page.locator('[data-heard="way-back"]')).toHaveText(`${NOTICE}. Alt+F10 moves to Go back.`);
+    await expect(notice(page)).toContainText(AT_FOOTNOTE(1));
+    await expect(notice(page)).toContainText(KEY);
+    await expect(page.locator('[data-heard="way-back"]')).toHaveText(`${AT_FOOTNOTE(1)} ${KEY}`);
     jumps += 1;
     expect(await said()).toBe(jumps);
     await expect(notice(page).locator('[role="status"], [role="alert"], [aria-live]')).toHaveCount(0);
@@ -1111,6 +1172,12 @@ test('the notice stands clear of the bars in a narrow window and at twice the te
       const { top, bottom } = view.editor.view.coordsAtPos(view.editor.state.selection.head);
       return { y: top, height: bottom - top };
     });
+  const textSize = (size: string) =>
+    page.evaluate((percent) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`html { font-size: ${percent}; }`);
+      document.adoptedStyleSheets = [sheet];
+    }, size);
   // Typed into only after the enlarged pass: a longer entry would no longer fit such a window beside the notice.
   for (const [width, height, size, typed] of [
     [320, 640, '200%', false],
@@ -1118,11 +1185,7 @@ test('the notice stands clear of the bars in a narrow window and at twice the te
     [1100, 640, '100%', true],
   ] as const) {
     await page.setViewportSize({ width, height });
-    await page.evaluate((percent) => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`html { font-size: ${percent}; }`);
-      document.adoptedStyleSheets = [sheet];
-    }, size);
+    await textSize(size);
     await caret(page, 'start');
     await marker(page, 1).click();
     await expect(notice(page)).toBeVisible();
@@ -1150,6 +1213,27 @@ test('the notice stands clear of the bars in a narrow window and at twice the te
     await goBack(page).click();
     await expect(notice(page)).toHaveCount(0, AT_ONCE);
   }
+
+  // A long heading's words must not push the key line and Go back out of the box, nor may Alt+F10 put the focus
+  // on a Go back that the box has cut out of sight (WCAG 2.2, 2.4.7).
+  const long =
+    'How the witnesses of the text were gathered, compared and weighed against one another in the preparation of ' +
+    'this edition, and what had to be left out';
+  await textSize('100%');
+  await caret(page, 'end');
+  await insert(page, `<nav class="ekd-toc"></nav><h2>${long}</h2>${linesOfText}`);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await textSize('200%');
+  await page.getByRole('navigation', { name: 'Table of contents' }).getByRole('link', { name: long }).focus();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toContainText(AT_HEADING(long));
+  await expect(notice(page).getByText(KEY)).toBeInViewport({ ratio: 1 });
+  await expect(goBack(page)).toBeInViewport({ ratio: 1 });
+  // A phone on its side: the room is less than the notice, and the key brings the button into it.
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.keyboard.press('Alt+F10');
+  await expect(goBack(page)).toBeFocused();
+  await expect(goBack(page)).toBeInViewport({ ratio: 1 });
 });
 
 /** A second writer of the same account, on the document the first has open. */
@@ -1192,7 +1276,8 @@ test('a link of the contents list is followed as a marker is: the notice, and Go
 
   await link.click();
   await expect(heading).toBeInViewport({ ratio: 1 });
-  await expect(notice(page)).toContainText(NOTICE);
+  await expect(notice(page)).toContainText(AT_HEADING('Far heading'));
+  await expect(heard(page)).toHaveText(`${AT_HEADING('Far heading')} ${KEY}`);
   await goBack(page).click();
   await expect(notice(page)).toHaveCount(0, AT_ONCE);
   await expect.poll(() => scrolled(page)).toBeLessThanOrEqual(from.scroll + 2);
@@ -1551,10 +1636,9 @@ test('Alt+F10 goes to the toolbar over a selection and to the controls of a bloc
   await page.keyboard.press('Enter');
   await page.keyboard.type('cell');
   await caret(page, 'start');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Tab');
-  await expect(marker(page, 1)).toBeFocused();
-  await page.keyboard.press('Enter');
+  // By a press, which keeps its notice for eight seconds whatever the cursor does: a notice that a keyboard
+  // jump made would go as the cursor is moved away twice, as it is here.
+  await marker(page, 1).click();
   await expect(notice(page)).toBeVisible();
 
   // Over a selection in a paragraph: the formatting toolbar.
@@ -1564,6 +1648,7 @@ test('Alt+F10 goes to the toolbar over a selection and to the controls of a bloc
     for (let along = 0; along < 3; along += 1) await page.keyboard.press('Shift+ArrowRight');
     await expect(page.getByRole('toolbar')).toBeVisible({ timeout: 1000 });
   }).toPass();
+  await expect(notice(page)).toBeVisible();
   await page.keyboard.press('Alt+F10');
   await expect(page.locator('[role="toolbar"] :focus')).toHaveCount(1);
   await page.keyboard.press('Escape');
@@ -1571,13 +1656,309 @@ test('Alt+F10 goes to the toolbar over a selection and to the controls of a bloc
 
   // In a block with controls of its own: those.
   await text(page).locator('td').first().click();
+  await expect(notice(page)).toBeVisible();
   await page.keyboard.press('Alt+F10');
   await expect(text(page)).not.toBeFocused();
   await expect(goBack(page)).not.toBeFocused();
   await page.keyboard.press('Escape');
 
-  // Where neither answers: Go back.
+  // Where neither answers: Go back. By the keyboard now, which keeps the notice until the cursor has left twice.
+  await caret(page, 'start');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(marker(page, 1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toBeVisible();
   await caret(page, 'end');
   await page.keyboard.press('Alt+F10');
   await expect(goBack(page)).toBeFocused();
+});
+
+// Where the person is, and when the notice goes of itself (/4 adoption A7, follow-up; answers v4a7-way-back-words
+// and v4a7-notice-leaves, 15 December 2026).
+
+/** The footnote's marker followed by Tab and Enter from the start of the text: a jump by the keyboard. */
+async function jumpByKeyboard(page: Page, number = 1) {
+  await caret(page, 'start');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(marker(page, number)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toBeVisible();
+  // The editor takes the focus a frame late after the jump, the marker's link having had it: an Alt+F10 pressed
+  // within that frame has its focus taken back from Go back (seen once on a loaded machine).
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+/** Time for a notice that is going to go to have gone, which is far less than its eight seconds. */
+const settled = (page: Page) => page.waitForTimeout(500);
+/**
+ * Waits until the editor has read the caret the browser has. The browser moves the caret as the key is answered,
+ * and the editor reads it from `selectionchange`, a task later: a key sent in that moment is answered by the editor
+ * from the caret before, and one such (an ArrowRight, at the end of an entry) put a gap cursor after the entry
+ * (traced in CI). Measured on a bare ProseMirror with the gap-cursor plugin: keys 2 ms apart did it in 22 of 25
+ * runs, 5 and 10 ms apart gave a different caret in some, 16 ms and more gave the same each time.
+ */
+const caretRead = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { view } = (
+          document.querySelector('[role="textbox"]') as unknown as {
+            editor: {
+              view: {
+                domObserver: { currentSelection: { eq(selection: unknown): boolean } };
+                domSelectionRange(): unknown;
+              };
+            };
+          }
+        ).editor;
+        return view.domObserver.currentSelection.eq(view.domSelectionRange());
+      }),
+    )
+    .toBe(true);
+/** A key that moves the caret natively, and the wait until the editor has read where it went. */
+async function caretKey(page: Page, key: string) {
+  await page.keyboard.press(key);
+  await caretRead(page);
+}
+
+test('the notice says at which footnote the person is, by the number as drawn', async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  // A footnote put before the first makes the first the second. The cursor is put just before the first marker
+  // by the editor: a word after the command would run into it (R33), and "A claim" stands at the start.
+  await caret(page, 'marker');
+  await page.keyboard.type('Before ');
+  await addFootnote(page);
+  await page.keyboard.type('Earlier source');
+  await expect(entries(page)).toHaveText(['Earlier source', 'The source of the claim']);
+
+  for (const [press, number] of [
+    [() => marker(page, 2).click(), 2],
+    [() => sidenotes(page).nth(1).click(), 2],
+    [() => marker(page, 1).click(), 1],
+  ] as const) {
+    await caret(page, 'start');
+    await press();
+    await expect(notice(page).locator('p').first()).toHaveText(AT_FOOTNOTE(number));
+    await expect(notice(page).locator('p').nth(1)).toHaveText(KEY);
+    await expect(heard(page)).toHaveText(`${AT_FOOTNOTE(number)} ${KEY}`);
+    await goBack(page).click();
+    await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  }
+});
+
+test('a second jump while the first notice stands is not lost to the first notice going', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  await caret(page, 'marker');
+  await page.keyboard.type('Before ');
+  await addFootnote(page);
+  await page.keyboard.type('Earlier source');
+  await expect(entries(page)).toHaveText(['Earlier source', 'The source of the claim']);
+
+  await jumpByKeyboard(page, 1);
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(1));
+  await expect.poll(() => entryWithCursor(page)).toBe('Earlier source');
+  // One move outside the first place, which the jump to the second footnote will make the second.
+  await caretKey(page, 'ArrowUp');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await marker(page, 2).focus();
+  // The focus is no move of the writer's: the first notice still says what it said, so the jump that follows
+  // is the one that would have taken it away.
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(1));
+  await page.keyboard.press('Enter');
+  await expect.poll(() => entryWithCursor(page)).toBe('The source of the claim');
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(2));
+  await expect(heard(page)).toHaveText(`${AT_FOOTNOTE(2)} ${KEY}`);
+  await settled(page);
+  await expect(notice(page)).toContainText(AT_FOOTNOTE(2));
+});
+
+test('after a jump by the keyboard the notice goes once the writer has left the place twice in a row, and not before', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await writeWithFootnote(page);
+  const entry = 'The source of the claim';
+  await jumpByKeyboard(page);
+  await expect.poll(() => entryWithCursor(page)).toBe(entry);
+
+  // Inside the place: typing, moving, selecting.
+  await page.keyboard.type(' typed');
+  await caretRead(page);
+  for (let along = 0; along < 3; along += 1) await caretKey(page, 'ArrowLeft');
+  for (let along = 0; along < 2; along += 1) await caretKey(page, 'Shift+ArrowLeft');
+  await caretKey(page, 'ArrowRight');
+  await expect.poll(() => entryWithCursor(page)).toBe(`${entry} typed`);
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+
+  // One move outside does not take it away; a move back inside begins the count again; the second in a row does.
+  await caretKey(page, 'ArrowUp');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await caretKey(page, 'ArrowDown');
+  await expect.poll(() => entryWithCursor(page)).toBe(`${entry} typed`);
+  await caretKey(page, 'ArrowUp');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await caretKey(page, 'ArrowUp');
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  // Without a word, and the focus is where it was.
+  await settled(page);
+  await expect(heard(page)).toHaveText('');
+  await expect(text(page)).toBeFocused();
+
+  // The focus on the notice itself: it does not go under the person, whatever the cursor does.
+  await jumpByKeyboard(page);
+  await page.keyboard.press('Alt+F10');
+  await expect(goBack(page)).toBeFocused();
+  await page.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { setTextSelection(position: number): boolean } };
+    };
+    view.editor.commands.setTextSelection(2);
+    view.editor.commands.setTextSelection(4);
+  });
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await expect(goBack(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect(text(page)).toBeFocused();
+
+  // After a press, whatever the cursor does, the eight seconds stand and are not shortened.
+  await caret(page, 'start');
+  await marker(page, 1).click();
+  await expect(notice(page)).toBeVisible();
+  await caretKey(page, 'ArrowUp');
+  await caretKey(page, 'ArrowUp');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await page.mouse.move(5, 300);
+  await expect(notice(page)).toHaveCount(0, { timeout: 12_000 });
+});
+
+test("another writer's changes do not count towards the notice going, and do not move the place", async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await writeWithFootnote(page);
+  const { context, other } = await joined(browser, page, person);
+  const entry = 'The source of the claim';
+  await jumpByKeyboard(page);
+  await expect.poll(() => entryWithCursor(page)).toBe(entry);
+
+  // One move of this writer's own outside the place: the count stands at one, so that a change of another's
+  // that was counted would take the notice away at once. Then back inside, which begins the count again.
+  // By the editor's command and not by ArrowUp: that stops at a gap cursor before the entry, which another
+  // writer's change does not keep (it turns it into a cursor in the next text) today.
+  await cursorAfter(page, 'Line 79');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+
+  // Typing elsewhere, as many times as the notice needs moves to go, and two paragraphs above the entry, which
+  // shift every position of the page.
+  await cursorAfter(other, 'Line 30');
+  await other.keyboard.type(' one two three');
+  await expect(text(page).getByText('Line 30 one two three', { exact: true })).toHaveCount(1);
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { insertContentAt(position: number, html: string): boolean } };
+    };
+    view.editor.commands.insertContentAt(0, '<p>Typed above</p><p>And again</p>');
+  });
+  await expect(text(page)).toContainText('And again');
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+
+  // Back inside the entry, which is still the place after the shift: moves inside it do not count.
+  await caret(page, 'entry');
+  await expect.poll(() => entryWithCursor(page)).toBe(entry);
+  for (let along = 0; along < 3; along += 1) await caretKey(page, 'ArrowLeft');
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  // This writer's own moves outside do: one is not enough, the second is. By the command again, since another
+  // writer's change follows.
+  await cursorAfter(page, 'Line 79');
+  await expect.poll(() => entryWithCursor(page)).toBeNull();
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  // Another's change between the two is no move of this writer's. The paragraphs put above took the other
+  // writer's cursor to their end (the editor's command moves it there), so it is put back where it was typing.
+  await cursorAfter(other, 'Line 30 one two three');
+  await other.keyboard.type(' four');
+  await expect(text(page).getByText('Line 30 one two three four', { exact: true })).toHaveCount(1);
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await cursorAfter(page, 'Line 78');
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await context.close();
+});
+
+test('a link of the contents list leads to its section, and the notice stays while the cursor is anywhere in it', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  await text(page).focus();
+  await page.keyboard.type('Opening');
+  await insert(
+    page,
+    '<nav class="ekd-toc"></nav><h2>The inventory</h2><p>Inv 1</p><p>Inv 2</p><h3>Detail</h3><p>Det 1</p><p>Det 2</p>' +
+      '<h2>Next section</h2><p>Next 1</p><p>Next 2</p>',
+  );
+  await expect(text(page).getByText('Next 2', { exact: true })).toHaveCount(1);
+  const { context, other } = await joined(browser, page, person);
+  const link = page
+    .getByRole('navigation', { name: 'Table of contents' })
+    .getByRole('link', { name: 'The inventory' });
+
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toContainText(AT_HEADING('The inventory'));
+  await expect(heard(page)).toHaveText(`${AT_HEADING('The inventory')} ${KEY}`);
+  // Another writer puts paragraphs above the heading: the section is still the heading's.
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { insertContentAt(position: number, html: string): boolean } };
+    };
+    view.editor.commands.insertContentAt(0, '<p>Typed above</p><p>And again</p>');
+  });
+  await expect(text(page)).toContainText('And again');
+
+  // Reading on, down to the end of the section and into the heading below the first: nothing leaves.
+  for (const words of ['Inv 2', 'Detail', 'Det 1', 'Det 2', 'Inv 1', 'Det 2']) {
+    await cursorAfter(page, words);
+    await settled(page);
+    await expect(notice(page)).toBeVisible();
+  }
+  // Out of it, back in, out of it: the count began again. Then two moves out in a row, into the next section.
+  await cursorAfter(page, 'Opening');
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await cursorAfter(page, 'Inv 1');
+  await cursorAfter(page, 'Next 1');
+  await settled(page);
+  await expect(notice(page)).toBeVisible();
+  await cursorAfter(page, 'Next 2');
+  await expect(notice(page)).toHaveCount(0, AT_ONCE);
+  await expect(heard(page)).toHaveText('');
+  await context.close();
 });

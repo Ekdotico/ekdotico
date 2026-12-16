@@ -46,6 +46,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } 
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { isFootnoteId, newFootnoteId } from '../../../../lib/footnotes/node.ts';
+import type { Landed } from './place-gone-to.ts';
 
 /** The names of the three nodes. */
 export const MARKER = 'footnoteReference';
@@ -392,12 +393,17 @@ export function followMarker(editor: Editor, id: unknown, keyboard = false): boo
   if (!isFootnoteId(id)) return false;
   const entry = entryOf(editor.state.doc, id);
   if (!entry) return false;
-  // Before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
-  sayFollowing(editor, {
-    keyboard,
-    link: () => editor.view.dom.querySelector<HTMLElement>(`a[role="doc-noteref"][href="#footnote-${id}"]`),
-    target: () => editor.view.dom.querySelector(`#footnote-${id}`),
-  });
+  // Before anything moves, so that the place left can be read (register D662; ./way-back.tsx). The number is the
+  // one drawn on the marker and the sidenote, which both lead here; one that is drawn nowhere has no notice.
+  const number = numbering(editor.state.doc).get(id);
+  if (number !== undefined) {
+    sayFollowing(editor, {
+      keyboard,
+      link: () => editor.view.dom.querySelector<HTMLElement>(`a[role="doc-noteref"][href="#footnote-${id}"]`),
+      target: () => editor.view.dom.querySelector(`#footnote-${id}`),
+      landed: { footnote: { id, number } },
+    });
+  }
   if (editor.isEditable) {
     editor
       .chain()
@@ -424,6 +430,8 @@ export interface Following {
   link: () => HTMLElement | null;
   /** Where it leads: the footnote's entry, or the heading. */
   target: () => Element | null;
+  /** Where the person has landed, for the words of the notice and for when it goes (./place-gone-to.ts). */
+  landed: Landed;
 }
 export function sayFollowing(editor: Editor, following: Following) {
   editor.view.dom.dispatchEvent(new CustomEvent<Following>(FOLLOWING, { detail: following }));

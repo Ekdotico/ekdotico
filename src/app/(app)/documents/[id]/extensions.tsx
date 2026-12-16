@@ -305,13 +305,14 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
   // A heading without text would be a link without a name: it is listed once it has one (./heading-ids.ts).
   const entries = headings.filter(({ level }) => level <= depth);
 
-  function go(event: React.MouseEvent, pos: number) {
+  function go(event: React.MouseEvent, pos: number, text: string) {
     event.preventDefault();
     // Said before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
     const link = event.currentTarget as HTMLElement;
     const list = link.closest('nav');
     const to = editor.view.nodeDOM(pos) as HTMLElement | null;
-    if (to) {
+    // A row is listed only for a heading that has words (./heading-ids.ts), so there is always a name to say.
+    if (to && text.trim() !== '') {
       sayFollowing(editor, {
         // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
         keyboard: event.detail === 0,
@@ -324,6 +325,7 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
               ? link
               : null,
         target: () => to,
+        landed: { heading: { pos, text } },
       });
     }
     if (editor.isEditable)
@@ -350,7 +352,7 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
         <ol className="ekd-toc-list">
           {entries.map(({ level, text, pos, id }, index) => (
             <li key={`${index}-${pos}`} data-level={level}>
-              <a href={`#${id}`} onClick={(event) => go(event, pos)}>
+              <a href={`#${id}`} onClick={(event) => go(event, pos, text)}>
                 {text}
               </a>
             </li>
@@ -1350,6 +1352,29 @@ export const arrives = (tr: Transaction) =>
   tr.setMeta('addToHistory', false).setMeta(ySyncPluginKey, { isChangeOrigin: true });
 
 /**
+ * The change that makes the text of `view` equal `next`: one replace from the first difference to the last, or
+ * the whole text where that cannot be made. What `followShared` does at each showing.
+ */
+export function showText(view: EditorView, next: PMNode) {
+  const start = view.state.doc.content.findDiffStart(next.content);
+  if (start === null) return;
+  try {
+    let { a, b } = view.state.doc.content.findDiffEnd(next.content)!;
+    const overlap = start - Math.min(a, b);
+    if (overlap > 0) {
+      a += overlap;
+      b += overlap;
+    }
+    view.dispatch(arrives(view.state.tr.replace(start, a, next.slice(start, b))));
+  } catch {
+    // Not made by the smallest change: the whole text is, below.
+  }
+  if (!view.state.doc.eq(next)) {
+    view.dispatch(arrives(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content)));
+  }
+}
+
+/**
  * Shows the text of the shared document in `view`, now and after each change
  * of the document, whoever made it: the way a reader's browser follows an
  * editor, and follows the repair when one is written. Nothing is written to
@@ -1382,22 +1407,7 @@ export function followShared(view: EditorView, document: Y.Doc, unshown: () => v
       unshown();
       return;
     }
-    const start = view.state.doc.content.findDiffStart(next.content);
-    if (start === null) return;
-    try {
-      let { a, b } = view.state.doc.content.findDiffEnd(next.content)!;
-      const overlap = start - Math.min(a, b);
-      if (overlap > 0) {
-        a += overlap;
-        b += overlap;
-      }
-      view.dispatch(arrives(view.state.tr.replace(start, a, next.slice(start, b))));
-    } catch {
-      // Not made by the smallest change: the whole text is, below.
-    }
-    if (!view.state.doc.eq(next)) {
-      view.dispatch(arrives(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content)));
-    }
+    showText(view, next);
   };
   const show = () => {
     timer = undefined;

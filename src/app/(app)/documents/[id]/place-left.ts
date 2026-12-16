@@ -29,12 +29,24 @@ export interface Kept {
 const bindingOf = (editor: Editor) =>
   (ySyncPluginKey.getState(editor.state) as { binding: ProsemirrorBinding | null } | undefined)?.binding;
 
-export function keptNow(editor: Editor): Kept {
+/** A position as the shared document names it, which what others write does not move; null where unbound. */
+export function relativeOf(editor: Editor, position: number): Y.RelativePosition | null {
   const binding = bindingOf(editor);
-  const named = (position: number) =>
-    binding
-      ? (absolutePositionToRelativePosition(position, binding.type, binding.mapping) as Y.RelativePosition)
-      : null;
+  return binding
+    ? (absolutePositionToRelativePosition(position, binding.type, binding.mapping) as Y.RelativePosition)
+    : null;
+}
+
+/** Where such a position stands now, or null where it is not there any more. */
+export function absoluteOf(editor: Editor, position: Y.RelativePosition | null): number | null {
+  const binding = bindingOf(editor);
+  return binding && position
+    ? relativePositionToAbsolutePosition(binding.doc, binding.type, position, binding.mapping)
+    : null;
+}
+
+export function keptNow(editor: Editor): Kept {
+  const named = (position: number) => relativeOf(editor, position);
   const { selection } = editor.state;
   const json = selection.toJSON() as { type: string; anchor?: number; head?: number };
   // A selection of cells is held by its two cells.
@@ -92,11 +104,7 @@ function cursorBy(doc: PMNode, position: number | null): Selection | null {
  * place left is gone. A document that cannot be edited has no cursor to put anywhere else.
  */
 export function putBack(editor: Editor, kept: Kept, link: Element | null): boolean {
-  const binding = bindingOf(editor);
-  const at = (position: Y.RelativePosition | null) =>
-    binding && position
-      ? relativePositionToAbsolutePosition(binding.doc, binding.type, position, binding.mapping)
-      : null;
+  const at = (position: Y.RelativePosition | null) => absoluteOf(editor, position);
   const { doc, tr } = editor.state;
   const own = asItWas(doc, kept.kind, at(kept.anchor), at(kept.head));
   const gone = !own && editor.isEditable;
