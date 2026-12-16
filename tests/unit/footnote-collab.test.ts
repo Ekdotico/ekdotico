@@ -5,8 +5,10 @@
 // same Yjs state), and that it is a document where each marker has exactly one entry and each
 // entry one marker, in the order of the markers.
 import { Editor, type JSONContent } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
+import { Mapping } from '@tiptap/pm/transform';
 import { ySyncPluginKey, yUndoPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -64,7 +66,9 @@ function client(document: Y.Doc) {
     /** A change of this writer's: applied in the editor, as its keys do, and written to the shared document. */
     write(make: (tr: Transaction) => Transaction) {
       editor.view.dispatch(make(editor.state.tr));
-      binding._prosemirrorChanged(editor.state.doc);
+      // Inside the binding's lock, as the view of the sync plugin writes it: else the binding takes the change
+      // for one that arrived, and makes the document again from the shared one.
+      binding.mux(() => binding._prosemirrorChanged(editor.state.doc));
     },
     get doc(): PMNode {
       return editor.state.doc;
@@ -585,6 +589,505 @@ describe('where the kept cursor leaves the binding’s answer (FR-ED-16)', () =>
       (made) => made.editor.commands.setTextSelection({ from: 13, to: 7 }),
       (top) => top.write((tr) => tr.delete(5, 10)),
     );
+  });
+});
+
+// A gap cursor (before a table or an image that opens the document, or beside an entry of the footnotes) is no
+// text selection. The binding puts it back after another writer's change as one, in the next text, where the
+// writer's next key then goes: into a table's first cell, in place of a new paragraph before the table.
+describe('a writer on a gap cursor while another writer changes the document (FR-ED-16)', () => {
+  const cells = (...words: string[]): Json => ({
+    type: 'tableBlock',
+    content: [
+      {
+        type: 'table',
+        content: [
+          {
+            type: 'tableRow',
+            content: words.map((each) => ({ type: 'tableCell', content: [p(text(each))] })),
+          },
+        ],
+      },
+      { type: 'tableCaption' },
+    ],
+  });
+  const table = cells('c1', 'c2');
+  const image = (alt = 'A picture'): Json => ({ type: 'image', attrs: { id: null, alt, caption: '' } });
+  const lines = [p(text('Line 4')), p(text('Line 5'))];
+  /** The words of each entry, in the order of the lists. */
+  const entriesOf = (made: Client) =>
+    made.doc.children
+      .filter((each) => each.type.name === LIST)
+      .flatMap((each) => each.children.map((one) => one.textContent));
+  /** The start of the list of footnotes, inside it. */
+  const listStart = (made: Client) => {
+    let at = -1;
+    made.doc.forEach((node, offset) => {
+      if (node.type.name === LIST) at = offset + 1;
+    });
+    return at;
+  };
+  /** The end of the list of footnotes, inside it. */
+  const listEnd = (made: Client) => {
+    let at = -1;
+    made.doc.forEach((node, offset) => {
+      if (node.type.name === LIST) at = offset + node.nodeSize - 1;
+    });
+    return at;
+  };
+  /** A gap cursor at a place where the editor allows one (a gap cursor mapped asks whether its place is one). */
+  const gapAt = (made: Client, pos: number) => {
+    const gap = new GapCursor(made.doc.resolve(pos)).map(made.doc, new Mapping());
+    expect(gap).toBeInstanceOf(GapCursor);
+    made.editor.view.dispatch(made.editor.state.tr.setSelection(gap));
+  };
+  /** A block by its kind and its words, or an image by its alternative text. */
+  const named = (node: PMNode | null) =>
+    node ? `${node.type.name}: ${node.type.name === 'image' ? node.attrs.alt : node.textContent}` : null;
+  /** The selection, and what stands either side of it. */
+  const gapOf = (made: Client) => {
+    const { selection } = made.editor.state;
+    const { $head } = selection;
+    return {
+      kind: selection.constructor.name,
+      in: $head.parent.type.name,
+      before: named($head.nodeBefore),
+      after: named($head.nodeAfter),
+    };
+  };
+  /** The writer's next key: what a key does where the selection is not in text (`insertText`). */
+  const typed = (made: Client) => made.write((tr) => tr.insertText('Q'));
+  /** Every block of text that holds the letter, with what holds it. */
+  const landed = (made: Client) => {
+    const out: string[] = [];
+    made.doc.descendants((node, pos) => {
+      if (node.isTextblock && node.textContent.includes('Q'))
+        out.push(`${made.doc.resolve(pos).parent.type.name} > ${node.type.name}: ${node.textContent}`);
+    });
+    return out;
+  };
+  /** Where the same key puts the letter, from the same gap, with no other writer. */
+  const alone = (content: Json[], place: (made: Client) => number) => {
+    const [only] = opened(content, 1);
+    gapAt(only!, place(only!));
+    typed(only!);
+    return landed(only!);
+  };
+  const typesAtEnd = (top: Client, words: string) =>
+    top.write((tr) => {
+      let end = -1;
+      tr.doc.descendants((node, pos) => {
+        if (node.isTextblock && node.textContent === words) end = pos + node.nodeSize - 1;
+      });
+      return tr.insertText(' zz', end);
+    });
+
+  const firsts: [string, Json[], (made: Client) => number, string][] = [
+    ['before a table that opens the document', [table, ...lines], () => 0, 'tableBlock: c1c2'],
+    ['before an image that opens the document', [image(), ...lines], () => 0, 'image: A picture'],
+    [
+      'between a table and its caption',
+      [p(text('Line 1')), table, ...lines],
+      (made) => made.doc.child(0).nodeSize + 1 + made.doc.child(1).firstChild!.nodeSize,
+      'tableCaption: ',
+    ],
+    [
+      'before the one-line entry of a footnote',
+      [p(text('One '), marker(A)), ...lines, list(entry(A, text('Aa')))],
+      listStart,
+      `${ENTRY}: Aa`,
+    ],
+  ];
+  it.each(firsts)(
+    '%s: the gap stays, and the next key goes where it goes with no other writer',
+    (_, content, place, after) => {
+      const [top, bottom] = opened(content);
+      gapAt(bottom!, place(bottom!));
+      typesAtEnd(top!, 'Line 5');
+      exchange(top!, bottom!);
+      expect(bottom!.doc.textContent).toContain('Line 5 zz');
+      expect(gapOf(bottom!)).toMatchObject({ kind: 'GapCursor', after });
+      typed(bottom!);
+      expect(landed(bottom!)).toEqual(alone(content, place));
+    },
+  );
+
+  it('at the end of the list of footnotes: the gap stays, and the next key goes where it goes with no other writer', () => {
+    const content = [p(text('One '), marker(A)), ...lines, list(entry(A, text('Aa')))];
+    const [top, bottom] = opened(content);
+    gapAt(bottom!, listEnd(bottom!));
+    typesAtEnd(top!, 'Line 5');
+    exchange(top!, bottom!);
+    expect(gapOf(bottom!)).toEqual({ kind: 'GapCursor', in: LIST, before: `${ENTRY}: Aa`, after: null });
+    typed(bottom!);
+    expect(landed(bottom!)).toEqual(alone(content, listEnd));
+  });
+
+  /** A change of the other writer's made in the shared document itself, with none of the editor's repairs. */
+  const fragmentOf = (made: Client) =>
+    (ySyncPluginKey.getState(made.editor.state) as { binding: ProsemirrorBinding }).binding.type;
+  const shared = (top: Client, change: (fragment: Y.XmlFragment) => void) =>
+    top.document.transact(() => change(fragmentOf(top)));
+  /** The same change on a client with the kept cursor and on one without: both selections agree. */
+  const asBare = (content: Json[], place: (made: Client) => number, change: (top: Client) => void) => {
+    const seen = [client, bare].map((second) => {
+      const [top, bottom] = pair(content, [], second);
+      gapAt(bottom, place(bottom));
+      change(top);
+      exchange(top, bottom);
+      return gapOf(bottom);
+    });
+    expect(seen[0]).toEqual(seen[1]);
+    return seen[0]!;
+  };
+
+  // Where the shared document holds no text, the binding's answer is no text cursor but the image itself
+  // (`TextSelection.between` falls back on `Selection.near`), which the next key would replace. No client of this
+  // application writes such a document (its last paragraph is put back after every change, `TrailingParagraph`),
+  // so the change is made in the shared document itself.
+  it('before the one image of a shared document with no text: the gap stays, and the image is not selected', () => {
+    const [top, bottom] = opened([image()]);
+    expect(bottom!.doc.children.map((each) => each.type.name)).toEqual(['image', 'paragraph']);
+    gapAt(bottom!, 0);
+    shared(top!, (fragment) => fragment.delete(1, 1));
+    exchange(top!, bottom!);
+    expect(gapOf(bottom!)).toMatchObject({ kind: 'GapCursor', before: null, after: 'image: A picture' });
+    typed(bottom!);
+    expect(bottom!.doc.children.map((each) => each.type.name)).toEqual(['paragraph', 'image', 'paragraph']);
+  });
+  // Where neither end of the selection can be read in the shared document, the binding sets none, and the old
+  // gap cursor is moved through the whole text made again: no gap of the writer's is left, and the binding answers.
+  it('the list of footnotes that holds the gap deleted from the shared document: the binding answers', () => {
+    asBare([p(text('One '), marker(A)), ...lines, list(entry(A, text('Aa')))], listStart, (top) =>
+      shared(top, (fragment) => fragment.delete(fragment.length - 1, 1)),
+    );
+  });
+  // Two lists stand where two writers made the first footnote at once (`applyNotes`). The place of a deleted
+  // list is no place of the writer's, though it may be read as a gap beside the block after it: where the list
+  // is kept (by the undo manager, or until it is collected) its position still resolves, to where it stood, which
+  // in this schema is never a gap.
+  it.each([
+    ['the start', 'the other list', list(entry(B, text('Bb')))],
+    ['the start', 'an image', image('After')],
+    ['the end', 'the other list', list(entry(B, text('Bb')))],
+    ['the end', 'an image', image('After')],
+  ])(
+    'a list that holds the gap at %s deleted, %s after it: the gap does not go there, and the binding answers',
+    (at, _, after) => {
+      const content = [
+        p(text('One '), marker(A), text(' two '), marker(B)),
+        list(entry(A, text('Aa'))),
+        after,
+        ...lines,
+      ];
+      const seen = asBare(
+        content,
+        (made) => made.doc.child(0).nodeSize + (at === 'the end' ? made.doc.child(1).nodeSize - 1 : 1),
+        (top) => shared(top, (fragment) => fragment.delete(1, 1)),
+      );
+      expect(seen.kind).not.toBe('GapCursor');
+    },
+  );
+
+  describe('where the other writer changes the place of the gap', () => {
+    it('a paragraph put at the gap, before the table: no gap is left there, and the binding answers', () => {
+      asBare(
+        [table, ...lines],
+        () => 0,
+        (top) => top.write((tr) => tr.insert(0, top.editor.schema.nodeFromJSON(p(text('New'))))),
+      );
+    });
+    // The binding reads the start of the document as the start of the shared document, and any other gap as the
+    // place before the block after it (`absolutePositionToRelativePosition`): a gap at the start stays at the
+    // start, before what another writer puts there, and one between two blocks goes with the block after it.
+    it.each([
+      ['an image', image('New'), 'image: New'],
+      ['a table', cells('x1', 'x2'), 'tableBlock: x1x2'],
+    ])(
+      '%s put at the gap at the start of the document: the gap stays at the start, before it',
+      (_, put, after) => {
+        const [top, bottom] = opened([table, ...lines]);
+        gapAt(bottom!, 0);
+        top!.write((tr) => tr.insert(0, top!.editor.schema.nodeFromJSON(put)));
+        exchange(top!, bottom!);
+        expect(gapOf(bottom!)).toEqual({ kind: 'GapCursor', in: 'doc', before: null, after });
+      },
+    );
+    // Between two entries of the footnotes (the body has no gap but at its start: not between two images, and
+    // not after a table, whose caption is text).
+    const two = [
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      ...lines,
+      list(entry(A, text('Aa')), entry(B, text('Bb'))),
+    ];
+    const betweenEntries = (made: Client) => listStart(made) + made.doc.lastChild!.firstChild!.nodeSize;
+    it('a gap between two entries, a footnote added before both: the gap goes with them', () => {
+      const [top, bottom] = opened(two);
+      gapAt(bottom!, betweenEntries(bottom!));
+      footnote(top!, C, 1);
+      exchange(top!, bottom!);
+      expect(entriesOf(bottom!)).toEqual(['', 'Aa', 'Bb']);
+      expect(gapOf(bottom!)).toEqual({
+        kind: 'GapCursor',
+        in: LIST,
+        before: `${ENTRY}: Aa`,
+        after: `${ENTRY}: Bb`,
+      });
+    });
+    it('a gap between two entries, a footnote put between them: the gap stays before the entry after it', () => {
+      const [top, bottom] = opened(two);
+      gapAt(bottom!, betweenEntries(bottom!));
+      footnote(top!, C, 8);
+      exchange(top!, bottom!);
+      expect(entriesOf(bottom!)).toEqual(['Aa', '', 'Bb']);
+      expect(gapOf(bottom!)).toEqual({
+        kind: 'GapCursor',
+        in: LIST,
+        before: `${ENTRY}: `,
+        after: `${ENTRY}: Bb`,
+      });
+    });
+    it('the table after the gap deleted, a paragraph after it: no gap is left there, and the binding answers', () => {
+      asBare(
+        [table, ...lines],
+        () => 0,
+        (top) => top.write((tr) => tr.delete(0, tr.doc.child(0).nodeSize)),
+      );
+    });
+    it('the image after the gap deleted, a table after it: the gap stays at the start, before the table', () => {
+      const [top, bottom] = opened([image(), table, ...lines]);
+      gapAt(bottom!, 0);
+      top!.write((tr) => tr.delete(0, tr.doc.child(0).nodeSize));
+      exchange(top!, bottom!);
+      expect(gapOf(bottom!)).toEqual({
+        kind: 'GapCursor',
+        in: 'doc',
+        before: null,
+        after: 'tableBlock: c1c2',
+      });
+    });
+    it('the table after the gap moved below a paragraph: no gap is left there, and the binding answers', () => {
+      asBare(
+        [table, ...lines],
+        () => 0,
+        (top) =>
+          top.write((tr) => {
+            const moved = tr.doc.child(0);
+            tr.delete(0, moved.nodeSize);
+            return tr.insert(tr.doc.child(0).nodeSize, moved);
+          }),
+      );
+    });
+  });
+
+  describe('undo and redo', () => {
+    // The undo plugin keeps the selection to put back with each step of undo from its view, which a page has and
+    // these clients have not: it is started here as the page starts it.
+    const undoing = (made: Client) => {
+      const plugin = made.editor.state.plugins.find((each) => each.spec.key === yUndoPluginKey)!;
+      plugin.spec.view!({
+        get state() {
+          return made.editor.state;
+        },
+      } as never);
+    };
+    it('this writer’s undo of a change elsewhere, made while on the gap: the gap stays', () => {
+      const [top, bottom] = opened([table, ...lines]);
+      undoing(bottom!);
+      typesAtEnd(bottom!, 'Line 4');
+      exchange(top!, bottom!);
+      gapAt(bottom!, 0);
+      bottom!.undo();
+      expect(bottom!.doc.textContent).not.toContain('zz');
+      expect(gapOf(bottom!)).toEqual({
+        kind: 'GapCursor',
+        in: 'doc',
+        before: null,
+        after: 'tableBlock: c1c2',
+      });
+    });
+    // The undo puts the cursor back from the selection the writer holds as it comes, which is in the letter the
+    // undo takes out; the selection the undo saved, the gap, is read only by the change after it (`stack-item-popped`
+    // comes after the undo's change). The plugin leaves both to the binding: not fixed here, and as on main.
+    it('this writer’s undo of a letter typed at the gap, and a change that arrives just after it: as with no kept cursor', () => {
+      const seen = [client, bare].map((second) => {
+        const [top, bottom] = pair([table, ...lines], [], second);
+        undoing(bottom);
+        gapAt(bottom, 0);
+        typed(bottom);
+        exchange(top, bottom);
+        bottom.undo();
+        const undone = gapOf(bottom);
+        typesAtEnd(top, 'Line 5');
+        exchange(top, bottom);
+        return [bottom.doc.child(0).type.name, undone, gapOf(bottom)];
+      });
+      expect(seen[0]).toEqual(seen[1]);
+      expect(seen[0]![0]).toBe('tableBlock');
+    });
+    // An undo of a change made from the gap saves the gap, and the binding reads it with the next change that
+    // arrives, wherever the writer has gone since. That is the binding's, and the plugin leaves it to the binding.
+    it.each([
+      ['into text', (made: Client) => made.editor.commands.setTextSelection(made.doc.content.size - 1)],
+      [
+        'to the gap between the table and its caption',
+        (made: Client) => gapAt(made, 1 + made.doc.child(0).firstChild!.nodeSize),
+      ],
+    ])(
+      'this writer’s undo of a change made from the gap, a move %s, then a change that arrives: as with no kept cursor',
+      (_, move) => {
+        const seen = [client, bare].map((second) => {
+          const [top, bottom] = pair([table, ...lines], [], second);
+          undoing(bottom);
+          gapAt(bottom, 0);
+          typesAtEnd(bottom, 'Line 4');
+          expect(bottom.editor.state.selection).toBeInstanceOf(GapCursor);
+          exchange(top, bottom);
+          bottom.undo();
+          if (second === client) expect(gapOf(bottom)).toMatchObject({ kind: 'GapCursor', before: null });
+          move(bottom);
+          const moved = gapOf(bottom);
+          top.write((tr) => tr.insertText('Z', 1 + tr.doc.child(0).nodeSize + 1));
+          exchange(top, bottom);
+          return [moved, gapOf(bottom)];
+        });
+        expect(seen[0]).toEqual(seen[1]);
+      },
+    );
+    it('this writer’s redo after it: the letter back, and the cursor after it, as with no kept cursor', () => {
+      const seen = [client, bare].map((second) => {
+        const [top, bottom] = pair([table, ...lines], [], second);
+        undoing(bottom);
+        gapAt(bottom, 0);
+        typed(bottom);
+        bottom.undo();
+        bottom.editor.commands.redo();
+        exchange(top, bottom);
+        return [landed(bottom), where(bottom)];
+      });
+      expect(seen[0]).toEqual(seen[1]);
+      expect(seen[0]![0]).toEqual(['doc > paragraph: Q']);
+    });
+    it('the other writer’s undo, arriving: the gap stays', () => {
+      const [top, bottom] = opened([table, ...lines]);
+      gapAt(bottom!, 0);
+      typesAtEnd(top!, 'Line 5');
+      exchange(top!, bottom!);
+      top!.undo();
+      exchange(top!, bottom!);
+      expect(bottom!.doc.textContent).not.toContain('zz');
+      expect(gapOf(bottom!)).toMatchObject({ kind: 'GapCursor', before: null, after: 'tableBlock: c1c2' });
+    });
+  });
+
+  /** The other writer's change as it reaches the shared document with no repair of its own: marker A gone. */
+  const markerGone = (top: Client) =>
+    shared(top, (fragment) => {
+      const paragraph = fragment.get(0) as Y.XmlElement;
+      const at = paragraph
+        .toArray()
+        .findIndex((each) => each instanceof Y.XmlElement && each.nodeName === MARKER);
+      expect(at).toBeGreaterThanOrEqual(0);
+      paragraph.delete(at, 1);
+    });
+
+  // The list that a marker's deletion empties stays in the document, empty and not drawn (`applyNotes`). A gap
+  // there shows nothing, and takes no letter: the binding's answer stands, as with no kept cursor. Two routes:
+  // the change that arrives takes the entry out itself (the other writer's own repair), or it takes the marker
+  // alone and this writer's repair takes the entry out, after the binding's change and the gap put back.
+  describe('the only entry beside the gap taken out', () => {
+    const one = [p(text('One '), marker(A)), ...lines, list(entry(A, text('Aa')))];
+    const two = [
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Aa'))),
+      list(entry(B, text('Bb'))),
+      ...lines,
+    ];
+    const first = (made: Client) => made.doc.child(0).nodeSize;
+    const routes: [string, (top: Client) => void][] = [
+      // Marker A, after "One ": the other writer's own repair takes its entry out in the same change.
+      ['with its marker, by the other writer', (top) => top.write((tr) => tr.delete(5, 6))],
+      ['by this writer’s repair, its marker gone', markerGone],
+    ];
+    const places: [string, Json[], (made: Client) => number][] = [
+      ['the start of the one list', one, listStart],
+      ['the end of the one list', one, listEnd],
+      ['the start of the first of two lists', two, (made) => first(made) + 1],
+      ['the end of the first of two lists', two, (made) => first(made) + made.doc.child(1).nodeSize - 1],
+    ];
+    it.each(
+      routes.flatMap(([how, change]) =>
+        places.map(([where, content, place]) => [where, how, content, place, change] as const),
+      ),
+    )(
+      'at %s, %s: no gap is left in the empty list, and the letter goes where it goes with no kept cursor',
+      (_, __, content, place, change) => {
+        const seen = [client, bare].map((second) => {
+          const [top, bottom] = pair(content, [], second);
+          gapAt(bottom, place(bottom));
+          change(top);
+          exchange(top, bottom);
+          const at = gapOf(bottom);
+          const entries = entriesOf(bottom);
+          typed(bottom);
+          return { at, entries, landed: landed(bottom) };
+        });
+        expect(seen[0]).toEqual(seen[1]);
+        expect(seen[0]!.entries).not.toContain('Aa');
+        expect(seen[0]!.at.in).not.toBe(LIST);
+        // With one list, the binding's answer is the end of the last line, as on main.
+        if (content === one) expect(seen[0]!.landed).toEqual(['doc > paragraph: Line 5Q']);
+      },
+    );
+
+    // Two entries, one taken out by either route: the list still holds one, and the gap stays beside it.
+    it.each(routes)(
+      'two entries, one taken out %s: the gap stays in the list, beside the one left',
+      (_, change) => {
+        const content = [
+          p(text('One '), marker(A), text(' two '), marker(B)),
+          ...lines,
+          list(entry(A, text('Aa')), entry(B, text('Bb'))),
+        ];
+        for (const [place, gap] of [
+          [listStart, { kind: 'GapCursor', in: LIST, before: null, after: `${ENTRY}: Bb` }],
+          [listEnd, { kind: 'GapCursor', in: LIST, before: `${ENTRY}: Bb`, after: null }],
+        ] as const) {
+          const [top, bottom] = opened(content);
+          gapAt(bottom!, place(bottom!));
+          change(top!);
+          exchange(top!, bottom!);
+          expect(entriesOf(bottom!)).toEqual(['Bb']);
+          expect(gapOf(bottom!)).toEqual(gap);
+        }
+      },
+    );
+  });
+
+  // An entry whose marker is gone is deleted by the repair of the list (`applyNotes`), which this client appends
+  // after the binding's change where the change that arrives left one. The gap is moved through that deletion.
+  describe('the repair of the list of footnotes, appended after the binding’s change', () => {
+    const notes = [
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      ...lines,
+      list(entry(A, text('Aa')), entry(B, text('Bb'))),
+    ];
+    it('at the end of the list: the gap stays at its end, after the entry that is left', () => {
+      const [top, bottom] = opened(notes);
+      gapAt(bottom!, listEnd(bottom!));
+      markerGone(top!);
+      exchange(top!, bottom!);
+      expect(entriesOf(bottom!)).toEqual(['Bb']);
+      expect(gapOf(bottom!)).toEqual({ kind: 'GapCursor', in: LIST, before: `${ENTRY}: Bb`, after: null });
+    });
+    it('at the start of the list, before the entry deleted: the gap stays at its start, before the one left', () => {
+      const [top, bottom] = opened(notes);
+      gapAt(bottom!, listStart(bottom!));
+      markerGone(top!);
+      exchange(top!, bottom!);
+      expect(entriesOf(bottom!)).toEqual(['Bb']);
+      expect(gapOf(bottom!)).toEqual({ kind: 'GapCursor', in: LIST, before: null, after: `${ENTRY}: Bb` });
+    });
   });
 });
 
