@@ -1035,6 +1035,31 @@ describe('a writer on a gap cursor while another writer changes the document (FR
         expect(seen[0]).toEqual(seen[1]);
         expect(seen[0]!.entries).not.toContain('Aa');
         expect(seen[0]!.at.in).not.toBe(LIST);
+        // With one list, the binding's answer is the end of the last line, as on main.
+        if (content === one) expect(seen[0]!.landed).toEqual(['doc > paragraph: Line 5Q']);
+      },
+    );
+
+    // Two entries, one taken out by either route: the list still holds one, and the gap stays beside it.
+    it.each(routes)(
+      'two entries, one taken out %s: the gap stays in the list, beside the one left',
+      (_, change) => {
+        const content = [
+          p(text('One '), marker(A), text(' two '), marker(B)),
+          ...lines,
+          list(entry(A, text('Aa')), entry(B, text('Bb'))),
+        ];
+        for (const [place, gap] of [
+          [listStart, { kind: 'GapCursor', in: LIST, before: null, after: `${ENTRY}: Bb` }],
+          [listEnd, { kind: 'GapCursor', in: LIST, before: `${ENTRY}: Bb`, after: null }],
+        ] as const) {
+          const [top, bottom] = opened(content);
+          gapAt(bottom!, place(bottom!));
+          change(top!);
+          exchange(top!, bottom!);
+          expect(entriesOf(bottom!)).toEqual(['Bb']);
+          expect(gapOf(bottom!)).toEqual(gap);
+        }
       },
     );
   });

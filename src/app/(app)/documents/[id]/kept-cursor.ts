@@ -68,14 +68,19 @@ function standing(doc: Y.Doc, root: Y.XmlFragment, position: Y.RelativePosition)
 const holdsNothing = (selection: Selection) =>
   selection instanceof GapCursor && selection.$head.parent.childCount === 0;
 
-/** Each gap this plugin put back, and the binding's answer it took the place of. */
-const answers = new WeakMap<Selection, Selection>();
-
 export const KEPT_CURSOR = new PluginKey('keptCursor');
 
-export const keptCursor = () =>
-  new Plugin({
+export const keptCursor = () => {
+  // The gap this editor's plugin put back in the dispatch under way, and the binding's answer it took the place
+  // of: read in the plugin's later round of the same dispatch, and forgotten once the dispatch is done.
+  let held: { gap: Selection; answer: Selection } | null = null;
+  return new Plugin({
     key: KEPT_CURSOR,
+    view: () => ({
+      update: () => {
+        held = null;
+      },
+    }),
     appendTransaction: (transactions, before, state) => {
       // The binding's change for what arrived or an undo (`_typeChanged`), which alone says whether it is an undo:
       // its whole making again on its own (`_forceRerender`) puts no cursor back from the shared document.
@@ -87,10 +92,11 @@ export const keptCursor = () =>
         // A later round of the same change: what the plugins after this one appended to it, the repair of the
         // footnotes among them, can empty the place of a gap put back, which the gap, mapped, keeps. Then the
         // binding's answer stands, mapped through them as well.
-        const answer = answers.get(before.selection);
-        if (!answer || !holdsNothing(state.selection)) return null;
+        const kept = held;
+        held = null;
+        if (kept?.gap !== before.selection || !holdsNothing(state.selection)) return null;
         const appended = new Mapping(transactions.flatMap((each) => each.mapping.maps));
-        return state.tr.setSelection(answer.map(state.doc, appended));
+        return state.tr.setSelection(kept.answer.map(state.doc, appended));
       }
       const { binding } = ySyncPluginKey.getState(state) as { binding: ProsemirrorBinding | null };
       // Still the positions the binding put the cursor back from: it forgets them once the change is done.
@@ -117,7 +123,7 @@ export const keptCursor = () =>
         const later = new Mapping(transactions.slice(at + 1).flatMap((each) => each.mapping.maps));
         const gap = new GapCursor(made.resolve(placed)).map(state.doc, later);
         if (!(gap instanceof GapCursor) || holdsNothing(gap) || gap.eq(state.selection)) return null;
-        answers.set(gap, state.selection);
+        held = { gap, answer: state.selection };
         return state.tr.setSelection(gap);
       }
       if (!(state.selection instanceof TextSelection) || read.type !== 'text' || !read.head) return null;
@@ -143,3 +149,4 @@ export const keptCursor = () =>
       return state.tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head)));
     },
   });
+};
