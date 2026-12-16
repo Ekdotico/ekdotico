@@ -43,7 +43,7 @@
 // the undo saved is read with the change after the undo, wherever the writer has gone since, and is left to the
 // binding.
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type Selection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import {
   relativePositionToAbsolutePosition,
@@ -64,6 +64,13 @@ function standing(doc: Y.Doc, root: Y.XmlFragment, position: Y.RelativePosition)
   return type === root;
 }
 
+/** A gap in a node that holds nothing, such as a list of footnotes emptied and kept: nothing is drawn there. */
+const holdsNothing = (selection: Selection) =>
+  selection instanceof GapCursor && selection.$head.parent.childCount === 0;
+
+/** Each gap this plugin put back, and the binding's answer it took the place of. */
+const answers = new WeakMap<Selection, Selection>();
+
 export const KEPT_CURSOR = new PluginKey('keptCursor');
 
 export const keptCursor = () =>
@@ -76,7 +83,15 @@ export const keptCursor = () =>
         const meta = each.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: unknown } | undefined;
         return each.docChanged && typeof meta?.isUndoRedoOperation === 'boolean';
       });
-      if (at < 0) return null;
+      if (at < 0) {
+        // A later round of the same change: what the plugins after this one appended to it, the repair of the
+        // footnotes among them, can empty the place of a gap put back, which the gap, mapped, keeps. Then the
+        // binding's answer stands, mapped through them as well.
+        const answer = answers.get(before.selection);
+        if (!answer || !holdsNothing(state.selection)) return null;
+        const appended = new Mapping(transactions.flatMap((each) => each.mapping.maps));
+        return state.tr.setSelection(answer.map(state.doc, appended));
+      }
       const { binding } = ySyncPluginKey.getState(state) as { binding: ProsemirrorBinding | null };
       // Still the positions the binding put the cursor back from: it forgets them once the change is done.
       const read = binding?.beforeTransactionSelection;
@@ -84,7 +99,10 @@ export const keptCursor = () =>
       if (read.type === 'gapcursor') {
         // Only the gap the writer stood on as the change came, and not one an undo saved, read one change late.
         if (!(before.selection instanceof GapCursor) || before.selection.head !== read.absAnchor) return null;
-        // A gap's position names a block of the document, or the document itself: none where that block is deleted.
+        // A gap's position names the block after it, or the end of its parent. Where that block is deleted it can
+        // still resolve, to where the block stood in its parent, while the undo manager keeps the block or until
+        // it is collected. What keeps that safe is the gap's own check below: in this schema the document takes a
+        // gap only at its start, and a parent that holds nothing is refused.
         const placed = relativePositionToAbsolutePosition(
           binding.doc,
           binding.type,
@@ -94,10 +112,13 @@ export const keptCursor = () =>
         const made = transactions[at]!.doc;
         if (placed === null || placed > made.content.size) return null;
         // A gap cursor asks of its own place, when it is mapped, whether that is still a gap, and is another
-        // selection where it is not: then the binding's answer stands.
+        // selection where it is not: then the binding's answer stands. The mapping through transactions appended
+        // after the binding's is for a plugin that appends and is ordered before this one; none is today.
         const later = new Mapping(transactions.slice(at + 1).flatMap((each) => each.mapping.maps));
         const gap = new GapCursor(made.resolve(placed)).map(state.doc, later);
-        return gap instanceof GapCursor && !gap.eq(state.selection) ? state.tr.setSelection(gap) : null;
+        if (!(gap instanceof GapCursor) || holdsNothing(gap) || gap.eq(state.selection)) return null;
+        answers.set(gap, state.selection);
+        return state.tr.setSelection(gap);
       }
       if (!(state.selection instanceof TextSelection) || read.type !== 'text' || !read.head) return null;
       if (![read.anchor, read.head].every((each) => standing(binding.doc, binding.type, each))) return null;

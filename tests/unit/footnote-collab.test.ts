@@ -763,13 +763,17 @@ describe('a writer on a gap cursor while another writer changes the document (FR
     );
   });
   // Two lists stand where two writers made the first footnote at once (`applyNotes`). The place of a deleted
-  // list is no place of the writer's, though it may be read as a gap beside the block after it.
+  // list is no place of the writer's, though it may be read as a gap beside the block after it: where the list
+  // is kept (by the undo manager, or until it is collected) its position still resolves, to where it stood, which
+  // in this schema is never a gap.
   it.each([
-    ['the other list', list(entry(B, text('Bb')))],
-    ['an image', image('After')],
+    ['the start', 'the other list', list(entry(B, text('Bb')))],
+    ['the start', 'an image', image('After')],
+    ['the end', 'the other list', list(entry(B, text('Bb')))],
+    ['the end', 'an image', image('After')],
   ])(
-    'a list that holds the gap deleted, %s after it: the gap does not go there, and the binding answers',
-    (_, after) => {
+    'a list that holds the gap at %s deleted, %s after it: the gap does not go there, and the binding answers',
+    (at, _, after) => {
       const content = [
         p(text('One '), marker(A), text(' two '), marker(B)),
         list(entry(A, text('Aa'))),
@@ -778,7 +782,7 @@ describe('a writer on a gap cursor while another writer changes the document (FR
       ];
       const seen = asBare(
         content,
-        (made) => made.doc.child(0).nodeSize + 1,
+        (made) => made.doc.child(0).nodeSize + (at === 'the end' ? made.doc.child(1).nodeSize - 1 : 1),
         (top) => shared(top, (fragment) => fragment.delete(1, 1)),
       );
       expect(seen.kind).not.toBe('GapCursor');
@@ -976,6 +980,65 @@ describe('a writer on a gap cursor while another writer changes the document (FR
     });
   });
 
+  /** The other writer's change as it reaches the shared document with no repair of its own: marker A gone. */
+  const markerGone = (top: Client) =>
+    shared(top, (fragment) => {
+      const paragraph = fragment.get(0) as Y.XmlElement;
+      const at = paragraph
+        .toArray()
+        .findIndex((each) => each instanceof Y.XmlElement && each.nodeName === MARKER);
+      expect(at).toBeGreaterThanOrEqual(0);
+      paragraph.delete(at, 1);
+    });
+
+  // The list that a marker's deletion empties stays in the document, empty and not drawn (`applyNotes`). A gap
+  // there shows nothing, and takes no letter: the binding's answer stands, as with no kept cursor. Two routes:
+  // the change that arrives takes the entry out itself (the other writer's own repair), or it takes the marker
+  // alone and this writer's repair takes the entry out, after the binding's change and the gap put back.
+  describe('the only entry beside the gap taken out', () => {
+    const one = [p(text('One '), marker(A)), ...lines, list(entry(A, text('Aa')))];
+    const two = [
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Aa'))),
+      list(entry(B, text('Bb'))),
+      ...lines,
+    ];
+    const first = (made: Client) => made.doc.child(0).nodeSize;
+    const routes: [string, (top: Client) => void][] = [
+      // Marker A, after "One ": the other writer's own repair takes its entry out in the same change.
+      ['with its marker, by the other writer', (top) => top.write((tr) => tr.delete(5, 6))],
+      ['by this writer’s repair, its marker gone', markerGone],
+    ];
+    const places: [string, Json[], (made: Client) => number][] = [
+      ['the start of the one list', one, listStart],
+      ['the end of the one list', one, listEnd],
+      ['the start of the first of two lists', two, (made) => first(made) + 1],
+      ['the end of the first of two lists', two, (made) => first(made) + made.doc.child(1).nodeSize - 1],
+    ];
+    it.each(
+      routes.flatMap(([how, change]) =>
+        places.map(([where, content, place]) => [where, how, content, place, change] as const),
+      ),
+    )(
+      'at %s, %s: no gap is left in the empty list, and the letter goes where it goes with no kept cursor',
+      (_, __, content, place, change) => {
+        const seen = [client, bare].map((second) => {
+          const [top, bottom] = pair(content, [], second);
+          gapAt(bottom, place(bottom));
+          change(top);
+          exchange(top, bottom);
+          const at = gapOf(bottom);
+          const entries = entriesOf(bottom);
+          typed(bottom);
+          return { at, entries, landed: landed(bottom) };
+        });
+        expect(seen[0]).toEqual(seen[1]);
+        expect(seen[0]!.entries).not.toContain('Aa');
+        expect(seen[0]!.at.in).not.toBe(LIST);
+      },
+    );
+  });
+
   // An entry whose marker is gone is deleted by the repair of the list (`applyNotes`), which this client appends
   // after the binding's change where the change that arrives left one. The gap is moved through that deletion.
   describe('the repair of the list of footnotes, appended after the binding’s change', () => {
@@ -984,16 +1047,6 @@ describe('a writer on a gap cursor while another writer changes the document (FR
       ...lines,
       list(entry(A, text('Aa')), entry(B, text('Bb'))),
     ];
-    /** The other writer's change as it reaches the shared document with no repair of its own: marker A gone. */
-    const markerGone = (top: Client) =>
-      shared(top, (fragment) => {
-        const paragraph = fragment.get(0) as Y.XmlElement;
-        const at = paragraph
-          .toArray()
-          .findIndex((each) => each instanceof Y.XmlElement && each.nodeName === MARKER);
-        expect(at).toBeGreaterThanOrEqual(0);
-        paragraph.delete(at, 1);
-      });
     it('at the end of the list: the gap stays at its end, after the entry that is left', () => {
       const [top, bottom] = opened(notes);
       gapAt(bottom!, listEnd(bottom!));

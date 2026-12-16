@@ -2108,5 +2108,38 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
     }
     expect(seen, place).toEqual([alone, alone]);
   }
+
+  // Beside the only entry, the other writer deletes its marker: the list is left empty and is not drawn
+  // (`applyNotes`), and a gap there would show nothing and take no letter. The letter goes where it goes with no
+  // kept cursor, to the end of the last line.
+  await setDocument(note);
+  await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
+  await cursorBefore(page, 'Aa');
+  await caretKey(page, 'ArrowUp');
+  await expect.poll(() => selectionKind(page)).toBe('gapcursor');
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (node: { type: { name: string }; nodeSize: number }, pos: number) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'footnoteReference') {
+        view.editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize });
+      }
+    });
+  });
+  await expect(entries(page)).toHaveCount(0);
+  await page.keyboard.type('Q');
+  await caretRead(page);
+  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+  expect(await landed(page, 'Q')).toEqual(['doc > paragraph: Line 3Q']);
   await context.close();
 });
