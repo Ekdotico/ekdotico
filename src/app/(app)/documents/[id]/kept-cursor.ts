@@ -32,7 +32,19 @@
 // change of the view, which writes it again; a change that arrives in that moment is put back from it by the
 // binding. This plugin follows it only where `like` holds against the cursor the undo left; otherwise the
 // binding's answer stands.
+//
+// A gap cursor (beside a table, an image or an entry of the footnotes, where no text is) the binding reads as
+// one position, the start of the document or the place before the block after it, but puts back only as text: the
+// next text after it, or the image itself where the document has none. What the writer types then goes into a
+// table's first cell or another entry (tests/e2e/footnotes.spec.ts, "a writer on a gap cursor while another
+// writer types"). So the gap is put back where that position is now, through what other plugins have appended
+// since, if the editor still takes a gap there (a gap cursor, mapped, is another selection where it does not:
+// `GapCursor.valid` is not exported). That holds only for the gap the writer stood on as the change came: a gap
+// the undo saved is read with the change after the undo, wherever the writer has gone since, and is left to the
+// binding.
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Mapping } from '@tiptap/pm/transform';
 import {
   relativePositionToAbsolutePosition,
   ySyncPluginKey,
@@ -64,11 +76,30 @@ export const keptCursor = () =>
         const meta = each.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: unknown } | undefined;
         return each.docChanged && typeof meta?.isUndoRedoOperation === 'boolean';
       });
-      if (at < 0 || !(state.selection instanceof TextSelection)) return null;
+      if (at < 0) return null;
       const { binding } = ySyncPluginKey.getState(state) as { binding: ProsemirrorBinding | null };
       // Still the positions the binding put the cursor back from: it forgets them once the change is done.
       const read = binding?.beforeTransactionSelection;
-      if (!binding || !read || read.type !== 'text' || !read.anchor || !read.head) return null;
+      if (!binding || !read?.anchor) return null;
+      if (read.type === 'gapcursor') {
+        // Only the gap the writer stood on as the change came, and not one an undo saved, read one change late.
+        if (!(before.selection instanceof GapCursor) || before.selection.head !== read.absAnchor) return null;
+        // A gap's position names a block of the document, or the document itself: none where that block is deleted.
+        const placed = relativePositionToAbsolutePosition(
+          binding.doc,
+          binding.type,
+          read.anchor,
+          binding.mapping,
+        );
+        const made = transactions[at]!.doc;
+        if (placed === null || placed > made.content.size) return null;
+        // A gap cursor asks of its own place, when it is mapped, whether that is still a gap, and is another
+        // selection where it is not: then the binding's answer stands.
+        const later = new Mapping(transactions.slice(at + 1).flatMap((each) => each.mapping.maps));
+        const gap = new GapCursor(made.resolve(placed)).map(state.doc, later);
+        return gap instanceof GapCursor && !gap.eq(state.selection) ? state.tr.setSelection(gap) : null;
+      }
+      if (!(state.selection instanceof TextSelection) || read.type !== 'text' || !read.head) return null;
       if (![read.anchor, read.head].every((each) => standing(binding.doc, binding.type, each))) return null;
       // Places in the text the binding made, and then through what other plugins have appended to it since.
       const placed = [read.anchor, read.head].map((each) =>

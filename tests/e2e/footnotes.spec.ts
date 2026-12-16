@@ -1962,3 +1962,151 @@ test('a link of the contents list leads to its section, and the notice stays whi
   await expect(heard(page)).toHaveText('');
   await context.close();
 });
+
+/** The whole document as the editor holds it: the same in both writers once a change has reached the other. */
+const documentOf = (page: Page) =>
+  page.evaluate(() =>
+    JSON.stringify(
+      (
+        document.querySelector('[role="textbox"]') as unknown as { editor: { getJSON(): unknown } }
+      ).editor.getJSON(),
+    ),
+  );
+/** The kind of selection the editor holds, which is what the next key is answered from. */
+const selectionKind = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        document.querySelector('[role="textbox"]') as unknown as {
+          editor: { state: { selection: { toJSON(): { type: string } } } };
+        }
+      ).editor.state.selection.toJSON().type,
+  );
+/** Each text block that holds the letter, after the kind of block it stands in: where what was typed went. */
+const landed = (page: Page, letter: string) =>
+  page.evaluate((wanted) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        state: {
+          doc: {
+            descendants(
+              visit: (
+                node: { isTextblock: boolean; textContent: string; type: { name: string } },
+                pos: number,
+                parent: { type: { name: string } } | null,
+              ) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    const found: string[] = [];
+    view.editor.state.doc.descendants((node, _pos, parent) => {
+      if (node.isTextblock && node.textContent.includes(wanted)) {
+        found.push(`${parent?.type.name} > ${node.type.name}: ${node.textContent}`);
+      }
+    });
+    return found;
+  }, letter);
+/** The caret at the start of the first text block with exactly these words, put by the editor. */
+async function cursorBefore(page: Page, words: string) {
+  await page.evaluate((wanted) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { focus(position: number): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (node: { isTextblock: boolean; textContent: string }, pos: number) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    let at = -1;
+    view.editor.state.doc.descendants((node, pos) => {
+      if (at < 0 && node.isTextblock && node.textContent === wanted) at = pos + 1;
+    });
+    view.editor.commands.focus(at);
+  }, words);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(text(page)).toBeFocused();
+}
+
+// A writer on a gap cursor had it made a text cursor by any change of another writer, anywhere: the binding puts
+// a cursor back only as text (src/app/(app)/documents/[id]/kept-cursor.ts). The next letter then went into the
+// table's first cell, the paragraph after the image, or the entry. Each place is tried alone first, and where the
+// letter goes there is where it must go with another writer typing.
+test('a writer on a gap cursor while another writer types: the gap stays, and the next letter goes where it goes alone', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const paragraph = (...content: unknown[]) => ({ type: 'paragraph', content });
+  const lines = ['Line 1', 'Line 2', 'Line 3'].map((line) => paragraph(words(line)));
+  const cell = (said: string) => ({ type: 'tableCell', content: [paragraph(words(said))] });
+  const table = {
+    type: 'tableBlock',
+    content: [
+      { type: 'table', content: [{ type: 'tableRow', content: [cell('c1'), cell('c2')] }] },
+      { type: 'tableCaption' },
+    ],
+  };
+  const image = { type: 'image', attrs: { id: null, alt: 'A picture', caption: '' } };
+  const id = 'a'.repeat(24);
+  const note = [
+    paragraph(words('One '), { type: 'footnoteReference', attrs: { id } }),
+    ...lines,
+    { type: 'footnotes', content: [{ type: 'footnote', attrs: { id }, content: [words('Aa')] }] },
+  ];
+  // Each place, the text the keys that make the gap are pressed from, the keys (above a line, ArrowUp selects the
+  // image itself, and ArrowLeft goes on to the gap before it), and where the letter goes with no other writer: a
+  // paragraph of its own at the gap, or, beside the entry, nowhere.
+  const places: [string, unknown[], string, string[], string[]][] = [
+    ['before a table that opens the document', [table, ...lines], 'c1', ['ArrowUp'], ['doc > paragraph: Q']],
+    [
+      'before an image that opens the document',
+      [image, ...lines],
+      'Line 1',
+      ['ArrowUp', 'ArrowLeft'],
+      ['doc > paragraph: Q'],
+    ],
+    ['beside the one-line entry of a footnote', note, 'Aa', ['ArrowUp'], []],
+  ];
+  const setDocument = (content: unknown[]) =>
+    page.evaluate((body) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content: body });
+    }, content);
+
+  for (const [place, content, below, keys, alone] of places) {
+    const seen: string[][] = [];
+    for (const another of [false, true]) {
+      await setDocument(content);
+      await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
+      await cursorBefore(page, below);
+      for (const key of keys) await caretKey(page, key);
+      await expect.poll(() => selectionKind(page), place).toBe('gapcursor');
+      if (another) {
+        await cursorAfter(other, 'Line 3');
+        await other.keyboard.type(' zz');
+        await expect(text(page).getByText('Line 3 zz', { exact: true })).toHaveCount(1);
+        expect(await selectionKind(page), place).toBe('gapcursor');
+      }
+      // Alone, a letter typed beside the entry goes nowhere: the key is waited for by the caret the editor reads
+      // after it, and by the other writer holding the same document.
+      await page.keyboard.type('Q');
+      await caretRead(page);
+      await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+      seen.push(await landed(page, 'Q'));
+    }
+    expect(seen, place).toEqual([alone, alone]);
+  }
+  await context.close();
+});
