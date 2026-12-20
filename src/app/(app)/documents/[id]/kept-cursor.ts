@@ -43,7 +43,8 @@
 // the undo saved is read with the change after the undo, wherever the writer has gone since, and is left to the
 // binding.
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { Plugin, PluginKey, TextSelection, type Selection } from '@tiptap/pm/state';
+import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
+import { Plugin, PluginKey, TextSelection, type EditorState, type Selection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import {
   relativePositionToAbsolutePosition,
@@ -51,6 +52,7 @@ import {
   type ProsemirrorBinding,
 } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
+import { ENTRY, MARKER, entryOf } from './footnotes.ts';
 
 /** Whether a position of the shared document stands in an element of `root` that no deletion has taken out. */
 function standing(doc: Y.Doc, root: Y.XmlFragment, position: Y.RelativePosition): boolean {
@@ -64,6 +66,74 @@ function standing(doc: Y.Doc, root: Y.XmlFragment, position: Y.RelativePosition)
   return type === root;
 }
 
+/** A cursor at a position of the document, or at the nearest place that takes one. */
+function placedAt(state: EditorState, pos: number) {
+  const $pos = state.doc.resolve(Math.min(pos, state.doc.content.size));
+  return state.tr.setSelection(TextSelection.between($pos, $pos));
+}
+
+/** The footnote whose entry holds both ends of a selection, if one does. */
+function entryHolding(selection: Selection): string | null {
+  const ids = [selection.$anchor, selection.$head].map(($pos) => {
+    for (let depth = $pos.depth; depth > 0; depth -= 1) {
+      const node = $pos.node(depth);
+      if (node.type.name === ENTRY) return node.attrs.id as unknown;
+    }
+    return null;
+  });
+  return typeof ids[0] === 'string' && ids[0] === ids[1] ? ids[0] : null;
+}
+
+/**
+ * Where the deleted marker of a footnote stood, as a position of the text the binding made. The marker's item is
+ * still in the shared document while the binding makes the change (it is collected after), and names the
+ * paragraph it stood in, which still stands. In that paragraph the marker stood after the words that were before
+ * it, where they are still there; else before the words that were after it; else as far in as before, or at the
+ * end. Not its place among the paragraph's children: another writer's binding writes a marker's deletion by
+ * joining the text after it to the text before it, so nothing stands where the marker did. Only the elements that
+ * stand are searched, so a marker whose paragraph is deleted has no place.
+ */
+function placeOfMarker(binding: ProsemirrorBinding, id: string, then: PMNode, made: PMNode): number | null {
+  const find = (type: Y.XmlElement | Y.XmlFragment): Y.Item | null => {
+    for (let item = type._start; item; item = item.right) {
+      if (!(item.content instanceof Y.ContentType)) continue;
+      const inner = item.content.type;
+      if (!(inner instanceof Y.XmlElement)) continue;
+      if (item.deleted) {
+        // A deleted element's attributes are deleted with it, so they are read from their items.
+        const named = inner._map.get('id')?.content.getContent()[0] as unknown;
+        if (inner.nodeName === MARKER && named === id) return item;
+      } else {
+        const deeper = find(inner);
+        if (deeper) return deeper;
+      }
+    }
+    return null;
+  };
+  const item = find(binding.type);
+  if (!item) return null;
+  let stood: ResolvedPos | null = null;
+  then.descendants((node, pos) => {
+    if (!stood && node.type.name === MARKER && node.attrs.id === id) stood = then.resolve(pos);
+    return !stood;
+  });
+  const paragraph = Y.createRelativePositionFromTypeIndex(item.parent as Y.XmlElement, 0);
+  const start = relativePositionToAbsolutePosition(binding.doc, binding.type, paragraph, binding.mapping);
+  if (!stood || start === null || start > made.content.size) return null;
+  // The words of a paragraph, each inline node that is no text (a marker) one character, as positions count it.
+  const words = (node: PMNode, from = 0, to = node.content.size) => node.textBetween(from, to, '', '￼');
+  const was = (stood as ResolvedPos).parent;
+  const offset = (stood as ResolvedPos).parentOffset;
+  const [before, after, now] = [
+    words(was, 0, offset),
+    words(was, offset + 1),
+    words(made.resolve(start).parent),
+  ];
+  if (now.startsWith(before)) return start + before.length;
+  if (now.endsWith(after)) return start + now.length - after.length;
+  return start + Math.min(before.length, now.length);
+}
+
 /** A gap in a node that holds nothing, such as a list of footnotes emptied and kept: nothing is drawn there. */
 const holdsNothing = (selection: Selection) =>
   selection instanceof GapCursor && selection.$head.parent.childCount === 0;
@@ -74,11 +144,15 @@ export const keptCursor = () => {
   // The gap this editor's plugin put back in the dispatch under way, and the binding's answer it took the place
   // of: read in the plugin's later round of the same dispatch, and forgotten once the dispatch is done.
   let held: { gap: Selection; answer: Selection } | null = null;
+  // Likewise the footnote whose entry the writer stood in, its marker deleted by the change and its entry still
+  // standing, and where the marker stood: this writer's own repair takes the entry out in a later round.
+  let note: { id: string; place: number } | null = null;
   return new Plugin({
     key: KEPT_CURSOR,
     view: () => ({
       update: () => {
         held = null;
+        note = null;
       },
     }),
     appendTransaction: (transactions, before, state) => {
@@ -92,13 +166,31 @@ export const keptCursor = () => {
         // A later round of the same change: what the plugins after this one appended to it, the repair of the
         // footnotes among them, can empty the place of a gap put back, which the gap, mapped, keeps. Then the
         // binding's answer stands, mapped through them as well.
-        const kept = held;
+        const [kept, noted] = [held, note];
         held = null;
-        if (kept?.gap !== before.selection || !holdsNothing(state.selection)) return null;
+        note = null;
         const appended = new Mapping(transactions.flatMap((each) => each.mapping.maps));
-        return state.tr.setSelection(kept.answer.map(state.doc, appended));
+        if (kept?.gap === before.selection && holdsNothing(state.selection)) {
+          return state.tr.setSelection(kept.answer.map(state.doc, appended));
+        }
+        // The same repair takes out an entry whose marker the change deleted, the writer's entry among them.
+        if (noted && !entryOf(state.doc, noted.id)) return placedAt(state, appended.map(noted.place));
+        return null;
       }
       const { binding } = ySyncPluginKey.getState(state) as { binding: ProsemirrorBinding | null };
+      // The writer stood in an entry whose footnote the change deleted: the cursor goes where its marker stood.
+      // Where the change took the entry out too, at once; where it left the entry, only once this writer's repair
+      // takes it out, in a later round (a marker moved leaves the entry, and the writer in it).
+      const id = binding ? entryHolding(before.selection) : null;
+      if (binding && id !== null) {
+        const stood = placeOfMarker(binding, id, before.doc, transactions[at]!.doc);
+        if (stood !== null) {
+          const later = new Mapping(transactions.slice(at + 1).flatMap((each) => each.mapping.maps));
+          const place = later.map(stood);
+          if (!entryOf(state.doc, id)) return placedAt(state, place);
+          note = { id, place };
+        }
+      }
       // Still the positions the binding put the cursor back from: it forgets them once the change is done.
       const read = binding?.beforeTransactionSelection;
       if (!binding || !read?.anchor) return null;
