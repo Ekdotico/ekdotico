@@ -2976,3 +2976,37 @@ test('the way-back notice says that the footnote gone to was deleted, once anoth
   await expect(goBack(page)).toBeVisible();
   await context.close();
 });
+
+// A second Cmd-click (Ctrl-click elsewhere) in an entry selected the whole list of footnotes as a node, as ProseMirror
+// selects the parent of a selected node, and a letter, Backspace or Delete then took every footnote's words. The list
+// is never selected now: the entry stays selected, a letter changes nothing, and Delete removes that entry alone.
+test('a second Cmd-click in a footnote does not select every footnote, and Delete takes the words of no other', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const selected = () =>
+    page.evaluate(() => {
+      const { editor } = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { state: { selection: { node?: { type: { name: string } } } } };
+      };
+      return editor.state.selection.node?.type.name ?? 'text';
+    });
+  for (const [key, left] of [
+    ['x', ['Alpha words', 'Beta words']],
+    ['Delete', ['Alpha words', '']],
+  ] as const) {
+    await twoFootnotes(page);
+    await expect(entries(page)).toHaveText(['Alpha words', 'Beta words']);
+    await entries(page)
+      .nth(1)
+      .click({ modifiers: ['ControlOrMeta'] });
+    await entries(page)
+      .nth(1)
+      .click({ modifiers: ['ControlOrMeta'] });
+    expect(await selected(), key).toBe('footnote');
+    await page.keyboard.press(key);
+    await expect(entries(page), key).toHaveText([...left]);
+  }
+});

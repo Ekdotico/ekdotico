@@ -227,9 +227,9 @@ describe('a paste that is not for the upload', () => {
 });
 
 // An image asked for while the cursor is in a footnote's entry, or on a gap beside one, or dropped on either, goes in
-// the text after the block that holds the entry's marker, with "Image added" (the owner's decision of 20 December
-// 2026). An entry holds words only: on main the image was put after the list of footnotes; with the entries'
-// guard alone it was refused, and the file the person chose was thrown away.
+// the text after the block that holds the entry's marker, with "Image added". An entry holds words only: on main the
+// image was put after the list of footnotes; with the entries' guard alone it was refused, and the file the person
+// chose was thrown away.
 describe('an image asked for from a footnote', () => {
   const [A, B] = ['a'.repeat(24), 'b'.repeat(24)];
   const t = (words: string) => ({ type: 'text', text: words });
@@ -400,5 +400,34 @@ describe('an image asked for from a footnote', () => {
     // The cursor stays in the text, and the list of footnotes is last.
     expect(editor.state.selection.$from.node(1).type.name).not.toBe('footnotes');
     expect(editor.state.doc.lastChild!.type.name).toBe('footnotes');
+  });
+
+  it("goes after the block of that entry's own marker, where it is not the first marker of the text", () => {
+    const { editor } = setup({
+      content: [p(t('One '), marker(A)), p(t('Two '), marker(B)), p(t('Three')), notes(A, B)],
+    });
+    expect(insertImageBlock(editor, ID, entryAt(editor.state.doc, B) + 2)).toBe(true);
+    expect(shape(editor.state.doc)).toBe('One  | Two  | IMAGE | Three | {a words, b words}');
+  });
+
+  it('asked for twice from one entry, the two images stand in the order asked', () => {
+    const SECOND = 'czyxwvutsrqponmlkjihgfedc';
+    const { editor } = setup({ content: BODY });
+    expect(insertImageBlock(editor, ID, entryAt(editor.state.doc, A) + 2)).toBe(true);
+    expect(insertImageBlock(editor, SECOND, entryAt(editor.state.doc, A) + 2)).toBe(true);
+    const ids: string[] = [];
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'image') ids.push(String(node.attrs.id));
+    });
+    expect(ids).toEqual([ID, SECOND]);
+    expect(shape(editor.state.doc)).toBe('One  two  three | IMAGE | IMAGE | Line 2 | {a words, b words}');
+  });
+
+  it('asked for from the text, the image goes after the block of the cursor, as before', () => {
+    const { editor } = setup({ content: BODY });
+    editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 3);
+    expect(editor.state.selection.$from.parent.textContent).toBe('Line 2');
+    expect(insertImageBlock(editor, ID)).toBe(true);
+    expect(shape(editor.state.doc)).toBe('One  two  three | Line 2 | IMAGE |  | {a words, b words}');
   });
 });

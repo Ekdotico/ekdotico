@@ -50,7 +50,14 @@ import {
   type ResolvedPos,
 } from '@tiptap/pm/model';
 import { ReplaceStep, Transform } from '@tiptap/pm/transform';
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { isFootnoteId, newFootnoteId } from '../../../../lib/footnotes/node.ts';
@@ -765,9 +772,10 @@ export function dropIntoEntry($place: ResolvedPos): number | null {
 
 /**
  * Where a block asked for from the list of footnotes goes in the text: the place of the marker of the entry that
- * the place is in, or beside (a gap between entries), so that it goes after the block that holds the marker (an
- * image, chosen, pasted or dropped while the cursor is in an entry: the owner's decision of 20 December 2026). Before
- * the list where that entry has no marker (it is the repair's to take out). Null where the place is not in the list.
+ * the place is in, or beside (a gap between entries), so that it goes after the block that holds the marker. An
+ * entry holds words only, and an image chosen, pasted or dropped while the cursor is in one is not thrown away: it
+ * goes in the text, near the footnote it was asked for from. Before the list where that entry has no marker (it is
+ * the repair's to take out). Null where the place is not in the list.
  */
 export function textPlaceFor($place: ResolvedPos): number | null {
   if ($place.depth === 0 || $place.node(1).type.name !== LIST) return null;
@@ -870,6 +878,15 @@ export const Footnotes = Extension.create({
       // plugin appends is the repair's.
       new Plugin({
         filterTransaction: (tr, state) => {
+          // The whole list is never selected as a node. A second Cmd-click (Ctrl-click elsewhere) in an entry
+          // selected it, as ProseMirror selects the parent of a selected node whether it may be selected or not, and
+          // a letter, Backspace or Delete then took every footnote's words. An entry, and words, are still selected.
+          if (
+            tr.selectionSet &&
+            tr.selection instanceof NodeSelection &&
+            tr.selection.node.type.name === LIST
+          )
+            return false;
           if (!tr.docChanged || tr.getMeta(ySyncPluginKey) || tr.getMeta('appendedTransaction') !== undefined)
             return true;
           const { $from, $to } = state.selection;

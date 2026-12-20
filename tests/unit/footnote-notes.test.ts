@@ -7,7 +7,13 @@
 import { Editor, type JSONContent } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
-import { NodeSelection, type Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import {
+  EditorState,
+  NodeSelection,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
@@ -1223,7 +1229,12 @@ describe('what is pasted or dropped into an entry, or on a gap beside one (FR-ED
   it('a drop on what is dragged, which holds the entry, is left to the editor, and takes nothing from the entry', () => {
     const editor = made();
     const listAt = at(editor, LIST);
-    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, listAt)));
+    // No click selects the whole list now (its own test is at the end of this file): the state is put in place as
+    // it was, so that the drop handler is still asked about a drag that holds the entry.
+    const { doc, plugins } = editor.state;
+    editor.view.updateState(
+      EditorState.create({ doc, plugins, selection: NodeSelection.create(doc, listAt) }),
+    );
     const view = viewOf(editor, entryOf(editor.state.doc, B)!.pos + 2);
     const slice = editor.state.doc.slice(listAt, listAt + editor.state.doc.lastChild!.nodeSize);
     const event = { clientX: 0, clientY: 0 } as unknown as DragEvent;
@@ -1482,5 +1493,24 @@ describe('a command for a block, with the cursor in an entry, does nothing (v4fn
     dispatch(editor, (tr) => tr.setSelection(TextSelection.create(tr.doc, inB(editor).pos + 5)));
     dispatch(editor, (tr) => tr.insertText('!'));
     expect(now(editor)).toBe('One [a] two [b] | {<a: Alpha>} | Between | {<b: Beta!>}');
+  });
+});
+
+// A second Cmd-click (Ctrl-click elsewhere) in an entry asked for the whole list selected as a node: ProseMirror selects
+// the parent of a selected node whether it may be selected or not. A letter, Backspace or Delete then took every
+// footnote's words. Such a selection is refused, and the selection stays where it was (B's review of #209).
+describe('the list of footnotes is never selected as a node', () => {
+  it('a selection of the whole list is refused, and a letter typed then takes no footnote', () => {
+    const editor = editorOf(
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Alpha words')), entry(B, text('Beta words'))),
+    );
+    const entryAt = entryOf(editor.state.doc, B)!.pos;
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, entryAt)));
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, at(editor, LIST))));
+    const held = editor.state.selection as NodeSelection;
+    expect(held.node.type.name).toBe(ENTRY);
+    dispatch(editor, (tr) => tr.insertText('x'));
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Alpha words> <b: Beta words>}');
   });
 });

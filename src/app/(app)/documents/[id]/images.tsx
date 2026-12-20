@@ -120,9 +120,9 @@ export async function uploadImage(documentId: string, file: File): Promise<Uploa
  * drop there), the image goes in the text, after the block that holds the
  * entry's marker, at the innermost level that can hold one: in the table cell,
  * the list item or the quote that holds it, after a caption's table or a
- * callout (`textPlaceFor`; the owner's decision of 20 December 2026). An entry
- * holds words only, and the image is never put among the footnotes or after
- * them.
+ * callout (`textPlaceFor`). An entry holds words only, so the image cannot go
+ * there; it is not refused either, which would throw away the file the person
+ * chose; and it is never put among the footnotes or after them.
  */
 export function insertImageBlock(editor: Editor, id: string, at?: number): boolean {
   const { state } = editor;
@@ -155,7 +155,12 @@ export function insertImageBlock(editor: Editor, id: string, at?: number): boole
       ? parent.canReplaceWith(index, index + 1, image)
       : parent.canReplaceWith(index + 1, index + 1, image);
     if (!fits) continue;
-    const from = empty ? $at.before(depth) : $at.after(depth);
+    let from = empty ? $at.before(depth) : $at.after(depth);
+    // Asked for from a footnote again, it goes after the images already asked for from there, in the order asked.
+    for (let next = state.doc.resolve(from).nodeAfter; inText !== null && next?.type === image;) {
+      from += next.nodeSize;
+      next = state.doc.resolve(from).nodeAfter;
+    }
     const node = image.create({ id });
     const tr = state.tr.replaceWith(from, empty ? $at.after(depth) : from, node);
     const after = from + node.nodeSize;

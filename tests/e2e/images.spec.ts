@@ -248,7 +248,7 @@ test('takes an image of 15 MB whole, and refuses one of 21 MB with its size', as
 
 // A person writes a footnote and then reaches for the image button, the cursor still in the footnote's entry, which
 // holds words only. The image goes in the text, after the block that holds the footnote's marker, and the list of
-// footnotes stays last (the owner's decision of 20 December 2026). On main it went after the list.
+// footnotes stays last; the file chosen is not thrown away. On main it went after the list.
 test('puts an image chosen in a footnote after the block of its marker, and the footnotes stay last', async ({
   page,
 }) => {
