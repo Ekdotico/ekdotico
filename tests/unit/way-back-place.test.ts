@@ -7,6 +7,7 @@ import * as Y from 'yjs';
 import { closeSchema, extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
 import { sectionAt } from '../../src/app/(app)/documents/[id]/place-gone-to.ts';
 import {
+  FOOTNOTE_GONE,
   GO_BACK,
   PLACE_GONE,
   WAY_BACK_KEY,
@@ -51,6 +52,19 @@ describe('the words of the notice that says where the person has landed (D665)',
     expect(youAreAt({ heading: { pos: 0, text: 'Two  words here' } })).toBe(
       'You are at the heading “Two words here”.',
     );
+  });
+
+  // Approved by the owner on 20 December 2026 (answer v4fn-wayback-deleted-words): no number, which another
+  // footnote may now carry.
+  it('says that the footnote gone to was deleted, once it is, the whole text', () => {
+    expect(youAreAt({ footnote: { id: 'x', number: 2 } }, true)).toBe(
+      'The footnote you went to was deleted.',
+    );
+    expect(youAreAt({ footnote: { id: 'x', number: 14 } }, true)).toBe(
+      'The footnote you went to was deleted.',
+    );
+    expect(FOOTNOTE_GONE).toBe('The footnote you went to was deleted.');
+    expect(youAreAt({ footnote: { id: 'x', number: 2 } }, false)).toBe('You are at footnote 2.');
   });
 
   it('keeps the three other texts as they were approved', () => {

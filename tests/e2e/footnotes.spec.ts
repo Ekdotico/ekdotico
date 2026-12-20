@@ -2905,3 +2905,74 @@ test('another writer on a gap: their caret and name are drawn at it, and nothing
     .attach('measured', { body: JSON.stringify(measured, null, 2), contentType: 'application/json' });
   await context.close();
 });
+
+/** Two footnotes, "Alpha words" and "Beta words", with nothing else of the editor's in the way. */
+const twoFootnotes = (page: Page) =>
+  page.evaluate(() => {
+    const words = (said: string) => ({ type: 'text', text: said });
+    const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+    const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { setContent(content: unknown): boolean } };
+    };
+    view.editor.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [words('One '), marker(a), words(' two '), marker(b), words(' three')],
+        },
+        { type: 'paragraph', content: [words('Line 2')] },
+        {
+          type: 'footnotes',
+          content: [
+            { type: 'footnote', attrs: { id: a }, content: [words('Alpha words')] },
+            { type: 'footnote', attrs: { id: b }, content: [words('Beta words')] },
+          ],
+        },
+      ],
+    });
+  });
+
+// The way-back notice after a jump to a footnote that another writer then deletes: it said "You are at footnote 2."
+// of a footnote that was gone. It says what happened (the owner's text, answer v4fn-wayback-deleted-words of 20
+// December 2026), written out whole here; the key and Go back stay.
+test('the way-back notice says that the footnote gone to was deleted, once another writer deletes it', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const GONE = 'The footnote you went to was deleted.';
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  await twoFootnotes(page);
+  await expect(entries(other)).toHaveText(['Alpha words', 'Beta words']);
+  await marker(page, 2).click();
+  await expect(notice(page).locator('p').first()).toHaveText(AT_FOOTNOTE(2));
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (node: { type: { name: string }; attrs: { id?: string } }, pos: number) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    let at = -1;
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'footnoteReference' && node.attrs.id === 'b'.repeat(24)) at = pos;
+    });
+    view.editor.commands.deleteRange({ from: at, to: at + 1 });
+  });
+  await expect(entries(page)).toHaveText(['Alpha words']);
+  await expect(notice(page).locator('p').first()).toHaveText(GONE, AT_ONCE);
+  await expect(notice(page).locator('p').nth(1)).toHaveText(KEY);
+  await expect(heard(page)).toHaveText(`${GONE} ${KEY}`);
+  await expect(goBack(page)).toBeVisible();
+  await context.close();
+});

@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { countsOf, limitRefusal } from '../../src/app/(app)/documents/[id]/block-limits.ts';
 import { extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
+import { insertImageBlock } from '../../src/app/(app)/documents/[id]/images.tsx';
 import {
   ENTRY,
   LIST,
@@ -1392,5 +1393,98 @@ describe('what is pasted or dropped into an entry, or on a gap beside one (FR-ED
     );
     expect(now(editor)).toBe(`${BODY} | {<a: Aa> <b: Ba⏎xb>}`);
     editor.state.doc.check();
+  });
+});
+
+// An entry holds words and line breaks only. A command made for a block, with the cursor in an entry, took its words:
+// made a list, a code block, a heading or a paragraph (all of which run `clearNodes` first, and report false after),
+// the entry lost its identifier and the repair put an empty one in its place; a block put in it cut the list in two,
+// and the repair took the entry's second half. Such a command now does nothing (the owner's decision of 20 December
+// 2026, answer v4fn-entry-emptied-by-commands, owed to the Docs). The keys that run them are the same commands.
+describe('a command for a block, with the cursor in an entry, does nothing (v4fn-entry-emptied-by-commands)', () => {
+  const made = () =>
+    editorOf(
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      p(text('Line 2')),
+      list(entry(A, text('Alpha words')), entry(B, text('Beta words'))),
+    );
+  const BEFORE = 'One [a] two [b] | Line 2 | {<a: Alpha words> <b: Beta words>}';
+  const inB = (editor: Editor) => entryOf(editor.state.doc, B)!;
+  const places: [string, (editor: Editor) => Selection][] = [
+    ['the start of an entry', (e) => TextSelection.create(e.state.doc, inB(e).pos + 1)],
+    ['the middle of an entry', (e) => TextSelection.create(e.state.doc, inB(e).pos + 5)],
+    ['the end of an entry', (e) => TextSelection.create(e.state.doc, inB(e).pos + inB(e).node.nodeSize - 1)],
+    ['words of an entry selected', (e) => TextSelection.create(e.state.doc, inB(e).pos + 1, inB(e).pos + 5)],
+  ];
+  type Commands = Record<string, (...args: unknown[]) => boolean>;
+  const run =
+    (name: string, ...args: unknown[]) =>
+    (editor: Editor) =>
+      (editor.commands as unknown as Commands)[name]!(...args);
+  const commands: [string, (editor: Editor) => boolean][] = [
+    ['a bulleted list', run('toggleBulletList')],
+    ['a numbered list', run('toggleOrderedList')],
+    ['a code block, toggled', run('toggleCodeBlock')],
+    ['a code block, set', run('setCodeBlock')],
+    ['a heading, toggled', run('toggleHeading', { level: 2 })],
+    ['a heading, set', run('setHeading', { level: 2 })],
+    ['a plain paragraph', run('setParagraph')],
+    ['a node set by name', run('setNode', 'heading', { level: 2 })],
+    ['a node toggled by name', run('toggleNode', 'heading', 'paragraph', { level: 2 })],
+    ['every block cleared to the plain one', run('clearNodes')],
+    ['a rule', run('setHorizontalRule')],
+    ['a table', run('insertTable', { rows: 2, cols: 2 })],
+    ['a rule, as content', run('insertContent', { type: 'horizontalRule' })],
+    ['a paragraph, as content', run('insertContent', p(text('Q')))],
+    // An image uploaded, pasted or dropped as a file with the cursor in an entry: placed after the list of
+    // footnotes, where the next change took it out again. Refused, it is said as "not placed" (`IMAGE_TEXT`).
+    ['an uploaded image', (editor) => insertImageBlock(editor, 'cabcdefghijklmnopqrstuvwx')],
+  ];
+  // Inside an entry's words it cut the entry around a second one that held another's identifier; at an entry's start
+  // or end the repair took the second one out, and nothing was lost.
+  const copied: [string, (editor: Editor) => boolean] = [
+    'an entry of another footnote, as content',
+    run('insertContent', entry(A, text('Copy'))),
+  ];
+  for (const [place, select] of places) {
+    describe(place, () => {
+      const middle = place === 'the middle of an entry' || place === 'words of an entry selected';
+      it.each([...commands, ...(middle ? [copied] : [])])(
+        '%s: the entries and the text are as they were',
+        (_, command) => {
+          const editor = made();
+          dispatch(editor, (tr) => tr.setSelection(select(editor)));
+          command(editor);
+          expect(now(editor)).toBe(BEFORE);
+          editor.state.doc.check();
+        },
+      );
+    });
+  }
+
+  // What is not a block keeps working in an entry: a letter, a line break, the words deleted.
+  it('a letter, a line break and a delete in an entry still go in', () => {
+    const editor = made();
+    dispatch(editor, (tr) => tr.setSelection(TextSelection.create(tr.doc, inB(editor).pos + 5)));
+    dispatch(editor, (tr) => tr.insertText('!'));
+    lineBreakInEntry(editor);
+    dispatch(editor, (tr) => tr.delete(inB(editor).pos + 1, inB(editor).pos + 3));
+    expect(now(editor)).toBe('One [a] two [b] | Line 2 | {<a: Alpha words> <b: ta!⏎ words>}');
+  });
+
+  // Two lists with a block between them, as two writers can leave them (`listsOf`), stand: nothing a writer wrote is
+  // taken out to mend them. They do not stop the writer typing in either. The guard judges what a change adds.
+  it('a letter typed in an entry of the second of two lists that two writers left still goes in', () => {
+    const editor = made();
+    peer(editor, [
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Alpha'))),
+      p(text('Between')),
+      list(entry(B, text('Beta'))),
+    ]);
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Alpha>} | Between | {<b: Beta>}');
+    dispatch(editor, (tr) => tr.setSelection(TextSelection.create(tr.doc, inB(editor).pos + 5)));
+    dispatch(editor, (tr) => tr.insertText('!'));
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Alpha>} | Between | {<b: Beta!>}');
   });
 });

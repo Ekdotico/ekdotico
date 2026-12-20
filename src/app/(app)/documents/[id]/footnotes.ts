@@ -775,6 +775,46 @@ function intoEntry(view: EditorView): boolean {
 const arrived = (transactions: readonly Transaction[]) =>
   transactions.some((each) => each.docChanged && each.getMeta(ySyncPluginKey));
 
+/**
+ * Whether a change leaves the entries whole: no block put among the footnotes, no identifier on two entries, no entry
+ * without one. An entry holds words and line breaks only, and a command made for a block took its words, wherever the
+ * cursor stood in it (the owner's decision of 20 December 2026, owed to the Docs):
+ *  - a list, a code block, a heading or a plain paragraph made of it (and `clearNodes`, which those commands run
+ *    first, and report false after) gave it no identifier, and the repair put an empty entry in its place;
+ *  - a block put in it (a table, a rule, a paragraph) cut the list in two, and with it the entry, whose two halves
+ *    held the same identifier; the repair took the second. At the start of an entry it cut the list before it, and
+ *    at the end of the last it stood after the list: a block among the footnotes either way.
+ * Refused, such a change does nothing. A delete of what is selected is not one: an entry selected whole and deleted,
+ * or the words of all the list, come back empty, which is what was asked (to remove a footnote is to remove its
+ * marker). It is judged against the document before it: two lists, or one identifier twice, that two writers left
+ * (`listsOf`) are the repair's to mend, and stop no one writing.
+ */
+export function keepsEntries(before: PMNode, after: PMNode): boolean {
+  const [was, now] = [listsOf(before), listsOf(after)];
+  // A block that is not a list, from the first list to the end: a list cut in two holds one between its halves, and
+  // a block put after the list (an image placed from an entry) leaves the list itself untouched. Lists made where
+  // there were none are a document loaded.
+  const among = (doc: PMNode, lists: Listed[]) => {
+    let blocks = 0;
+    doc.forEach((block, offset) => {
+      if (offset >= lists[0]!.pos && block.type.name !== LIST) blocks += 1;
+    });
+    return blocks;
+  };
+  if (was.length > 0 && now.length > 0 && among(after, now) > among(before, was)) return false;
+  // Typing in the text, which is most changes, leaves the lists as they were, node for node.
+  if (was.length === now.length && was.every((list, at) => list.node === now[at]!.node)) return true;
+  const entries = (lists: Listed[]) => {
+    const ids: unknown[] = [];
+    for (const list of lists) list.node.forEach((entry) => ids.push(entry.attrs.id));
+    return ids;
+  };
+  // What is wrong with the entries: one with no identifier, and each identifier held more than once.
+  const wrong = (ids: unknown[]) =>
+    ids.filter((id) => !isFootnoteId(id)).length + ids.length - new Set(ids).size;
+  return wrong(entries(now)) <= wrong(entries(was));
+}
+
 export const Footnotes = Extension.create({
   // Not `footnotes`, which is the name of the node that holds the list.
   name: 'footnoteBehaviour',
@@ -790,10 +830,11 @@ export const Footnotes = Extension.create({
   },
   addKeyboardShortcuts() {
     return {
-      // In an entry: a line break, and never a second entry, which would hold the same identifier. (On a gap beside
-      // an entry, Enter goes into the entry and writes nothing, as decided on 20 December 2026, with no help from
-      // here: tests/e2e/footnotes.spec.ts.)
-      Enter: () => this.editor.isEditable && lineBreakInEntry(this.editor),
+      // In an entry: a line break, and never a second entry, which would hold the same identifier. On a gap beside
+      // an entry, Enter goes into the entry and writes nothing, as decided on 20 December 2026. (It did so before by
+      // the library's Enter, which made an entry with no identifier on the gap for the repair to take out, and the
+      // cursor went with it; `keepsEntries` refuses that entry now.)
+      Enter: () => this.editor.isEditable && (lineBreakInEntry(this.editor) || intoEntry(this.editor.view)),
       // The library's own key for a line break does nothing in an entry, which is isolating (its command
       // refuses an isolating block), and the entry takes a line break all the same.
       'Shift-Enter': () => this.editor.isEditable && lineBreakInEntry(this.editor),
@@ -802,6 +843,19 @@ export const Footnotes = Extension.create({
   addProseMirrorPlugins() {
     const { editor } = this;
     return [
+      // A change of this writer's own, asked for from the list (the selection begins or ends in an entry, or on a gap
+      // in the list), that would not leave the entries whole is not made (`keepsEntries`), whichever command, key or
+      // rule asked for it. What arrives from another client or from an undo is the shared document's, and what a
+      // plugin appends is the repair's.
+      new Plugin({
+        filterTransaction: (tr, state) => {
+          if (!tr.docChanged || tr.getMeta(ySyncPluginKey) || tr.getMeta('appendedTransaction') !== undefined)
+            return true;
+          const { $from, $to } = state.selection;
+          const inList = [$from, $to].some(($at) => $at.depth > 0 && $at.node(1).type.name === LIST);
+          return !inList || keepsEntries(tr.before, tr.doc);
+        },
+      }),
       // A letter typed on a gap beside an entry goes into the entry; nothing else in the list takes it. A "/" is a
       // letter there, as in an entry, where the palette has nothing to offer (the owner's decision of 20 December
       // 2026).
@@ -825,8 +879,15 @@ export const Footnotes = Extension.create({
           // the list takes no text, and it went nowhere in Chromium. It goes as a letter does.
           handleDOMEvents: {
             beforeinput: (view, event) => {
-              if (!view.editable || event.inputType !== 'insertText' || !event.data || !intoEntry(view))
+              if (!view.editable) return false;
+              // A composition begun on a gap goes on in the entry beside it, where its letters go. The gap cursor's
+              // own answer put an empty entry with no identifier on the gap, for the repair to take out with the
+              // cursor going along; `keepsEntries` refuses that entry, and the composition was left on the gap.
+              if (event.inputType === 'insertCompositionText') {
+                intoEntry(view);
                 return false;
+              }
+              if (event.inputType !== 'insertText' || !event.data || !intoEntry(view)) return false;
               event.preventDefault();
               view.dispatch(view.state.tr.insertText(event.data).scrollIntoView());
               return true;
