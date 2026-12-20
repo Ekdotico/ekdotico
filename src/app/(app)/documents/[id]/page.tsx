@@ -92,8 +92,6 @@ export default async function DocumentPage({ params }: Props) {
             {/* FR-ED-17: the people who have the document open, which the editor draws here once it is connected. */}
             <span id={PEOPLE_SLOT} className={`${styles.peopleSlot} ${editor.people}`} />
             <div className={editor.workingEnd}>
-              {/* FR-ED-50: the button that opens find and replace, which the editor draws here once it is mounted. */}
-              <span id={FIND_SLOT} />
               {/* FR-ED-21, FR-ED-37: the sharing settings, for every role. */}
               {document.deletedAt === null ? <SharingLink documentId={document.id} /> : null}
               {/* FR-EX-36, FR-ED-44: the draft export, for a role that holds the permission. The editor has this page
@@ -102,6 +100,9 @@ export default async function DocumentPage({ params }: Props) {
               noticeRuns(document, new Date()) ? (
                 <ExportDraft documentId={document.id} />
               ) : null}
+              {/* FR-ED-50: the button that opens find and replace, which the editor draws here once it is mounted.
+                  Last, so that the Tab order of the row that stood before it is as it was. */}
+              <span id={FIND_SLOT} />
             </div>
           </div>
           {/* D646: the status line, fixed to the foot of the window. It stands here in the page so that the status

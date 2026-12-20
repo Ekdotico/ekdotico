@@ -119,40 +119,44 @@ test('takes its keys from the browser only while the text has the focus', async 
   await enter(page);
   await opened(page, ['Some words']);
   // Whether the page's own handler took the letter's keydown, as the window sees it after the text has had it.
-  const prevented = () =>
-    page.evaluate(
-      () =>
-        new Promise<boolean>((resolve) => {
-          const heard = (event: KeyboardEvent) => {
-            if (event.code !== 'KeyF') return;
-            window.removeEventListener('keydown', heard);
-            resolve(event.defaultPrevented);
-          };
-          window.addEventListener('keydown', heard);
-        }),
-    );
+  // The listener is in place before the key is pressed (the page's script and the browser's input do not keep an order
+  // between them), and the answer is read after.
+  const prevented = async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { taken: Promise<boolean> };
+      w.taken = new Promise<boolean>((resolve) => {
+        const heard = (event: KeyboardEvent) => {
+          if (event.code !== 'KeyF') return;
+          window.removeEventListener('keydown', heard);
+          resolve(event.defaultPrevented);
+        };
+        window.addEventListener('keydown', heard);
+      });
+    });
+    return () => page.evaluate(() => (window as unknown as { taken: Promise<boolean> }).taken);
+  };
   // From the text: taken.
   await text(page).click();
-  const inText = prevented();
+  const inText = await prevented();
   await page.keyboard.press(FIND);
-  expect(await inText).toBe(true);
+  expect(await inText()).toBe(true);
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(bar(page)).toHaveCount(0);
 
   // From the page, away from the text: the browser's own find is left alone.
   await page.getByRole('button', { name: 'Find', exact: true }).focus();
-  const away = prevented();
+  const away = await prevented();
   await page.keyboard.press(FIND);
-  expect(await away).toBe(false);
+  expect(await away()).toBe(false);
   await expect(bar(page)).toHaveCount(0);
 
   // And from the bar itself: also left alone.
   await page.getByRole('button', { name: 'Find', exact: true }).click();
   await expect(field(page)).toBeFocused();
-  const inBar = prevented();
+  const inBar = await prevented();
   await page.keyboard.press(FIND);
-  expect(await inBar).toBe(false);
+  expect(await inBar()).toBe(false);
 
   // Escape returns the focus to the button that opened the bar.
   await page.keyboard.press('Escape');
