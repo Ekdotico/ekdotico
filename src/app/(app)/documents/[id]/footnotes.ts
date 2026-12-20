@@ -40,7 +40,15 @@
 // jumped to. The package owes nothing else: the identifiers and addresses, the names, moving the reader
 // and removing the attribute a moment later are made here (`markerView`, `followMarker`, `NUMBERS`).
 import { Extension, Node, type Editor } from '@tiptap/core';
-import { Fragment, Slice, type DOMOutputSpec, type Node as PMNode, type NodeType } from '@tiptap/pm/model';
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import {
+  Fragment,
+  Slice,
+  type DOMOutputSpec,
+  type Node as PMNode,
+  type NodeType,
+  type ResolvedPos,
+} from '@tiptap/pm/model';
 import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
@@ -645,6 +653,11 @@ function numbersOf(doc: PMNode, editable: boolean): DecorationSet {
 /**
  * What a slice holds, as the text and line breaks of an entry: the words of each block in the order of the slice,
  * a line break between one block and the next. A marker, an image and every other node that is no text is left out.
+ *
+ * It gives the same result run twice: a line break outside any block is kept, as text there is. The editor hands a
+ * drag's slice to `transformPasted`, which runs this where the dragged words are in an entry, and then to
+ * `handleDrop`, which runs it again; and HTML from another program, pasted into an entry, is parsed to words and
+ * line breaks outside any block. The break was lost in both (the review of #206, after the merge of #204 and #208).
  */
 function inlineOnly(slice: Slice): Slice {
   const out: PMNode[] = [];
@@ -659,10 +672,28 @@ function inlineOnly(slice: Slice): Slice {
       });
       return false;
     }
-    if (node.isText) out.push(node);
+    if (node.isText || node.type.name === 'hardBreak') {
+      out.push(node);
+      return false;
+    }
     return true;
   });
   return new Slice(Fragment.fromArray(out), 0, 0);
+}
+
+/**
+ * Whether `inlineOnly` leaves out more of a slice than the blocks around its words: a marker, an entry, a table,
+ * an image, a list. Such a slice dragged into an entry cannot be put down whole, so nothing of it may be taken.
+ */
+function strips(slice: Slice): boolean {
+  let left = false;
+  slice.content.descendants((node) => {
+    if (left || node.isText || node.type.name === 'hardBreak') return false;
+    if (node.isTextblock && node.type.name !== ENTRY) return true;
+    left = true;
+    return false;
+  });
+  return left;
 }
 
 /** The entries' words in what a slice holds a marker of, by the identifier the marker holds. */
@@ -700,6 +731,46 @@ export function lineBreakInEntry(editor: Editor): boolean {
   return true;
 }
 
+/**
+ * The place in an entry for what is put at a place between entries of the list: the start of the entry after
+ * it, or, after the last, the end of the entry before it. Null where the place is not in the list. Put at the place
+ * itself, what is not an entry split the list in two around it.
+ */
+export function entryBeside($place: ResolvedPos): number | null {
+  if ($place.parent.type.name !== LIST) return null;
+  if ($place.nodeAfter?.type.name === ENTRY) return $place.pos + 1;
+  if ($place.nodeBefore?.type.name === ENTRY) return $place.pos - 1;
+  return null;
+}
+
+/** Where a letter typed on a gap beside an entry goes (`entryBeside`); null where the selection is no such gap. */
+export function entryBesideGap(state: EditorState): number | null {
+  return state.selection instanceof GapCursor ? entryBeside(state.selection.$head) : null;
+}
+
+/**
+ * Whether what is pasted now goes into an entry: the cursor is in one, or on a gap beside one (where the paste puts
+ * it in the entry first). What goes there is only what an entry holds (`inlineOnly`).
+ */
+const pastesIntoEntry = (state: EditorState) =>
+  state.selection.$from.parent.type.name === ENTRY || entryBesideGap(state) !== null;
+
+/**
+ * The place in an entry where what is dropped at a place goes: the place itself in an entry's words, or the entry
+ * beside a place between entries (`entryBeside`). Null anywhere else, where the drop is the editor's own.
+ */
+export function dropIntoEntry($place: ResolvedPos): number | null {
+  return $place.parent.type.name === ENTRY ? $place.pos : entryBeside($place);
+}
+
+/** Into the entry beside the gap, where the selection is such a gap. */
+function intoEntry(view: EditorView): boolean {
+  const into = entryBesideGap(view.state);
+  if (into === null) return false;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, into)).scrollIntoView());
+  return true;
+}
+
 /** Whether a transaction is a change that arrives from the binding: another client's, or an undo. */
 const arrived = (transactions: readonly Transaction[]) =>
   transactions.some((each) => each.docChanged && each.getMeta(ySyncPluginKey));
@@ -719,7 +790,9 @@ export const Footnotes = Extension.create({
   },
   addKeyboardShortcuts() {
     return {
-      // In an entry: a line break, and never a second entry, which would hold the same identifier.
+      // In an entry: a line break, and never a second entry, which would hold the same identifier. (On a gap beside
+      // an entry, Enter goes into the entry and writes nothing, as decided on 20 December 2026, with no help from
+      // here: tests/e2e/footnotes.spec.ts.)
       Enter: () => this.editor.isEditable && lineBreakInEntry(this.editor),
       // The library's own key for a line break does nothing in an entry, which is isolating (its command
       // refuses an isolating block), and the entry takes a line break all the same.
@@ -729,6 +802,65 @@ export const Footnotes = Extension.create({
   addProseMirrorPlugins() {
     const { editor } = this;
     return [
+      // A letter typed on a gap beside an entry goes into the entry; nothing else in the list takes it. A "/" is a
+      // letter there, as in an entry, where the palette has nothing to offer (the owner's decision of 20 December
+      // 2026).
+      new Plugin({
+        props: {
+          handleTextInput: (view, _from, _to, typed) => {
+            if (!intoEntry(view)) return false;
+            view.dispatch(view.state.tr.insertText(typed).scrollIntoView());
+            return true;
+          },
+          // What is pasted goes there too: the cursor is put in the entry first, and the editor's own paste goes
+          // on from there, with only what an entry holds (`transformPasted`, which runs before this). Pasted on the
+          // gap itself, it split the list in two around it. (What is composed, a dead key or an input method, went
+          // into the entry already in Chromium, tests/e2e/footnotes.spec.ts.)
+          handlePaste: (view) => {
+            intoEntry(view);
+            return false;
+          },
+          // Text that comes with no key press (an input method that commits without composing, dictation, a
+          // character picker) reaches no `handleTextInput` on a gap: the browser writes it into the page, where
+          // the list takes no text, and it went nowhere in Chromium. It goes as a letter does.
+          handleDOMEvents: {
+            beforeinput: (view, event) => {
+              if (!view.editable || event.inputType !== 'insertText' || !event.data || !intoEntry(view))
+                return false;
+              event.preventDefault();
+              view.dispatch(view.state.tr.insertText(event.data).scrollIntoView());
+              return true;
+            },
+          },
+          // What is dropped in an entry or between entries, wherever the cursor is: only what an entry holds,
+          // into the entry at the place or beside it, taken from where it was dragged, and selected, as the
+          // editor drops it elsewhere. Nothing of the entry or of its neighbours is taken or moved.
+          handleDrop: (view, event, slice, moved) => {
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+            if (!at) return false;
+            const into = dropIntoEntry(view.state.doc.resolve(at.pos));
+            if (into === null) return false;
+            const { tr, selection } = view.state;
+            // Dropped on what is dragged, which may hold the entry: the editor's own way, which drops nothing. Asked of
+            // the place of the drop, not of the place in the entry it goes to: words dragged from the start of an entry
+            // onto the gap above it go to where they were taken from, and the editor's way lost them (B).
+            if (moved && at.pos >= selection.from && at.pos <= selection.to) return false;
+            // Nothing an entry holds, such as an image: nothing is dropped, and nothing is taken from where it was.
+            // Nor where what is dragged holds more than its words (a marker, a table): taking it from where it was
+            // would delete what is not put down here, and a marker taken deletes its footnote (B, M-2).
+            const words = inlineOnly(slice);
+            if (words.size === 0 || (moved && strips(slice))) return true;
+            if (moved) tr.deleteSelection();
+            const place = tr.mapping.map(into);
+            const size = tr.doc.content.size;
+            tr.replaceRange(place, place, words);
+            tr.setSelection(TextSelection.create(tr.doc, place, place + tr.doc.content.size - size));
+            view.focus();
+            view.dispatch(tr.setMeta('uiEvent', 'drop').scrollIntoView());
+            return true;
+          },
+        },
+      }),
       new Plugin({
         key: NUMBERS,
         // The entry a reader has just jumped to (`markTarget`), or null.
@@ -760,8 +892,9 @@ export const Footnotes = Extension.create({
             if (!marker) return slice;
             // Into an entry, what is pasted is its words and line breaks and nothing else: a block that the
             // entry cannot hold would otherwise close the entry and the list and stand after it, where the
-            // schema now takes a block (S20-5).
-            if (view.state.selection.$from.parent.type.name === ENTRY) return inlineOnly(slice);
+            // schema now takes a block (S20-5). The same on a gap beside an entry, where the paste goes into the
+            // entry (`handlePaste`): there a block split the entry, and the repair took its second half.
+            if (pastesIntoEntry(view.state)) return inlineOnly(slice);
             try {
               // Most pastes hold no marker, and are handed back as they are, whatever their size.
               let holds = false;

@@ -5,8 +5,11 @@
 // tests/unit/footnote-collab.test.ts, and the keys and the view are
 // tests/e2e/footnotes.spec.ts, where there is a browser.
 import { Editor, type JSONContent } from '@tiptap/core';
-import { Slice, type Node as PMNode } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
+import { NodeSelection, type Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { dropPoint } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -17,6 +20,9 @@ import {
   LIST,
   MARKER,
   applyNotes,
+  dropIntoEntry,
+  entryBeside,
+  entryBesideGap,
   entryOf,
   insertingFootnote,
   numbering,
@@ -916,5 +922,475 @@ describe('what the margin view reads the footnotes again for (FR-ED-05)', () => 
     expect(typing((e) => e.state.tr.split(2))).toBe(false);
     expect(typing((e) => e.state.tr.delete(3, 13))).toBe(false);
     expect(typing((e) => e.state.tr.replace(0, e.state.doc.content.size, e.state.doc.slice(0)))).toBe(false);
+  });
+});
+
+// A gap beside an entry is where the arrows leave the writer above the first entry, below the last, or between two.
+// A letter typed there went nowhere: the list takes no text but in an entry (N3 of the review of #202). It goes into
+// the entry beside the gap: the start of the entry after it, or the end of the last (the owner's decision of
+// 20 December 2026). The gap itself stays: taking it away brings back the fault of the way-back notice (#202).
+describe('a letter, and what is dropped, on a gap beside an entry (FR-ED-05)', () => {
+  const three = () =>
+    editorOf(
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Aa')), entry(B, text('Bb'))),
+    );
+  /** Puts a gap at a position and types there, as the editor's own key does. */
+  const typeOnGap = (editor: Editor, pos: number, typed: string) => {
+    dispatch(editor, (tr) => tr.setSelection(new GapCursor(tr.doc.resolve(pos))));
+    expect(editor.state.selection).toBeInstanceOf(GapCursor);
+    // No view is mounted here: the plugins are asked in their order, as the view asks them (`someProp`).
+    const view = {
+      get state() {
+        return editor.state;
+      },
+      dispatch: (tr: Transaction) => editor.view.dispatch(tr),
+    } as unknown as EditorView;
+    const deflt = () => editor.state.tr.insertText(typed);
+    const { from, to } = editor.state.selection;
+    const handled = editor.state.plugins.some((each) =>
+      each.props.handleTextInput?.call(each, view, from, to, typed, deflt),
+    );
+    if (!handled) editor.view.dispatch(deflt());
+  };
+  const list0 = (editor: Editor) => at(editor, LIST);
+
+  it.each([
+    [true, 'One [a] two [b] | {<a: λAa> <b: Bb>}'],
+    [false, 'One [a] two [b] | {<a: Aa> <b: Bb>}'],
+  ])('text with no key press, the editor editable %s: into the entry only where it is', (editable, after) => {
+    const editor = three();
+    dispatch(editor, (tr) => tr.setSelection(new GapCursor(tr.doc.resolve(list0(editor) + 1))));
+    editor.setEditable(editable);
+    const view = {
+      get state() {
+        return editor.state;
+      },
+      editable,
+      dispatch: (tr: Transaction) => editor.view.dispatch(tr),
+    };
+    const event = { inputType: 'insertText', data: 'λ', preventDefault: () => {} } as unknown as InputEvent;
+    const handled = editor.state.plugins.some((each) =>
+      each.props.handleDOMEvents?.beforeinput?.call(each, view as unknown as EditorView, event),
+    );
+    expect(handled).toBe(editable);
+    expect(now(editor)).toBe(after);
+    expect(editor.state.selection).toBeInstanceOf(editable ? TextSelection : GapCursor);
+  });
+
+  it('before the first entry: at its start, and the cursor after it', () => {
+    const editor = three();
+    typeOnGap(editor, list0(editor) + 1, 'Q');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: QAa> <b: Bb>}');
+    expect(editor.state.selection.$head.parent.textContent).toBe('QAa');
+    expect(editor.state.selection.$head.parentOffset).toBe(1);
+  });
+
+  it('between two entries: at the start of the one after', () => {
+    const editor = three();
+    const second = entryOf(editor.state.doc, B)!.pos;
+    typeOnGap(editor, second, 'Q');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Aa> <b: QBb>}');
+  });
+
+  it('after the last entry: at its end', () => {
+    const editor = three();
+    const last = entryOf(editor.state.doc, B)!;
+    typeOnGap(editor, last.pos + last.node.nodeSize, 'Q');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Aa> <b: BbQ>}');
+  });
+
+  it('is not the way of a selection that is no gap, such as a whole entry selected', () => {
+    const editor = three();
+    const { pos } = entryOf(editor.state.doc, B)!;
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, pos)));
+    expect(entryBesideGap(editor.state)).toBeNull();
+  });
+
+  it('takes "/" as a letter, as an entry does (the owner’s decision of 20 December 2026)', () => {
+    const editor = three();
+    typeOnGap(editor, list0(editor) + 1, '/');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: /Aa> <b: Bb>}');
+  });
+
+  it('finds the same place in an entry for what is dropped between entries, and none outside the list', () => {
+    const editor = three();
+    const { doc } = editor.state;
+    const first = entryOf(doc, A)!;
+    const last = entryOf(doc, B)!;
+    expect(entryBeside(doc.resolve(list0(editor) + 1))).toBe(first.pos + 1);
+    expect(entryBeside(doc.resolve(last.pos))).toBe(last.pos + 1);
+    expect(entryBeside(doc.resolve(last.pos + last.node.nodeSize))).toBe(last.pos + last.node.nodeSize - 1);
+    // In an entry's words, or in the text, the place is the editor's own.
+    expect(entryBeside(doc.resolve(first.pos + 2))).toBeNull();
+    expect(entryBeside(doc.resolve(2))).toBeNull();
+  });
+
+  it('is not the letter’s way anywhere else: a gap before a table takes it as it did', () => {
+    const editor = editorOf(
+      {
+        type: 'tableBlock',
+        content: [
+          {
+            type: 'table',
+            content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [p(text('c1'))] }] }],
+          },
+          { type: 'tableCaption' },
+        ],
+      },
+      p(text('Line 1')),
+    );
+    expect(entryBesideGap(editor.state)).toBeNull();
+    typeOnGap(editor, 0, 'Q');
+    expect(editor.state.doc.firstChild!.textContent).toBe('Q');
+  });
+});
+
+// What is pasted or dropped into an entry, or on a gap beside one, is only what an entry holds: the words and line
+// breaks of the slice, a line break between one block and the next, and no marker, table or image. Nothing of the
+// entry or of its neighbours is taken out or moved (the review of #206, M-1). The paste and the drop run here as the
+// editor runs them: every plugin's `transformPasted`, then `handlePaste` or `handleDrop`, then the editor's own.
+describe('what is pasted or dropped into an entry, or on a gap beside one (FR-ED-05)', () => {
+  const body: Json[] = [
+    p(text('One '), marker(A), text(' two '), marker(B), text(' three')),
+    p(text('Line 2')),
+    {
+      type: 'tableBlock',
+      content: [
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableCell', content: [p(text('c1'))] },
+                { type: 'tableCell', content: [p(text('c2'))] },
+              ],
+            },
+          ],
+        },
+        { type: 'tableCaption', content: [text('Cap')] },
+      ],
+    },
+    { type: 'image', attrs: { id: null, alt: 'A picture', caption: '' } },
+    p(text('Line 5')),
+  ];
+  const BODY = 'One [a] two [b] three | Line 2 | c1c2Cap |  | Line 5';
+  const made = () => editorOf(...body, list(entry(A, text('Aa')), entry(B, text('Bb'))));
+  const node = (editor: Editor, json: Json) => editor.schema.nodeFromJSON(json);
+  const slices: [string, string, (editor: Editor) => Slice][] = [
+    ['formatted words', 'pasted', (e) => new Slice(Fragment.from(node(e, p(text('pasted', 'bold')))), 1, 1)],
+    ['a whole paragraph', 'Para one', (e) => new Slice(Fragment.from(node(e, p(text('Para one')))), 0, 0)],
+    [
+      'two paragraphs',
+      'Para one⏎Para two',
+      (e) => new Slice(Fragment.from([node(e, p(text('Para one'))), node(e, p(text('Para two')))]), 1, 1),
+    ],
+    ['a table', 'c1⏎c2⏎Cap', (e) => new Slice(Fragment.from(node(e, body[2]!)), 0, 0)],
+    ['an image', '', (e) => new Slice(Fragment.from(node(e, body[3]!)), 0, 0)],
+    [
+      'words that hold a marker',
+      'One  t',
+      (e) => new Slice(Fragment.from(node(e, p(text('One '), marker(A), text(' t')))), 1, 1),
+    ],
+    ['an entry', 'Cc', (e) => new Slice(Fragment.from(node(e, entry(C, text('Cc')))), 0, 0)],
+    [
+      'the list',
+      'Cc⏎Dd',
+      (e) => new Slice(Fragment.from(node(e, list(entry(C, text('Cc')), entry(D, text('Dd'))))), 0, 0),
+    ],
+    ['nothing', '', () => Slice.empty],
+  ];
+  /** The four places, and the entries' words once `put` has gone in there. */
+  const places: [string, (e: Editor) => number, (put: string) => string][] = [
+    ['the gap above the first entry', (e) => at(e, LIST) + 1, (put) => `{<a: ${put}Aa> <b: Bb>}`],
+    ['the gap between the entries', (e) => entryOf(e.state.doc, B)!.pos, (put) => `{<a: Aa> <b: ${put}Bb>}`],
+    [
+      'the gap below the last entry',
+      (e) => entryOf(e.state.doc, B)!.pos + entryOf(e.state.doc, B)!.node.nodeSize,
+      (put) => `{<a: Aa> <b: Bb${put}>}`,
+    ],
+    ['inside an entry', (e) => entryOf(e.state.doc, B)!.pos + 2, (put) => `{<a: Aa> <b: B${put}b>}`],
+  ];
+  /** A view enough for the plugins' props, with the editor's own state and dispatch. */
+  const viewOf = (editor: Editor, pos = 0) =>
+    ({
+      get state() {
+        return editor.state;
+      },
+      dispatch: (tr: Transaction) => editor.view.dispatch(tr),
+      focus: () => {},
+      posAtCoords: () => ({ pos, inside: -1 }),
+    }) as unknown as EditorView;
+  const transformed = (editor: Editor, view: EditorView, given: Slice) =>
+    editor.state.plugins.reduce(
+      (slice, each) => each.props.transformPasted?.call(each, slice, view, false) ?? slice,
+      given,
+    );
+
+  /** A paste where the selection is, as the editor's own paste makes it (`doPaste`). */
+  function paste(editor: Editor, given: Slice) {
+    const view = viewOf(editor);
+    const slice = transformed(editor, view, given);
+    const event = { clipboardData: null, preventDefault: () => {} } as unknown as ClipboardEvent;
+    if (editor.state.plugins.some((each) => each.props.handlePaste?.call(each, view, event, slice))) return;
+    const single = slice.openStart === 0 && slice.openEnd === 0 && slice.content.childCount === 1;
+    const { tr } = editor.state;
+    if (single) tr.replaceSelectionWith(slice.content.firstChild!, false);
+    else tr.replaceSelection(slice);
+    editor.view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste'));
+  }
+  /** A drop at a place, of what was dragged from the selection when `moved` (the editor's `drop` handler). */
+  function drop(editor: Editor, pos: number, given: Slice, moved = false) {
+    const view = viewOf(editor, pos);
+    const slice = transformed(editor, view, given);
+    const event = { clientX: 0, clientY: 0, dataTransfer: null } as unknown as DragEvent;
+    if (editor.state.plugins.some((each) => each.props.handleDrop?.call(each, view, event, slice, moved)))
+      return;
+    const insert = dropPoint(editor.state.doc, pos, slice) ?? pos;
+    const { tr } = editor.state;
+    if (moved) tr.deleteSelection();
+    const place = tr.mapping.map(insert);
+    const single = slice.openStart === 0 && slice.openEnd === 0 && slice.content.childCount === 1;
+    if (single) tr.replaceRangeWith(place, place, slice.content.firstChild!);
+    else tr.replaceRange(place, place, slice);
+    editor.view.dispatch(tr.setMeta('uiEvent', 'drop'));
+  }
+  const select = (editor: Editor, pos: number) =>
+    dispatch(editor, (tr) =>
+      tr.setSelection(
+        tr.doc.resolve(pos).parent.type.name === ENTRY
+          ? TextSelection.create(tr.doc, pos)
+          : new GapCursor(tr.doc.resolve(pos)),
+      ),
+    );
+
+  for (const [place, find, words] of places) {
+    describe(place, () => {
+      it.each(slices)(
+        'a paste of %s: only its words go in, and nothing of the entries goes',
+        (_, put, make) => {
+          const editor = made();
+          select(editor, find(editor));
+          paste(editor, make(editor));
+          expect(now(editor)).toBe(`${BODY} | ${words(put)}`);
+          editor.state.doc.check();
+        },
+      );
+
+      it.each(slices)(
+        'a drop of %s: only its words go in, selected, and nothing of the entries goes',
+        (_, put, make) => {
+          const editor = made();
+          drop(editor, find(editor), make(editor));
+          expect(now(editor)).toBe(`${BODY} | ${words(put)}`);
+          const { from, to } = editor.state.selection;
+          if (put) expect(editor.state.doc.textBetween(from, to, undefined, '⏎')).toBe(put);
+          editor.state.doc.check();
+        },
+      );
+    });
+  }
+
+  it('finds the place in an entry for a drop: in its words, or beside it; none in the text or in the table', () => {
+    const editor = made();
+    const { doc } = editor.state;
+    const b = entryOf(doc, B)!;
+    expect(dropIntoEntry(doc.resolve(b.pos + 2))).toBe(b.pos + 2);
+    expect(dropIntoEntry(doc.resolve(b.pos))).toBe(b.pos + 1);
+    expect(dropIntoEntry(doc.resolve(2))).toBeNull();
+    expect(dropIntoEntry(doc.resolve(at(editor, 'tableCell') + 2))).toBeNull();
+  });
+
+  it('a moved drop takes the words from where they were dragged, and puts them in the entry', () => {
+    const editor = made();
+    // " three" at the end of the first paragraph.
+    const end = editor.state.doc.firstChild!.nodeSize - 1;
+    editor.commands.setTextSelection({ from: end - 6, to: end });
+    drop(editor, entryOf(editor.state.doc, B)!.pos, editor.state.doc.slice(end - 6, end), true);
+    expect(now(editor)).toBe(`One [a] two [b] | Line 2 | c1c2Cap |  | Line 5 | {<a: Aa> <b:  threeBb>}`);
+  });
+
+  it('a moved drop of what an entry cannot hold, such as an image, moves nothing and takes nothing', () => {
+    const editor = made();
+    const image = at(editor, 'image');
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, image)));
+    const before = now(editor);
+    drop(editor, entryOf(editor.state.doc, B)!.pos + 2, editor.state.doc.slice(image, image + 1), true);
+    expect(now(editor)).toBe(before);
+  });
+
+  it('a drop on what is dragged, which holds the entry, is left to the editor, and takes nothing from the entry', () => {
+    const editor = made();
+    const listAt = at(editor, LIST);
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, listAt)));
+    const view = viewOf(editor, entryOf(editor.state.doc, B)!.pos + 2);
+    const slice = editor.state.doc.slice(listAt, listAt + editor.state.doc.lastChild!.nodeSize);
+    const event = { clientX: 0, clientY: 0 } as unknown as DragEvent;
+    const handled = editor.state.plugins.some((each) =>
+      each.props.handleDrop?.call(each, view, event, slice, true),
+    );
+    expect(handled).toBe(false);
+    expect(now(editor)).toBe(`${BODY} | {<a: Aa> <b: Bb>}`);
+  });
+
+  describe('a moved drop never takes from where it was dragged what it does not put down (B, M-2)', () => {
+    /** What was dragged, as the editor's drag takes it: the selection's content. */
+    const take = (editor: Editor, selection: (doc: PMNode) => Selection) => {
+      dispatch(editor, (tr) => tr.setSelection(selection(tr.doc)));
+      return editor.state.selection.content();
+    };
+    const nodeAt = (pos: (e: Editor) => number) => (editor: Editor) =>
+      take(editor, (doc) => NodeSelection.create(doc, pos(editor)));
+    const words = (from: number, to: number) => (editor: Editor) =>
+      take(editor, (doc) => TextSelection.create(doc, from, to));
+    /** Every letter of the document, and every node that is not a paragraph, text or a line break, in order. */
+    const held = (editor: Editor) => {
+      const kinds: string[] = [];
+      editor.state.doc.descendants((node) => {
+        if (!node.isText && !['paragraph', 'hardBreak'].includes(node.type.name)) kinds.push(node.type.name);
+      });
+      const { doc } = editor.state;
+      return {
+        kinds: kinds.sort(),
+        letters: [...doc.textBetween(0, doc.content.size, '', '')].sort().join(''),
+      };
+    };
+    // "One [a] t": the words before marker A, A, and the first letters after it.
+    const stripped: [string, string, (e: Editor) => Slice, string[]][] = [
+      ['words that hold a marker', 'One  t', words(1, 8), []],
+      ['the paragraph that holds both markers', 'One  two  three', nodeAt(() => 0), []],
+      ['a table', 'c1⏎c2⏎Cap', nodeAt((e) => at(e, 'tableBlock')), []],
+      ['an image', '', nodeAt((e) => at(e, 'image')), []],
+      // Dragged onto the gap above it, entry A is dropped on itself: the editor's way, tested above.
+      ['an entry', 'Aa', nodeAt((e) => entryOf(e.state.doc, A)!.pos), ['the gap above the first entry']],
+    ];
+
+    for (const [place, find, put] of places) {
+      describe(place, () => {
+        for (const [name, wordsOf, make, skip] of stripped) {
+          if (skip.includes(place)) continue;
+          it(`moved, ${name}: nothing is dropped and nothing is taken`, () => {
+            const editor = made();
+            const slice = make(editor);
+            const before = now(editor);
+            drop(editor, find(editor), slice, true);
+            expect(now(editor)).toBe(before);
+            editor.state.doc.check();
+          });
+          it(`not moved, ${name}: its words go in, and nothing else changes`, () => {
+            const editor = made();
+            const slice = make(editor);
+            drop(editor, find(editor), slice);
+            expect(now(editor)).toBe(`${BODY} | ${put(wordsOf)}`);
+            editor.state.doc.check();
+          });
+        }
+
+        it.each([
+          ['plain words', ' three', 'One [a] two [b] | Line 2 | c1c2Cap |  | Line 5', words(12, 18)],
+          [
+            'a paragraph of plain words',
+            'Line 2',
+            'One [a] two [b] three | c1c2Cap |  | Line 5',
+            nodeAt((e) => e.state.doc.firstChild!.nodeSize),
+          ],
+        ] as [string, string, string, (e: Editor) => Slice][])(
+          'moved, %s: they leave where they were and go in, and no letter is lost',
+          (_, wordsOf, left, make) => {
+            const editor = made();
+            const slice = make(editor);
+            const before = held(editor);
+            drop(editor, find(editor), slice, true);
+            expect(now(editor)).toBe(`${left} | ${put(wordsOf)}`);
+            expect(held(editor)).toEqual(before);
+            editor.state.doc.check();
+          },
+        );
+      });
+    }
+
+    // (B, the last look): the check "dropped on what is dragged" asked of the place in the entry, which is where the
+    // words were taken from; the drop was left to the editor, and the words were lost.
+    const ofEntry = (id: string, at: (pos: number, size: number) => number) => (editor: Editor) => {
+      const { pos, node } = entryOf(editor.state.doc, id)!;
+      return at(pos, node.nodeSize);
+    };
+    it.each([
+      ['the start of the first entry, onto the gap above it', A, ofEntry(A, (pos) => pos)],
+      ['the start of the second entry, onto the gap between the entries', B, ofEntry(B, (pos) => pos)],
+      ['the end of the last entry, onto the gap below it', B, ofEntry(B, (pos, size) => pos + size)],
+    ] as [string, string, (e: Editor) => number][])(
+      'moved, words from %s: they stay where they were, and none is lost',
+      (_, id, gap) => {
+        const editor = made();
+        const { pos } = entryOf(editor.state.doc, id)!;
+        const slice = words(pos + 1, pos + 3)(editor);
+        drop(editor, gap(editor), slice, true);
+        expect(now(editor)).toBe(`${BODY} | {<a: Aa> <b: Bb>}`);
+        editor.state.doc.check();
+      },
+    );
+
+    it('moved, words that hold a line break: they go in with it', () => {
+      const editor = made();
+      // "Li", a line break, "ne 2": the second paragraph with a line break in it.
+      const line2 = editor.state.doc.firstChild!.nodeSize + 1;
+      dispatch(editor, (tr) => tr.insert(line2 + 2, editor.schema.nodes.hardBreak!.create()));
+      const before = held(editor);
+      drop(editor, entryOf(editor.state.doc, B)!.pos, words(line2, line2 + 7)(editor), true);
+      const entryB = entryOf(editor.state.doc, B)!.node;
+      expect(entryB.textBetween(0, entryB.content.size, '', '⏎')).toBe('Li⏎ne 2Bb');
+      expect(editor.state.doc.child(1).content.size).toBe(0);
+      expect(held(editor)).toEqual(before);
+      editor.state.doc.check();
+    });
+
+    // (B, after the merge of #204 and #208): dragged out of an entry, the words are already only words and breaks
+    // when `handleDrop` has them, for `transformPasted` runs first with the dragged words selected in the entry. Run
+    // a second time, `inlineOnly` left out the break. The test above drags from the body, where it is not run first.
+    describe('a line break in words dragged out of an entry, with the drop run through `transformPasted` first', () => {
+      const broken = () =>
+        editorOf(...body, list(entry(A, text('Aa'), { type: 'hardBreak' }, text('x')), entry(B, text('Bb'))));
+      const ofA = (editor: Editor) => entryOf(editor.state.doc, A)!.pos;
+      const ofB = (editor: Editor) => entryOf(editor.state.doc, B)!.pos;
+      it.each([
+        // Entry A holds "Aa", a line break and "x", from A + 1 to A + 5.
+        [
+          '"a⏎x" into the middle of entry B',
+          (e: Editor) => ofA(e) + 2,
+          (e: Editor) => ofB(e) + 2,
+          '{<a: A> <b: Ba⏎xb>}',
+        ],
+        ['all of entry A onto the gap between', (e: Editor) => ofA(e) + 1, ofB, '{<a: > <b: Aa⏎xBb>}'],
+        // Onto the gap above itself: into A's start, where the words were taken from.
+        ['all of entry A onto the gap above it', (e: Editor) => ofA(e) + 1, ofA, '{<a: Aa⏎x> <b: Bb>}'],
+      ] as [string, (e: Editor) => number, (e: Editor) => number, string][])(
+        'moved, %s: the break goes in with the words',
+        (_, from, into, put) => {
+          const editor = broken();
+          const before = held(editor);
+          const slice = words(from(editor), ofA(editor) + 5)(editor);
+          drop(editor, into(editor), slice, true);
+          expect(now(editor)).toBe(`${BODY} | ${put}`);
+          expect(held(editor)).toEqual(before);
+          editor.state.doc.check();
+        },
+      );
+    });
+  });
+
+  // HTML from another program, pasted into an entry, is parsed to words and line breaks outside any block; the break
+  // was left out there too, on main as well.
+  it('a paste of words and a line break outside any block, into an entry: the break goes in with them', () => {
+    const editor = made();
+    select(editor, entryOf(editor.state.doc, B)!.pos + 2);
+    const { schema } = editor;
+    paste(
+      editor,
+      new Slice(Fragment.from([schema.text('a'), schema.nodes.hardBreak!.create(), schema.text('x')]), 0, 0),
+    );
+    expect(now(editor)).toBe(`${BODY} | {<a: Aa> <b: Ba⏎xb>}`);
+    editor.state.doc.check();
   });
 });
