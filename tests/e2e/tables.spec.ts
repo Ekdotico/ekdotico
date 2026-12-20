@@ -92,6 +92,30 @@ async function pressOver(page: Page, line: Locator) {
   await page.mouse.up();
 }
 
+/**
+ * The pointer brought to the right edge of a column's cell as a person brings it, and held there until the cursor a
+ * person sees there is the column's: from the middle of the cell first, where it must not be, since the end of a drag
+ * leaves the library's mark (and its three handles, and the cursor) on the border it was on. Waiting for the handles
+ * alone could be satisfied by that mark (CI run 50619108460).
+ */
+async function toEdge(page: Page, block: Locator) {
+  const box = (await block.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const cursorAt = (x: number) =>
+    page.evaluate(
+      ([x, y]) => {
+        const under = document.elementFromPoint(x, y);
+        return under && getComputedStyle(under).cursor;
+      },
+      [x, y] as const,
+    );
+  await page.mouse.move(box.x + box.width / 2, y);
+  await expect.poll(() => cursorAt(box.x + box.width / 2)).not.toBe('col-resize');
+  await page.mouse.move(box.x + box.width - 2, y);
+  await expect.poll(() => cursorAt(box.x + box.width - 2)).toBe('col-resize');
+  return box;
+}
+
 async function place(block: Locator) {
   await block.click();
   await expect.poll(() => held(block)).toBe(true);
@@ -549,9 +573,8 @@ test('the edge of a row and of a column can be dragged, and say so beside the po
   expect(height).toBeLessThanOrEqual(Math.round(first.height) + 45);
 
   // A column: by the library's handle at its right edge.
-  const column = (await cell(page, 'a2').boundingBox())!;
-  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
-  await expect(doc.locator('.column-resize-handle')).toHaveCount(3); // one on each cell of the column
+  const column = await toEdge(page, cell(page, 'a2'));
+  await expect(text(page).locator('.column-resize-handle')).toHaveCount(3); // one on each cell of the column
   await page.mouse.down();
   await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 5 });
   await page.mouse.up();
@@ -626,9 +649,7 @@ test('a drag of a row’s or a column’s edge outlasts a change from the other 
     // round after the first shows the one before left no drag behind.
     for (const [change, arrive] of changes) {
       // Pressed on its first cell, which the rows' drags above have made tall enough to put the others out of view.
-      const column = (await cell(page, 'a1').boundingBox())!;
-      await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
-      await expect(doc.locator('.column-resize-handle'), change).toHaveCount(3);
+      const column = await toEdge(page, cell(page, 'a1'));
       await page.mouse.down();
       await page.mouse.move(column.x + column.width + 30, column.y + column.height / 2, { steps: 3 });
       await arrive();
@@ -695,9 +716,7 @@ test('a drag ends with nothing written by Escape, a lost button, the window’s 
     expect(await written(), ending).toEqual(nothing);
   }
   // A column's, given up by Escape: nothing written, and the column drawn as it was.
-  const column = (await cell(page, 'a2').boundingBox())!;
-  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
-  await expect(doc.locator('.column-resize-handle')).toHaveCount(3);
+  const column = await toEdge(page, cell(page, 'a2'));
   await page.mouse.down();
   await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 3 });
   await expect
@@ -722,9 +741,7 @@ test('a drag ends with nothing written by Escape, a lost button, the window’s 
 
 /** A column's edge, dragged wider by 60 and let go: its width written. */
 async function widen(page: Page, name: string) {
-  const column = (await cell(page, name).boundingBox())!;
-  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
-  await expect(text(page).locator('.column-resize-handle')).toHaveCount(3);
+  const column = await toEdge(page, cell(page, name));
   await page.mouse.down();
   await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 5 });
   await page.mouse.up();
@@ -733,9 +750,7 @@ async function widen(page: Page, name: string) {
 
 /** A press on a column's edge that is held and moved by 80: what is done after it decides how it ends. */
 async function holdEdge(page: Page, name: string, button: 'left' | 'middle' | 'right' = 'left') {
-  const column = (await cell(page, name).boundingBox())!;
-  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
-  await expect(text(page).locator('.column-resize-handle')).toHaveCount(3);
+  const column = await toEdge(page, cell(page, name));
   await page.mouse.down({ button });
   await page.mouse.move(column.x + column.width + 80, column.y + column.height / 2, { steps: 4 });
   return column;
@@ -823,9 +838,7 @@ function pasteAtCursor(page: Page, words: string) {
 
 /** A middle press on a2's edge whose release is never sent, as under a window manager's or a pen's grab. */
 async function middleHeld(page: Page) {
-  const column = (await cell(page, 'a2').boundingBox())!;
-  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
-  await expect(text(page).locator('.column-resize-handle')).toHaveCount(3);
+  await toEdge(page, cell(page, 'a2'));
   await page.mouse.down({ button: 'middle' });
 }
 
@@ -903,6 +916,31 @@ test('a middle press on an edge whose release never comes refuses no paste on th
     return got;
   });
   expect(arrived).toBe(true);
+});
+
+test('a column’s drag stays drawn when the page draws the editor again in the middle of it', async ({
+  page,
+}) => {
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'a1'));
+  await widen(page, 'a2');
+  const column = await holdEdge(page, 'a2');
+  await expect
+    .poll(async () => (await cell(page, 'a2').boundingBox())!.width)
+    .toBeGreaterThan(column.width + 40);
+  // What a render of the page does through Tiptap's React binding: the editor's options set, and the view updated
+  // with no transaction (CI run 50619108460, where the column went back to the width written in the middle of a drag).
+  await text(page).evaluate((element) => {
+    const { editor } = element.closest('.ekd-editor') as unknown as {
+      editor: { setOptions(options: object): void };
+    };
+    editor.setOptions({});
+  });
+  expect((await cell(page, 'a2').boundingBox())!.width).toBeGreaterThan(column.width + 40);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(async () => (await cell(page, 'a2').boundingBox())!.width).toBeCloseTo(column.width, 0);
 });
 
 test('a column’s drag that ends with nothing written leaves the table drawn as it was, whichever way it ends', async ({
@@ -1006,9 +1044,7 @@ test('the edge of a cell that spans two columns, dragged, writes a whole width i
     expect(wider, 'a window width at which the cell is odd').toBeLessThan(8);
     await page.setViewportSize({ width: size.width + wider + 1, height: size.height });
   }
-  const box = (await wide.boundingBox())!;
-  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
-  await expect(doc.locator('.column-resize-handle')).toHaveCount(3);
+  const box = await toEdge(page, wide);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width + 40, box.y + box.height / 2, { steps: 5 });
   await page.mouse.up();

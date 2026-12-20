@@ -694,6 +694,11 @@ export class FlooredTableView extends TableView {
   }
 
   override update(node: PMNode) {
+    // The same table drawn again, with no change to it: what is drawn stands, a column's drag included. Tiptap's
+    // React binding sets the editor's options at a render of the page, which updates the view with no transaction,
+    // and the library's update draws every column from the document: a drag went back to the width written, until
+    // the pointer moved again (CI run 50619108460).
+    if (node === this.node) return true;
     if (!super.update(node)) return false;
     this.floor();
     return true;
@@ -1116,13 +1121,14 @@ function bordersDragged(): Plugin {
   // pastes the primary selection (whatever was last chosen, anywhere) when the middle button is let go: as a `paste`
   // event to the element that holds the cursor, after the release. The platform's press moves the cursor to itself
   // first; a press cancelled here leaves it where it was, so the paste would go where nobody pressed (CI pasted
-  // "Before " into a cell). That one paste is refused: armed by the press, and taken away a task after the release,
-  // at the next key (so that a paste by the keyboard is never refused), at the next press of any button, when the
-  // window loses the focus, or when the editor goes. One set at a time: a press that arms finds none, since the next
-  // press takes it away. The press that arms has passed the window by then, so its own listener for the next press
-  // is not run for it.
+  // "Before " into a cell). That one paste is refused, and the release cancelled: armed by the press, and taken away
+  // a task after the release, at the next key (so that a paste by the keyboard is never refused), at the next press
+  // of any button, when the window loses the focus, or when the editor goes. One set at a time: a press that arms
+  // finds none, since the next press takes it away. The press that arms has passed the window by then, so its own
+  // listener for the next press is not run for it.
   // Refused by cancelling it alone: ProseMirror leaves a cancelled event to others (`eventBelongsToView`), and a
-  // field's own paste is its default. The release itself is not cancelled: nothing it does is left to stop.
+  // field's own paste is its default. The release is cancelled as well, though nothing a Mac shows comes of it:
+  // Linux has passed only the two together (run 50615848018), and the refusal alone has never met the real paste.
   // The ceiling: where the release never reaches the page (a window manager's or a pen's grab), a paste made with no
   // key and no press in the page (the browser's Edit menu, a voice or a clipboard manager's paste, a touch keyboard's
   // paste button) is refused once, in the whole window, until the next key, press or loss of focus (reviewers A and
@@ -1133,7 +1139,9 @@ function bordersDragged(): Plugin {
     const win = view.dom.ownerDocument.defaultView ?? window;
     const refuse = (event: Event) => event.preventDefault();
     const released = (event: MouseEvent) => {
-      if (event.button === 1) win.setTimeout(disarm);
+      if (event.button !== 1) return;
+      event.preventDefault();
+      win.setTimeout(disarm);
     };
     const disarm = () => {
       win.removeEventListener('paste', refuse, true);
