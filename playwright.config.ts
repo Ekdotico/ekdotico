@@ -80,6 +80,7 @@ export default defineConfig({
         '**/export.spec.ts',
         '**/insert-button.spec.ts',
         '**/accessibility.spec.ts',
+        '**/find.spec.ts',
       ],
     },
     { name: 'editor', use: { ...devices['Desktop Chrome'] }, testMatch: '**/editor.spec.ts' },
@@ -113,6 +114,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/accessibility.spec.ts',
       dependencies: ['insert'],
+    },
+    {
+      // Find and replace: starts the collaboration server of its own too, so it waits for the last of the files above.
+      name: 'find',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/find.spec.ts',
+      dependencies: ['accessibility'],
     },
   ],
   webServer: [

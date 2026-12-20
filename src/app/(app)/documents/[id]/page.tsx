@@ -29,6 +29,7 @@ import { ExportDraft } from './export-draft.tsx';
 import {
   COUNTS_SLOT,
   EXPORT_SAYS,
+  FIND_SLOT,
   PEOPLE_SLOT,
   STATUS_LINE,
   STATUS_ROOM,
@@ -91,6 +92,8 @@ export default async function DocumentPage({ params }: Props) {
             {/* FR-ED-17: the people who have the document open, which the editor draws here once it is connected. */}
             <span id={PEOPLE_SLOT} className={`${styles.peopleSlot} ${editor.people}`} />
             <div className={editor.workingEnd}>
+              {/* FR-ED-50: the button that opens find and replace, which the editor draws here once it is mounted. */}
+              <span id={FIND_SLOT} />
               {/* FR-ED-21, FR-ED-37: the sharing settings, for every role. */}
               {document.deletedAt === null ? <SharingLink documentId={document.id} /> : null}
               {/* FR-EX-36, FR-ED-44: the draft export, for a role that holds the permission. The editor has this page

@@ -561,3 +561,32 @@
     color: HighlightText;
   }
 }
+
+/* The matches of find and replace (./find-plugin.ts; FR-ED-50): a decoration with no padding or border, so no line
+   moves. THE PACKAGE HAS NO COLOUR FOR A MATCH, and its catalogue forbids the writer's highlight for one
+   (design-tokens.md, "Highlight"), so a match is drawn with no colour of its own: an underline in the text's ink for
+   each match, and a box in the ink round the one the person is at. The one is told from the others by the box and
+   not by colour, and both stay in forced colours. When the package has a token for each, these two rules take it and
+   nothing else changes. */
+.surface :global([data-find='match']) {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  text-decoration-skip-ink: none;
+}
+
+.surface :global([data-find='current']) {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  text-decoration-skip-ink: none;
+  outline: 2px solid var(--fg-1);
+  outline-offset: 1px;
+  border-radius: var(--radius-xs);
+}
+
+@media (forced-colors: active) {
+  .surface :global([data-find='current']) {
+    outline-color: Highlight;
+  }
+}

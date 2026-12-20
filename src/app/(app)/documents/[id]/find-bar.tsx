@@ -1,0 +1,508 @@
+// Find and replace (FR-ED-50): the bar, and the button in the row under the title that opens it.
+//
+// OPENED by Cmd or Ctrl and F, by Cmd, Alt and F on an Apple platform or Ctrl and H elsewhere (with the replace field), or by
+// the button. The keys are taken from the browser only while the text has the focus (./shortcuts.ts, `OPEN_FIND`).
+// Escape closes it and puts the focus back where it came from: in the text, on the match the person was at.
+//
+// WHAT IT IS. A region named "Find in document" at the top end of the window, under the bars (`SCROLL_THRESHOLD`).
+// Its matches are the editor's decorations (./find-plugin.ts) and are counted in ./find-text.ts; this file holds only
+// what a person sees and presses. The count is said politely, once the typing has stopped; a move to another result is
+// said at once; a pattern that cannot be run is said in words that say what to do (./find-words.ts).
+'use client';
+
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import type { Editor } from '@tiptap/react';
+import { TextSelection } from '@tiptap/pm/state';
+import { Button, Checkbox, Kbd, ToggleButton, Tooltip } from '@ekdotico/domico/components';
+import { shortcutAria } from '@ekdotico/domico/a11y';
+import {
+  CaseSensitiveIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  RegexIcon,
+  ReplaceAllIcon,
+  ReplaceIcon,
+  SearchIcon,
+  SlidersHorizontalIcon,
+  WholeWordIcon,
+  XIcon,
+} from '@ekdotico/domico/icons';
+import { FIND_SLOT } from './people-slot.ts';
+import { PATTERN_FAULT, FIND_WORDS } from './find-words.ts';
+import { MOST_MATCHES, NO_OPTIONS, type FindOptions } from './find-text.ts';
+import {
+  closeFind,
+  findKey,
+  findPlugin,
+  replaceAll,
+  replaceOne,
+  setCurrent,
+  setOptions,
+  type Replaced,
+} from './find-plugin.ts';
+import { Heard } from './heard.tsx';
+import { OPEN_FIND, type FindKey } from './shortcuts.ts';
+import { SCROLL_THRESHOLD } from './status-room.ts';
+import styles from './find.module.css';
+
+/** A quiet in the typing before the count is said: a number said at every key is noise. */
+const SAID_AFTER_MS = 700;
+/** The longest query that a selection fills in: a sentence, not a page. */
+const PICKED_MOST = 200;
+
+/** Sent from the button in the row, which stands in the page and not in the text. */
+const ASK = 'ekdotico-find-asked';
+
+export function FindBar({ editor, editable, reads }: { editor: Editor; editable: boolean; reads: boolean }) {
+  const [open, setOpen] = useState<false | FindKey>(false);
+  // Whether replace was asked for, so that a document that cannot be edited says why it is not offered.
+  const [asked, setAsked] = useState(false);
+  const [options, setOptionsState] = useState<FindOptions>(NO_OPTIONS);
+  const [replacement, setReplacement] = useState('');
+  const [more, setMore] = useState(false);
+  const [top, setTop] = useState(0);
+  const [note, setNote] = useState('');
+  const [said, setSaid] = useState({ words: '', times: 0 });
+  const bar = useRef<HTMLDivElement>(null);
+  const findField = useRef<HTMLInputElement>(null);
+  const replaceField = useRef<HTMLInputElement>(null);
+  // Where the focus was when the bar opened: the text, or the button that opened it.
+  const origin = useRef<HTMLElement | null>(null);
+  const id = useId();
+  const [slot] = useState(() =>
+    typeof document === 'undefined' ? null : document.getElementById(FIND_SLOT),
+  );
+
+  // The plugin stands in the editor for as long as the bar does.
+  useEffect(() => {
+    if (editor.isDestroyed) return;
+    editor.registerPlugin(findPlugin());
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(findKey);
+    };
+  }, [editor]);
+
+  const state = useSyncExternalStore(
+    useCallback(
+      (change: () => void) => {
+        editor.on('transaction', change);
+        return () => void editor.off('transaction', change);
+      },
+      [editor],
+    ),
+    () => (editor.isDestroyed ? undefined : findKey.getState(editor.state)),
+    () => undefined,
+  );
+
+  const say = useCallback((words: string) => setSaid((was) => ({ words, times: was.times + 1 })), []);
+
+  // The current match into sight, clear of the top bar, the row under the title, the foot line and the bar itself.
+  const reveal = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (editor.isDestroyed) return;
+      const element = editor.view.dom.querySelector('[data-find="current"]');
+      if (!element) return;
+      const r = element.getBoundingClientRect();
+      let cover = SCROLL_THRESHOLD.top;
+      const b = bar.current?.getBoundingClientRect();
+      // Under the bar where the two stand side by side, which they do where the bar is as wide as the window.
+      if (b && r.right > b.left && r.left < b.right) cover = Math.max(cover, b.bottom);
+      const foot = window.innerHeight - SCROLL_THRESHOLD.bottom;
+      const margin = 24;
+      if (r.top < cover + margin || r.bottom > foot - margin) {
+        const middle = cover + (foot - cover) / 2;
+        window.scrollBy({ top: r.top + r.height / 2 - middle, behavior: 'instant' });
+      }
+    });
+  }, [editor]);
+
+  const push = useCallback(
+    (next: FindOptions) => {
+      setOptionsState(next);
+      if (!editor.isDestroyed) setOptions(editor.view, next);
+    },
+    [editor],
+  );
+
+  const change = (next: Partial<FindOptions>) => {
+    push({ ...options, ...next });
+    setNote('');
+    reveal();
+  };
+
+  const show = useCallback(
+    (mode: FindKey) => {
+      if (editor.isDestroyed) return;
+      const active = document.activeElement;
+      origin.current =
+        active instanceof HTMLElement && !bar.current?.contains(active) ? active : origin.current;
+      const replacing = mode === 'replace' && editor.isEditable;
+      // The selected words, where they lie in one line, are what is looked for.
+      const { from, to, empty } = editor.state.selection;
+      const picked = empty ? '' : editor.state.doc.textBetween(from, to, ' ', ' ');
+      const query = picked && picked.length <= PICKED_MOST && !picked.includes('\n') ? picked : options.query;
+      const next = { ...options, query };
+      // Drawn at once, so that the field holds the focus before another key is typed and nothing reaches the text.
+      flushSync(() => {
+        setOpen((was) => (replacing ? 'replace' : was === 'replace' ? was : 'find'));
+        setAsked(mode === 'replace');
+        setTop(SCROLL_THRESHOLD.top);
+        setNote('');
+      });
+      push(next);
+      const field = replacing && query ? replaceField.current : findField.current;
+      field?.focus();
+      field?.select();
+      reveal();
+    },
+    [editor, options, push, reveal],
+  );
+
+  const close = useCallback(() => {
+    if (editor.isDestroyed) return setOpen(false);
+    const found = findKey.getState(editor.state);
+    const match = found?.found.matches[found.current];
+    flushSync(() => setOpen(false));
+    closeFind(editor.view);
+    const { view } = editor;
+    // The caret goes to the match the person was at, as in the other editors; with none, it stays where it was.
+    if (match && match.to <= view.state.doc.content.size) {
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, match.from, match.to)));
+    }
+    const back = origin.current;
+    if (back && back !== view.dom && back.isConnected) back.focus();
+    else view.focus();
+    origin.current = null;
+  }, [editor]);
+
+  useEffect(() => {
+    if (editor.isDestroyed) return;
+    const dom = editor.view.dom;
+    const onKey = (event: Event) => show((event as CustomEvent<FindKey>).detail);
+    const onButton = (event: Event) => show((event as CustomEvent<FindKey>).detail);
+    dom.addEventListener(OPEN_FIND, onKey);
+    window.addEventListener(ASK, onButton);
+    return () => {
+      dom.removeEventListener(OPEN_FIND, onKey);
+      window.removeEventListener(ASK, onButton);
+    };
+  }, [editor, show]);
+
+  // The room of the bars changes with the window.
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => setTop(SCROLL_THRESHOLD.top);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [open]);
+
+  const total = state?.found.matches.length ?? 0;
+  const current = state?.current ?? -1;
+  const fault = options.query && state?.found.fault ? PATTERN_FAULT[state.found.fault] : '';
+  const stopped = options.query ? (state?.found.stopped ?? null) : null;
+  const searched = Boolean(options.query) && open !== false;
+
+  // What is said when the typing stops: how many, or what is wrong.
+  const words = !searched
+    ? ''
+    : fault
+      ? fault
+      : stopped === 'steps'
+        ? FIND_WORDS.tooSlow
+        : stopped === 'count'
+          ? FIND_WORDS.mostSaid(MOST_MATCHES)
+          : total
+            ? FIND_WORDS.results(total)
+            : FIND_WORDS.none;
+  useEffect(() => {
+    if (!words) return;
+    const timer = setTimeout(() => say(words), SAID_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [words, say]);
+
+  if (open === false) {
+    return slot ? createPortal(<FindButton />, slot) : null;
+  }
+
+  const canReplace = editable && !reads;
+  const showReplace = open === 'replace' && canReplace;
+  const blocked = asked && !canReplace ? (reads ? FIND_WORDS.cannotEditRole : FIND_WORDS.cannotEditNow) : '';
+
+  const count = !searched
+    ? ''
+    : fault
+      ? ''
+      : stopped === 'count'
+        ? current >= 0
+          ? FIND_WORDS.ofMost(current + 1, MOST_MATCHES)
+          : FIND_WORDS.most(MOST_MATCHES)
+        : total
+          ? current >= 0
+            ? FIND_WORDS.of(current + 1, total)
+            : FIND_WORDS.results(total)
+          : stopped === 'steps'
+            ? ''
+            : FIND_WORDS.none;
+
+  const step = (by: 1 | -1) => {
+    if (!total) return;
+    const next = (Math.max(current, 0) + by + total) % total;
+    setCurrent(editor.view, next);
+    setNote('');
+    say(FIND_WORDS.of(next + 1, total));
+    reveal();
+  };
+
+  const finish = (result: Replaced, all: boolean) => {
+    if ('done' in result) {
+      const more = all && stopped !== null;
+      const text =
+        result.done === 1 && !all
+          ? FIND_WORDS.replacedOne
+          : more
+            ? FIND_WORDS.replacedSomeMore(result.done)
+            : FIND_WORDS.replacedMany(result.done);
+      setNote(text);
+      say(text);
+      reveal();
+      // The buttons go off when nothing is left to replace: the focus stays in the bar, in the field of the words.
+      if (document.activeElement === document.body || bar.current?.contains(document.activeElement)) {
+        replaceField.current?.focus();
+      }
+      return;
+    }
+    const text =
+      result.not === 'changed'
+        ? FIND_WORDS.changed
+        : result.not === 'unreadable'
+          ? FIND_WORDS.unreadable
+          : result.not === 'refused'
+            ? FIND_WORDS.refused
+            : result.not === 'unavailable'
+              ? FIND_WORDS.cannotEditNow
+              : '';
+    setNote(text);
+    if (text) say(text);
+  };
+  const replaceThis = () => finish(replaceOne(editor.view, replacement), false);
+  const replaceEvery = () => finish(replaceAll(editor.view, replacement), true);
+
+  const describedBy = [`${id}-count`, fault && `${id}-fault`, `${id}-keys`].filter(Boolean).join(' ');
+
+  return (
+    <>
+      {slot ? createPortal(<FindButton />, slot) : null}
+      <div
+        ref={bar}
+        role="search"
+        aria-label={FIND_WORDS.region}
+        className={styles.bar}
+        style={{ ['--find-top' as string]: `${top}px` }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            close();
+          }
+        }}
+      >
+        <div className={styles.row}>
+          <label htmlFor={`${id}-find`} className="sr-only">
+            {FIND_WORDS.find}
+          </label>
+          <input
+            ref={findField}
+            id={`${id}-find`}
+            className={styles.field}
+            value={options.query}
+            spellCheck={false}
+            autoComplete="off"
+            aria-invalid={fault ? true : undefined}
+            aria-describedby={describedBy}
+            aria-keyshortcuts="Enter Shift+Enter"
+            onChange={(event) => change({ query: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              step(event.shiftKey ? -1 : 1);
+            }}
+          />
+          <span id={`${id}-count`} className={styles.count}>
+            {count}
+          </span>
+          <Option
+            label={FIND_WORDS.matchCase}
+            on={options.caseSensitive}
+            onToggle={() => change({ caseSensitive: !options.caseSensitive })}
+          >
+            <CaseSensitiveIcon />
+          </Option>
+          <Option
+            label={FIND_WORDS.wholeWords}
+            on={options.wholeWord}
+            onToggle={() => change({ wholeWord: !options.wholeWord })}
+          >
+            <WholeWordIcon />
+          </Option>
+          <Option label={FIND_WORDS.moreOptions} on={more} onToggle={() => setMore(!more)}>
+            <SlidersHorizontalIcon />
+          </Option>
+          <span className={styles.rule} aria-hidden="true" />
+          <Button
+            variant="quiet"
+            size="small"
+            icon={ChevronUpIcon}
+            label={FIND_WORDS.previous}
+            disabled={!total}
+            onClick={() => step(-1)}
+          />
+          <Button
+            variant="quiet"
+            size="small"
+            icon={ChevronDownIcon}
+            label={FIND_WORDS.next}
+            disabled={!total}
+            onClick={() => step(1)}
+          />
+          {canReplace ? (
+            <Option
+              label={FIND_WORDS.showReplace}
+              on={showReplace}
+              onToggle={() => {
+                if (showReplace) {
+                  setOpen('find');
+                  findField.current?.focus();
+                } else {
+                  flushSync(() => setOpen('replace'));
+                  replaceField.current?.focus();
+                }
+              }}
+            >
+              <ReplaceIcon />
+            </Option>
+          ) : null}
+          <Button
+            variant="quiet"
+            size="small"
+            icon={XIcon}
+            label={FIND_WORDS.close}
+            aria-keyshortcuts="Escape"
+            onClick={close}
+          />
+        </div>
+        {more ? (
+          <div className={styles.row}>
+            <Option
+              label={FIND_WORDS.regex}
+              on={options.regex}
+              onToggle={() => change({ regex: !options.regex })}
+            >
+              <RegexIcon />
+            </Option>
+            <Checkbox
+              label={FIND_WORDS.ignoreAccents}
+              checked={options.ignoreAccents}
+              onChange={() => change({ ignoreAccents: !options.ignoreAccents })}
+            />
+          </div>
+        ) : null}
+        {showReplace ? (
+          <div className={styles.row}>
+            <label htmlFor={`${id}-replace`} className="sr-only">
+              {FIND_WORDS.replaceWith}
+            </label>
+            <input
+              ref={replaceField}
+              id={`${id}-replace`}
+              className={styles.field}
+              value={replacement}
+              spellCheck={false}
+              autoComplete="off"
+              aria-keyshortcuts="Enter Control+Enter Meta+Enter"
+              placeholder={FIND_WORDS.replaceWith}
+              onChange={(event) => setReplacement(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (event.metaKey || event.ctrlKey) replaceEvery();
+                else replaceThis();
+              }}
+            />
+            <Button
+              variant="quiet"
+              size="small"
+              icon={ReplaceIcon}
+              label={FIND_WORDS.replaceOne}
+              disabled={!total}
+              onClick={replaceThis}
+            />
+            <Button
+              variant="quiet"
+              size="small"
+              icon={ReplaceAllIcon}
+              label={FIND_WORDS.replaceAll}
+              disabled={!total}
+              onClick={replaceEvery}
+            />
+          </div>
+        ) : null}
+        {fault ? (
+          <p id={`${id}-fault`} className={styles.fault}>
+            {fault}
+          </p>
+        ) : stopped === 'steps' ? (
+          <p className={styles.fault}>{FIND_WORDS.tooSlow}</p>
+        ) : null}
+        {blocked || note ? <p className={styles.note}>{blocked || note}</p> : null}
+        <span id={`${id}-keys`} className="sr-only">
+          {FIND_WORDS.keys}
+        </span>
+        <Heard kind="find" words={said.words} again={String(said.times)} />
+      </div>
+    </>
+  );
+}
+
+/** One of the options: a toggle with its name in a tooltip. */
+function Option({
+  label,
+  on,
+  onToggle,
+  children,
+}: {
+  label: string;
+  on: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip content={label}>
+      <ToggleButton label={label} pressed={on} onClick={onToggle}>
+        {children}
+      </ToggleButton>
+    </Tooltip>
+  );
+}
+
+/** The button in the row under the title: opens the bar. Its tooltip names the key. */
+function FindButton() {
+  return (
+    <Tooltip
+      content={
+        <>
+          {FIND_WORDS.openTip}
+          <Kbd shortcut="f" />
+        </>
+      }
+    >
+      <Button
+        variant="quiet"
+        icon={SearchIcon}
+        aria-keyshortcuts={shortcutAria('f')}
+        onClick={() => window.dispatchEvent(new CustomEvent<FindKey>(ASK, { detail: 'find' }))}
+      >
+        {FIND_WORDS.open}
+      </Button>
+    </Tooltip>
+  );
+}
