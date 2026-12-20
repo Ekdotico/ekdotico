@@ -90,6 +90,8 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   const replaceField = useRef<HTMLInputElement>(null);
   // Where the focus was when the bar opened: the text, or the button that opened it.
   const origin = useRef<HTMLElement | null>(null);
+  // Until when the count is left unsaid: a replacement has said what it did, and the count only follows from it.
+  const quiet = useRef(0);
   const id = useId();
   const [slot] = useState(() =>
     typeof document === 'undefined' ? null : document.getElementById(FIND_SLOT),
@@ -251,9 +253,19 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
               : FIND_WORDS.none;
   useEffect(() => {
     if (!words) return;
-    const timer = setTimeout(() => say(words), SAID_AFTER_MS);
+    const timer = setTimeout(() => {
+      // The count that follows a replacement is not said after the replacement has been.
+      if (Date.now() < quiet.current) return;
+      say(words);
+    }, SAID_AFTER_MS);
     return () => clearTimeout(timer);
   }, [words, say]);
+
+  // The bar grows when its options or its replace row are shown, and may then stand over the result the person is at.
+  const shown = open === false ? '' : `${open}-${more}`;
+  useEffect(() => {
+    if (shown) reveal();
+  }, [shown, reveal]);
 
   if (open === false) {
     return slot ? createPortal(<FindButton />, slot) : null;
@@ -302,6 +314,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
             : FIND_WORDS.replacedMany(result.done);
       setNote(text);
       say(text);
+      quiet.current = Date.now() + SAID_AFTER_MS + 500;
       reveal();
       // The buttons go off when nothing is left to replace: the focus stays in the bar, in the field of the words.
       if (document.activeElement === document.body || bar.current?.contains(document.activeElement)) {
@@ -351,10 +364,19 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
       <WholeWordIcon />
     </Option>
   );
+  // A disclosure and not a toggle: it shows the controls that the options need, and sets none of them.
   const moreOptions = (
-    <Option label={FIND_WORDS.moreOptions} on={more} onToggle={() => setMore(!more)}>
-      <SlidersHorizontalIcon />
-    </Option>
+    <Tooltip content={FIND_WORDS.moreOptions}>
+      <Button
+        variant="quiet"
+        size="small"
+        icon={SlidersHorizontalIcon}
+        label={FIND_WORDS.moreOptions}
+        aria-expanded={more}
+        aria-controls={more ? `${id}-more` : undefined}
+        onClick={() => setMore(!more)}
+      />
+    </Tooltip>
   );
   const replaceToggle = canReplace ? (
     <Option
@@ -449,7 +471,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
           />
         </div>
         {more ? (
-          <div className={styles.row}>
+          <div className={styles.row} id={`${id}-more`}>
             {short ? (
               <>
                 {matchCase}

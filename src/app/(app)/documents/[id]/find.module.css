@@ -79,6 +79,16 @@
   }
 }
 
+/* "3 of 12": a width of its own, so that the buttons beside it do not move while it counts. The rules of a short
+   window below come after it, so that they win. */
+.count {
+  min-inline-size: calc(5.5rem * var(--scale));
+  padding-inline: var(--sp-1);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* A short window (./find-bar.tsx keeps one row of controls there): the field takes what the row leaves, and the count is as narrow as it can be. */
 @media (max-height: 480px) {
   .field {
@@ -91,13 +101,16 @@
   }
 }
 
-/* "3 of 12": a width of its own, so that the buttons beside it do not move while it counts. */
-.count {
-  min-inline-size: calc(5.5rem * var(--scale));
-  padding-inline: var(--sp-1);
-  color: var(--fg-2);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+/* A short window that is also narrow (a laptop at 400%: 360 by 225): the bar is the width of the page, and the field takes
+   what the five controls and the count leave, so that the row stays one and the room left for the text is the most it can be. */
+@media (max-height: 480px) and (max-width: 759px) {
+  .field {
+    flex: 1 1 3rem;
+  }
+
+  .count {
+    min-inline-size: 0;
+  }
 }
 
 /* The hairline between the options and the buttons that move through the results, as in /4. */

@@ -30,7 +30,9 @@
 //      browser's engine matches "1e".
 // And in a replacement `$10` is group 1 followed by "0", and `` $` `` and `$'` are written as typed, where the
 // browser's `replace` writes group 10, the text before and the text after. Not folded: the long s (ſ) and the capital
-// sharp s (ẞ), and a Hangul syllable taken apart when accents are ignored.
+// sharp s (ẞ), and a Hangul syllable taken apart when accents are ignored. A match of nothing is no match to show, so a
+// pattern that can match the empty string finds only what it matches that is not empty: `a*` on "baab" finds `aa`
+// where the browser's engine finds "", `aa`, "" and "", and replaces it with `-` to `b-b` where the browser makes `-b-b-`.
 
 /** What is wrong with a pattern that cannot be run. The words are ./find-words.ts's. */
 export type PatternFault = 'brackets' | 'repeat' | 'escape' | 'unsupported' | 'large';

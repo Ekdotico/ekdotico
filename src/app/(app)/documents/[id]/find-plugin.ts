@@ -3,7 +3,8 @@
 // NOTHING IS WRITTEN. A match is a decoration: an inline span that carries an attribute and takes its look from
 // ./find.module.css. The matches are not stored, not sent, and not part of the document, so another writer sees
 // none of yours, and the document's schema is not touched. Only `replaceOne` and `replaceAll` change the text, and
-// each is one transaction, so one undo gives the text back.
+// each is one transaction, so one undo gives the text back. Replace all is written to the shared document itself (see
+// `writeShared`), so that it changes only the characters of the matches for the other writers too.
 //
 // COST. Counting the matches reads the text and draws nothing, and is the same for ten matches or ten thousand.
 // Drawing is not: a span for each of ten thousand matches takes the browser a long time to lay out. So the plugin
@@ -15,6 +16,8 @@
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
+import { ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap';
+import * as Y from 'yjs';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   findMatches,
@@ -36,11 +39,14 @@ export interface FindState {
   /** The text changed after the matches were found, and they have been moved and not counted again. */
   stale: boolean;
   /**
-   * The result the person was at was taken from under them (another writer changed its words), so there is none
-   * they are at, and nothing is replaced until they step to one. `lostAt` is where it stood.
+   * The result the person was at was taken from under them by ANOTHER WRITER (the shared document's change, not the
+   * person's own typing or undo), so there is none they are at, and nothing is replaced until they step to one.
+   * `lostAt` is where the result they were at stood, which stepping goes on from, however it was lost.
    */
   lost: boolean;
   lostAt: number;
+  /** A change of another writer has come in since the matches were counted. */
+  foreign: boolean;
   decorations: DecorationSet;
 }
 
@@ -106,17 +112,19 @@ function search(doc: PMNode, options: FindOptions, near: number, window: [number
     stale: false,
     lost: false,
     lostAt: 0,
+    foreign: false,
     decorations: draw(doc, found.matches, current, window),
   };
 }
 
 /**
  * The matches counted again after a change, with the person's place kept. The result they were at stays current only
- * where a match still starts at the same place with the same words; where it does not, nothing is current and
- * `lost` is set, so that the count is told without a position and no replacement is written over a result that the
- * person has not been shown. A result that appears where there was none is not made current either.
+ * where a match still starts at the same place with the same words; where it does not, nothing is current, and no
+ * replacement is written over a result that the person has not been shown. It is SAID (`lost`) only where another
+ * writer's change came in since the count: the person's own typing in the result drops it quietly, and so does a
+ * result that appears where there was none, which is not made current either.
  */
-function recount(doc: PMNode, value: FindState, window: [number, number], caret: number): FindState {
+function recount(doc: PMNode, value: FindState, window: [number, number]): FindState {
   const found = value.options.query ? findMatches(doc, value.options) : NONE;
   const was = value.found.matches[value.current];
   let current = -1;
@@ -124,11 +132,10 @@ function recount(doc: PMNode, value: FindState, window: [number, number], caret:
   let lostAt = value.lostAt;
   if (was) {
     current = found.matches.findIndex((m) => m.from === was.from && m.text === was.text);
-    lost = current < 0;
-    lostAt = was.from;
-  } else if (!value.lost && found.matches.length > 0) {
-    lost = true;
-    lostAt = caret;
+    if (current < 0) {
+      lost = value.lost || value.foreign;
+      lostAt = was.from;
+    }
   }
   return {
     ...value,
@@ -138,6 +145,7 @@ function recount(doc: PMNode, value: FindState, window: [number, number], caret:
     stale: false,
     lost,
     lostAt,
+    foreign: false,
     decorations: draw(doc, found.matches, current, window),
   };
 }
@@ -146,6 +154,188 @@ function recount(doc: PMNode, value: FindState, window: [number, number], caret:
 interface Moved {
   keep(match: Match): Match | null;
   place(pos: number, side: -1 | 1): number;
+}
+
+/**
+ * The places of the text before a replace of the whole of it, as parts: each is a stretch of the old text (`from` to
+ * `to`), how far it moved (`shift`), and the one edit within it (`start` to `a` in the old text became the text that
+ * ends at `b` in the new), or none where the part is unchanged.
+ *
+ * The top-level blocks of the two texts are paired by what they say (`blocksAlike`): a block that stands unchanged
+ * on both sides is one part with no edit, wherever it moved to. Between two such blocks, one block that became one
+ * block is an edit within it (a typed key, the common case), unless more than a quarter of it changed, which is not the
+ * same block edited but another in its place. Any other stretch (blocks taken out, put in, or both) is one edit of
+ * the whole stretch, so that nothing in it is kept: a result is never carried to another paragraph because the two
+ * begin with the same words. Two edits far apart in one transaction thus leave the blocks between them, and what is
+ * found in them, in place.
+ */
+interface Part {
+  from: number;
+  to: number;
+  shift: number;
+  edit: { start: number; a: number; b: number } | null;
+}
+
+/** The most blocks taken out and put in that the pairing looks for; past it, the whole text is one edit. */
+const PAIRING_MOST = 300;
+
+/** The edit that turns `before` into `after`, both read from `at` in the old text and `to` in the new. */
+function editBetween(before: Fragment, after: Fragment, at: number, to: number) {
+  const start = before.findDiffStart(after);
+  if (start === null) return null;
+  let { a, b } = before.findDiffEnd(after)!;
+  const overlap = start - Math.min(a, b);
+  if (overlap > 0) {
+    a += overlap;
+    b += overlap;
+  }
+  return { start: at + start, a: at + a, b: to + b };
+}
+
+/**
+ * The blocks, as pairs of an index in `before` and one in `after`, that stand unchanged in both, in order; or null
+ * where more than `PAIRING_MOST` blocks differ. The ends that agree are paired first, and what lies between them by
+ * the shortest edit script (Myers).
+ */
+function blocksAlike(before: Fragment, after: Fragment): [number, number][] | null {
+  const n = before.childCount;
+  const m = after.childCount;
+  const same = (i: number, j: number) => {
+    const x = before.child(i);
+    const y = after.child(j);
+    return x === y || x.eq(y);
+  };
+  let lo = 0;
+  while (lo < n && lo < m && same(lo, lo)) lo += 1;
+  let hn = n;
+  let hm = m;
+  while (hn > lo && hm > lo && same(hn - 1, hm - 1)) {
+    hn -= 1;
+    hm -= 1;
+  }
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < lo; i++) pairs.push([i, i]);
+  const N = hn - lo;
+  const M = hm - lo;
+  if (N > 0 && M > 0) {
+    const most = Math.min(N + M, PAIRING_MOST);
+    const o = most + 1;
+    let v: Int32Array = new Int32Array(2 * most + 3);
+    const trace: Int32Array[] = [];
+    let found = -1;
+    for (let d = 0; d <= most && found < 0; d++) {
+      trace.push(v.slice());
+      for (let k = -d; k <= d; k += 2) {
+        let x = k === -d || (k !== d && v[k - 1 + o]! < v[k + 1 + o]!) ? v[k + 1 + o]! : v[k - 1 + o]! + 1;
+        let y = x - k;
+        while (x < N && y < M && same(lo + x, lo + y)) {
+          x += 1;
+          y += 1;
+        }
+        v[k + o] = x;
+        if (x >= N && y >= M) {
+          found = d;
+          break;
+        }
+      }
+    }
+    if (found < 0) return null;
+    const middle: [number, number][] = [];
+    let x = N;
+    let y = M;
+    for (let d = found; d > 0; d--) {
+      v = trace[d]!;
+      const k = x - y;
+      const back = k === -d || (k !== d && v[k - 1 + o]! < v[k + 1 + o]!) ? k + 1 : k - 1;
+      const px = v[back + o]!;
+      const py = px - back;
+      while (x > px && y > py) {
+        x -= 1;
+        y -= 1;
+        middle.push([lo + x, lo + y]);
+      }
+      x = px;
+      y = py;
+    }
+    while (x > 0 && y > 0) {
+      x -= 1;
+      y -= 1;
+      middle.push([lo + x, lo + y]);
+    }
+    for (let i = middle.length - 1; i >= 0; i--) pairs.push(middle[i]!);
+  }
+  for (let i = 0; i < n - hn; i++) pairs.push([hn + i, hm + i]);
+  return pairs;
+}
+
+/**
+ * The whole text as one part, with its one edit from its first difference to its last, as `showText` in
+ * ./extensions.tsx does for the reader. Where that edit runs across the edge of a block it is widened to the whole
+ * blocks it touches (`b` moves with `a`, as what follows is the same on both sides), so that a word that the two
+ * ends of a deleted paragraph share with its neighbour does not keep a result on the neighbour. An edit inside one
+ * block, or one between two blocks, is as it is.
+ */
+function wholeEdit(before: Fragment, after: Fragment): Part {
+  const edit = editBetween(before, after, 0, 0);
+  if (edit) {
+    const at: number[] = [];
+    before.forEach((_, offset) => at.push(offset));
+    at.push(before.size);
+    const last = (ok: (pos: number) => boolean) => {
+      let lo = 0;
+      let hi = at.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (ok(at[mid]!)) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo;
+    };
+    const first = edit.start >= before.size ? at.length - 1 : last((pos) => pos <= edit.start);
+    const end = edit.a <= 0 ? -1 : last((pos) => pos < edit.a);
+    if (end > first) {
+      const stop = at[end + 1]!;
+      edit.b += stop - edit.a;
+      edit.a = stop;
+      edit.start = at[first]!;
+    }
+  }
+  return { from: 0, to: before.size, shift: 0, edit };
+}
+
+function partsOf(before: Fragment, after: Fragment): Part[] {
+  const pairs = before.childCount && after.childCount ? blocksAlike(before, after) : null;
+  if (!pairs) return [wholeEdit(before, after)];
+  const n = before.childCount;
+  const m = after.childCount;
+  const old = [0];
+  const now = [0];
+  for (let i = 0; i < n; i++) old.push(old[i]! + before.child(i).nodeSize);
+  for (let j = 0; j < m; j++) now.push(now[j]! + after.child(j).nodeSize);
+  const parts: Part[] = [];
+  let pi = 0;
+  let pj = 0;
+  for (const [i, j] of [...pairs, [n, m] as [number, number]]) {
+    if (i > pi) {
+      // Blocks taken out, or changed: one block that became one is an edit within it if three quarters of it stand.
+      const shift = now[pj]! - old[pi]!;
+      const whole = { start: old[pi]!, a: old[i]!, b: now[j]! };
+      let edit: Part['edit'] = whole;
+      if (i - pi === 1 && j - pj === 1) {
+        const was = before.child(pi);
+        const then = after.child(pj);
+        const within = was.sameMarkup(then)
+          ? editBetween(was.content, then.content, old[pi]! + 1, now[pj]! + 1)
+          : null;
+        if (within && (within.a - within.start) * 4 <= was.content.size) edit = within;
+      }
+      parts.push({ from: old[pi]!, to: old[i]!, shift, edit });
+    }
+    if (i < n) parts.push({ from: old[i]!, to: old[i + 1]!, shift: now[j]! - old[i]!, edit: null });
+    pi = i + 1;
+    pj = j + 1;
+  }
+  return parts;
 }
 
 /**
@@ -158,27 +348,34 @@ interface Moved {
 function movedBy(tr: Transaction): Moved {
   const step = tr.steps.length === 1 ? tr.steps[0] : undefined;
   if (step instanceof ReplaceStep && step.from === 0 && step.to === tr.before.content.size) {
-    const before = tr.before.content;
-    const after = tr.doc.content;
-    const start = before.findDiffStart(after);
-    if (start === null) return { keep: (m) => m, place: (pos) => pos };
-    let { a, b } = before.findDiffEnd(after)!;
-    const overlap = start - Math.min(a, b);
-    if (overlap > 0) {
-      a += overlap;
-      b += overlap;
-    }
-    // As a step map reads one replace of `start` to `a` by `b - start` characters: a place inside the range, or at the
+    const parts = partsOf(tr.before.content, tr.doc.content);
+    // The last part that starts at `pos` or before it: the places between two blocks are those of the later.
+    const partAt = (pos: number) => {
+      let lo = 0;
+      let hi = parts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (parts[mid]!.from <= pos) lo = mid;
+        else hi = mid - 1;
+      }
+      return parts[lo]!;
+    };
+    // As a step map reads one replace of `start` to `a` by `b - a` characters: a place inside the range, or at the
     // edge of one that is only an insertion, goes to whichever end `side` asks for.
     const place = (pos: number, side: -1 | 1) => {
-      if (pos < start) return pos;
-      if (pos > a) return pos + b - a;
-      const toward = a === start ? side : pos === start ? -1 : pos === a ? 1 : side;
-      return toward < 0 ? start : b;
+      const { shift, edit } = partAt(pos);
+      if (!edit || pos < edit.start) return pos + shift;
+      if (pos > edit.a) return pos - edit.a + edit.b;
+      const toward = edit.a === edit.start ? side : pos === edit.start ? -1 : pos === edit.a ? 1 : side;
+      return toward < 0 ? edit.start + shift : edit.b;
     };
     return {
-      keep: (m) =>
-        m.to <= start || m.from >= a ? { from: place(m.from, 1), to: place(m.to, -1), text: m.text } : null,
+      keep: (m) => {
+        const { edit } = partAt(m.from);
+        return !edit || m.to <= edit.start || m.from >= edit.a
+          ? { from: place(m.from, 1), to: place(m.to, -1), text: m.text }
+          : null;
+      },
       place,
     };
   }
@@ -211,7 +408,7 @@ export const findPlugin = () =>
           // After a replacement the next result is the one at or after where it was written, and is shown.
           if (meta.recount.near !== undefined)
             return search(state.doc, value.options, meta.recount.near, window);
-          return recount(state.doc, value, window, state.selection.from);
+          return recount(state.doc, value, window);
         }
         if (!tr.docChanged && (meta?.current !== undefined || meta?.window)) {
           const current = meta.current ?? value.current;
@@ -237,13 +434,17 @@ export const findPlugin = () =>
         const wasAt = was ? move.place(was.from, 1) : -1;
         const at = was ? moved.findIndex((m) => m.text === was.text && m.from === wasAt) : -1;
         const window: [number, number] = [move.place(value.window[0], -1), move.place(value.window[1], 1)];
+        // Said only of ANOTHER WRITER's change: the binding's, and not an undo, which is the person's own.
+        const binding = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: unknown } | undefined;
+        const foreign = !!binding && binding.isUndoRedoOperation !== true;
         return {
           ...value,
           found: { ...value.found, matches: moved },
           current: at,
           window,
           stale: true,
-          lost: was ? at < 0 : value.lost,
+          foreign: value.foreign || foreign,
+          lost: value.lost || (foreign && !!was && at < 0),
           lostAt: was ? (at < 0 ? move.place(was.from, -1) : 0) : move.place(value.lostAt, -1),
           decorations: draw(state.doc, moved, at, window),
         };
@@ -367,7 +568,7 @@ function unchanged(doc: PMNode, matches: readonly Match[]): boolean {
 }
 
 /**
- * Writes `texts` over `matches` as one transaction, with ONE step for each text block that holds a match, taken from
+ * Writes `texts` over `matches` as one transaction of the editor, with ONE step for each text block that holds a match, taken from
  * the last block to the first so that the places before stay. A step for each match would be a step for each of ten
  * thousand matches, and the editor's own handling of a transaction (Tiptap's `getChangedRanges`) takes time with the
  * square of the steps. A block's step covers what lies from its first match to its last: what stands between the
@@ -380,6 +581,7 @@ function write(
   matches: readonly Match[],
   texts: readonly string[],
   near: number,
+  shared = false,
 ): Replaced {
   const { state } = view;
   const tr = state.tr.setStoredMarks(null);
@@ -406,10 +608,129 @@ function write(
     end = start;
   }
   tr.setMeta(findKey, { recount: { near }, window: windowAround(view, visibleRange(view)) } satisfies Meta);
+  const binding = shared ? bindingOf(view) : undefined;
+  if (binding) return writeShared(view, binding, tr, matches, texts, near);
   const before = state.doc;
   view.dispatch(tr);
   // A change that a limit of the document refuses leaves the text as it was.
   return view.state.doc === before ? { not: 'refused' } : { done: matches.length };
+}
+
+/** The binding to the shared document, where the editor has one (a stand-in for the view in a test has none). */
+function bindingOf(view: EditorView): ProsemirrorBinding | undefined {
+  const sync = ySyncPluginKey.getState(view.state) as { binding?: ProsemirrorBinding } | undefined;
+  return sync?.binding?.prosemirrorView ? sync.binding : undefined;
+}
+
+/** Where a match stands in the shared document: the run of text that holds it, how far in, and the marks of its first character. */
+interface Spot {
+  text: Y.XmlText;
+  at: number;
+  attributes: Record<string, unknown>;
+}
+
+/**
+ * The place of each of `matches` (in order, none across two runs of text) in the shared document, or null where the
+ * shared document does not read as `doc` does there. The two are walked together: a block of one is a block of the
+ * other in the same order, and a run of text of the shared document holds the characters that follow, up to the next
+ * node that is not text. What a match says is read again from the run it is found in.
+ */
+function locate(binding: ProsemirrorBinding, doc: PMNode, matches: readonly Match[]): Spot[] | null {
+  const spots: Spot[] = [];
+  const runs = new Map<Y.XmlText, { text: string; ends: number[]; marks: Record<string, unknown>[] }>();
+  const readRun = (text: Y.XmlText) => {
+    let run = runs.get(text);
+    if (!run) {
+      run = { text: '', ends: [], marks: [] };
+      for (const part of text.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]) {
+        // A node that is not text counts one place, as in the text of the editor.
+        run.text += typeof part.insert === 'string' ? part.insert : '￼';
+        run.ends.push(run.text.length);
+        run.marks.push(part.attributes ?? {});
+      }
+      runs.set(text, run);
+    }
+    return run;
+  };
+  const walk = (y: Y.XmlFragment, node: PMNode, start: number): boolean => {
+    const kids = y.toArray();
+    if (node.isTextblock) {
+      let pos = start;
+      for (const kid of kids) {
+        if (!(kid instanceof Y.XmlText)) {
+          pos += 1;
+          continue;
+        }
+        const run = readRun(kid);
+        const end = pos + run.text.length;
+        let m = matches[spots.length];
+        while (m && m.from >= pos && m.from < end) {
+          if (m.to > end || run.text.slice(m.from - pos, m.to - pos) !== m.text) return false;
+          let i = 0;
+          while (run.ends[i]! <= m.from - pos) i += 1;
+          spots.push({ text: kid, at: m.from - pos, attributes: run.marks[i]! });
+          m = matches[spots.length];
+        }
+        pos = end;
+      }
+      return pos === start + node.content.size;
+    }
+    if (kids.length !== node.childCount) return false;
+    let pos = start;
+    for (let i = 0; i < kids.length; i++) {
+      const child = node.child(i);
+      const next = matches[spots.length];
+      if (next && next.from < pos + child.nodeSize && !child.isLeaf) {
+        const kid = kids[i];
+        if (!(kid instanceof Y.XmlElement) || !walk(kid, child, pos + 1)) return false;
+      }
+      pos += child.nodeSize;
+    }
+    return true;
+  };
+  return walk(binding.type, doc, 0) && spots.length === matches.length ? spots : null;
+}
+
+/**
+ * Writes the replacements to the SHARED DOCUMENT, in one Yjs transaction, and lets the binding bring the editor up to
+ * date. The editor's own write does not reach the other writers as the steps it was made of: `@tiptap/y-tiptap` makes
+ * one change for each run of text, from its first changed character to its last, deleting what lies between two
+ * matches and inserting it again, so that what another writer did there meanwhile is undone when the two meet. Here
+ * only the characters of each match are deleted and inserted.
+ *
+ * THE ORIGIN is the binding's own (`ySyncPluginKey`): the document's undo manager tracks it, so ONE undo of the person
+ * gives everything back and nothing of another writer's, and the binding's observer runs on it, as on any change of
+ * the shared document, and puts the new text in the editor at once. What the editor's own limits would refuse is asked
+ * first, of a copy of the state, since the binding's change is the shared document's and not asked of them.
+ */
+function writeShared(
+  view: EditorView,
+  binding: ProsemirrorBinding,
+  tr: Transaction,
+  matches: readonly Match[],
+  texts: readonly string[],
+  near: number,
+): Replaced {
+  const { state } = view;
+  if (state.applyTransaction(tr).state.doc === state.doc) return { not: 'refused' };
+  const spots = locate(binding, state.doc, matches);
+  if (!spots) return { not: 'changed' };
+  binding.doc.transact(() => {
+    // From the last to the first, so that the places before stay.
+    for (let i = matches.length - 1; i >= 0; i--) {
+      const { text, at, attributes } = spots[i]!;
+      text.delete(at, matches[i]!.text.length);
+      if (texts[i]) text.insert(at, texts[i]!, attributes);
+    }
+  }, ySyncPluginKey);
+  // The binding has put the text in the editor; if it has not, nothing is said to have been replaced.
+  if (view.state.doc === state.doc) return { not: 'refused' };
+  view.dispatch(
+    view.state.tr
+      .setMeta(findKey, { recount: { near }, window: windowAround(view, visibleRange(view)) } satisfies Meta)
+      .setMeta('addToHistory', false),
+  );
+  return { done: matches.length };
 }
 
 /** Replaces the current match. */
@@ -422,13 +743,15 @@ export function replaceOne(view: EditorView, replacement: string): Replaced {
     // person is at is replaced where it is still the same words in the same place, and otherwise nothing is.
     const was = state.found.matches[state.current];
     const heldBack = state.lost;
+    const theirs = state.foreign;
     recountNow(view);
     state = stateOf(view.state)!;
     const now = state.found.matches[state.current];
+    // With no result the person was at, only another writer's change can have brought one: the person's own typing is not said.
     if (
       was
         ? !now || now.from !== was.from || now.text !== was.text
-        : !heldBack && state.found.matches.length > 0
+        : theirs && !heldBack && state.found.matches.length > 0
     ) {
       return { not: state.lost && state.found.matches.length > 0 ? 'lost' : 'changed' };
     }
@@ -476,5 +799,5 @@ export function replaceAll(view: EditorView, replacement: string): Replaced {
     recountNow(view);
     return { not: 'unreadable' };
   }
-  return write(view, state.found.matches, texts, state.found.matches[0]!.from);
+  return write(view, state.found.matches, texts, state.found.matches[0]!.from, true);
 }

@@ -6,6 +6,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
 import {
@@ -83,10 +84,96 @@ describe('the matches', () => {
 
   // `@tiptap/y-tiptap` applies each change of another writer as ONE replace of the whole text, which a step map reads
   // as every place deleted (the end-to-end test of find has the real binding; this is its shape).
-  const whole = (view: ReturnType<typeof stand>, next: PMNode) =>
-    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content));
+  const whole = (view: ReturnType<typeof stand>, next: PMNode, undo = false) =>
+    view.dispatch(
+      view.state.tr
+        .replaceWith(0, view.state.doc.content.size, next.content)
+        .setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: undo }),
+    );
+  const recount = (view: ReturnType<typeof stand>) =>
+    view.dispatch(view.state.tr.setMeta(findKey, { recount: {}, window: [0, 999] }));
   const places = (view: ReturnType<typeof stand>) => held(view).found.matches.map((m) => m.from);
   const porches = () => [p(t('porch one')), p(t('porch two')), p(t('porch three')), p(t('far away'))];
+
+  describe('never keep the result the person is at on a paragraph that is not the one they were in', () => {
+    it('when another writer takes out a paragraph whose neighbour begins with the same words', () => {
+      for (const [one, two, query] of [
+        ['The end came.', 'The dog ran.', 'The'],
+        ['cat one', 'cat two', 'cat'],
+      ] as const) {
+        const view = stand(doc(p(t(one)), p(t(two))));
+        look(view, query);
+        expect(held(view).current).toBe(0);
+        whole(view, doc(p(t(two))));
+        // The result in the paragraph that is gone is lost and said; the neighbour's own stays, in its new place.
+        expect(held(view)).toMatchObject({ current: -1, lost: true });
+        expect(places(view)).toEqual([1]);
+        expect(replaceOne(view, 'DOG')).toEqual({ not: 'lost' });
+        expect(text(view)).toBe(two);
+      }
+    });
+
+    it('when a paragraph goes from the front and another is added at the back', () => {
+      const [a, b, c] = [p(t('The end came.')), p(t('The dog ran.')), p(t('The cat sat.'))];
+      const view = stand(doc(a, b, c));
+      look(view, 'The');
+      whole(view, doc(b, c, p(t('The fox hid.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      // The two paragraphs that stood are paired with themselves, and the new one is not counted until the recount.
+      expect(places(view)).toEqual([1, 15]);
+      // And where the person was in the paragraph that is now the first, they still are.
+      const second = stand(doc(a, b, c));
+      look(second, 'The');
+      second.dispatch(second.state.tr.setMeta(findKey, { current: 1 }));
+      whole(second, doc(b, c, p(t('The fox hid.'))));
+      expect(held(second)).toMatchObject({ current: 0, lost: false });
+    });
+
+    it('when one paragraph is taken out and the next is changed in the same change', () => {
+      const view = stand(doc(p(t('The end came.')), p(t('The dog ran.'))));
+      look(view, 'The');
+      whole(view, doc(p(t('The dog sat.')), p(t('The fox hid.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
+    });
+
+    it('when a paragraph is written over by another that shares its first words', () => {
+      const view = stand(doc(p(t('The end came.'))));
+      look(view, 'The');
+      whole(view, doc(p(t('The dog ran home.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+    });
+
+    it('but a letter typed in one paragraph moves nothing in it, and a paragraph put between is not an edit of any', () => {
+      const view = stand(doc(p(t('The end came.')), p(t('The dog ran.'))));
+      look(view, 'The');
+      whole(view, doc(p(t('The end came!')), p(t('The dog ran.'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toEqual([1, 16]);
+      whole(view, doc(p(t('The end came!')), p(t('Between.')), p(t('The dog ran.'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toEqual([1, 26]);
+    });
+  });
+
+  it('drops the result the person is at where a letter is put after it in whole words, and moves to no other', () => {
+    const view = stand(doc(p(t('a cat b cat c'))));
+    look(view, 'cat', { wholeWord: true });
+    expect(held(view)).toMatchObject({ current: 0 });
+    whole(view, doc(p(t('a cats b cat c'))));
+    recount(view);
+    expect(held(view).found.matches).toHaveLength(1);
+    expect(held(view)).toMatchObject({ current: -1, lost: true });
+  });
+
+  it('maps by the ends where the same letter stands either side of what was taken out', () => {
+    const tail = ' ' + 'b'.repeat(40);
+    const view = stand(doc(p(t('aaa' + tail))));
+    look(view, 'a');
+    whole(view, doc(p(t('aa' + tail))));
+    expect(places(view)).toEqual([1, 2]);
+    expect(held(view)).toMatchObject({ current: 0, lost: false });
+  });
 
   it('stay, in their places, when another writer’s change comes as a replace of the whole text', () => {
     const view = stand(doc(...porches()));
@@ -162,14 +249,93 @@ describe('the matches', () => {
     expect(held(view).found.matches[11]).toEqual(at);
   });
 
-  it('does not make a result current that appears where there was none', () => {
+  it('does not make a result current that appears where there was none, and does not say that anyone took it', () => {
     const view = stand(doc(p(t('far away'))));
     look(view, 'porch');
     whole(view, doc(p(t('far away')), p(t('a porch'))));
-    view.dispatch(view.state.tr.setMeta(findKey, { recount: {}, window: [0, 99] }));
-    expect(held(view)).toMatchObject({ current: -1, lost: true });
+    recount(view);
+    expect(held(view)).toMatchObject({ current: -1, lost: false });
     expect(held(view).found.matches).toHaveLength(1);
-    expect(replaceOne(view, 'dog')).toEqual({ not: 'lost' });
+    expect(replaceOne(view, 'dog')).toEqual({ not: 'nothing' });
+  });
+
+  describe('the person’s own typing is never blamed on another writer', () => {
+    it('in the result they are at: it is dropped quietly, and the count is of what stands', () => {
+      const view = stand(doc(...porches()));
+      look(view, 'porch');
+      const m = held(view).found.matches[0]!;
+      view.dispatch(view.state.tr.insertText('X', m.from + 2));
+      expect(held(view).lost).toBe(false);
+      recount(view);
+      expect(held(view)).toMatchObject({ current: -1, lost: false, stale: false });
+      expect(held(view).found.matches).toHaveLength(2);
+      // The same when the letter is taken out again: the result is back, and nothing is current.
+      view.dispatch(view.state.tr.delete(m.from + 2, m.from + 3));
+      recount(view);
+      expect(held(view)).toMatchObject({ current: -1, lost: false });
+      expect(held(view).found.matches).toHaveLength(3);
+      expect(replaceOne(view, 'dog')).toEqual({ not: 'nothing' });
+      // Stepping goes on from where the result stood.
+      expect(held(view).lostAt).toBe(m.from);
+    });
+
+    it('where the word is typed into the text, a result appears and none is current', () => {
+      const view = stand(doc(p(t('far away'))));
+      look(view, 'porch');
+      view.dispatch(view.state.tr.insertText('porch', 1));
+      recount(view);
+      expect(held(view)).toMatchObject({ current: -1, lost: false });
+      expect(held(view).found.matches).toHaveLength(1);
+    });
+
+    it('and neither is an undo of theirs, which the binding brings as a change of the whole text', () => {
+      const view = stand(doc(...porches()));
+      look(view, 'porch');
+      whole(view, doc(p(t('pXorch one')), ...porches().slice(1)), true);
+      recount(view);
+      expect(held(view)).toMatchObject({ current: -1, lost: false });
+    });
+  });
+
+  it('keep the result the person is at, and the others, where another writer edits twice far apart and not near them', () => {
+    const lines = ['porch one', 'porch two', 'porch three', 'porch four', 'porch five'];
+    const view = stand(doc(...lines.map((l) => p(t(l)))));
+    look(view, 'porch');
+    view.dispatch(view.state.tr.setMeta(findKey, { current: 2 }));
+    // The first paragraph is made longer and the last is changed: one change of the whole text, with three untouched
+    // paragraphs between the two edits.
+    whole(
+      view,
+      doc(p(t('A longer first line')), ...lines.slice(1, 4).map((l) => p(t(l))), p(t('last: porch 5'))),
+    );
+    expect(held(view)).toMatchObject({ current: 1, lost: false, stale: true });
+    expect(held(view).found.matches.map((m) => view.state.doc.textBetween(m.from, m.to))).toEqual([
+      'porch',
+      'porch',
+      'porch',
+    ]);
+    recount(view);
+    expect(held(view)).toMatchObject({ lost: false, stale: false });
+    expect(held(view).found.matches).toHaveLength(4);
+    // The result is the same paragraph's, one place earlier in the list than it was.
+    expect(
+      view.state.doc.textBetween(
+        held(view).found.matches[held(view).current]!.from,
+        held(view).found.matches[held(view).current]!.from + 11,
+      ),
+    ).toBe('porch three');
+  });
+
+  it('say so where another writer’s two edits take the result the person is at, and no other', () => {
+    const lines = ['porch one', 'porch two', 'porch three', 'porch four', 'porch five'];
+    const view = stand(doc(...lines.map((l) => p(t(l)))));
+    look(view, 'porch');
+    view.dispatch(view.state.tr.setMeta(findKey, { current: 4 }));
+    whole(view, doc(p(t('porch 1!')), ...lines.slice(1, 4).map((l) => p(t(l))), p(t('pXorch five'))));
+    expect(held(view)).toMatchObject({ current: -1, lost: true });
+    recount(view);
+    expect(held(view)).toMatchObject({ current: -1, lost: true });
+    expect(held(view).found.matches).toHaveLength(4);
   });
 
   it('are counted again when asked, and the count is then no longer stale', () => {

@@ -369,10 +369,10 @@ test('a pattern that would run for seconds, on a document of 200 KB, does not fr
   expect(await measure('a+a+a', true)).toBeLessThan(500);
 });
 
-test('Replace all of 9,000 results is done in under two seconds, as one step for each paragraph, and one undo takes it back', async ({
+test('Replace all of 9,000 results is done in under two seconds, and one undo takes it back', async ({
   page,
 }) => {
-  // The editor's own handling of a transaction takes time with the square of its steps: a step for each of 9,000 matches took 9 s.
+  // Written to the shared document, in one transaction of it; the editor's own, a step for each match, took 9 s.
   test.setTimeout(240_000);
   await enter(page);
   const lines = Array.from({ length: 180 }, () => 'cat '.repeat(50).trim());
@@ -404,6 +404,54 @@ test('Replace all of 9,000 results is done in under two seconds, as one step for
   await text(page).click();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(text(page).locator('p').nth(1)).toHaveText('cat '.repeat(50).trim());
+});
+
+test('Replace all keeps what another writer did between two of its matches before the two met, and one undo gives back only your own', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const id = await opened(page, ['cat one two three cat four five cat']);
+  const other = await connectAs(page.context(), id);
+  try {
+    // The other writer, offline: a copy of the document that the server has not heard from. It takes out "two",
+    // writes "NEW" there, and makes "five" bold, while Replace all runs here.
+    const away = new Y.Doc();
+    Y.applyUpdate(away, Y.encodeStateAsUpdate(other.provider.document));
+    const words = (away.getXmlFragment(FRAGMENT_NAME).get(0) as Y.XmlElement).get(0) as Y.XmlText;
+    words.delete(8, 3);
+    words.insert(8, 'NEW');
+    words.format(27, 4, { bold: {} });
+    await text(page).click();
+    await page.keyboard.press(REPLACE);
+    await field(page).fill('cat');
+    await expect(count(page)).toHaveText('1 of 3');
+    await replaceField(page).fill('dog');
+    await bar(page).getByRole('button', { name: 'Replace all' }).click();
+    await expect(text(page).locator('p').first()).toHaveText('dog one two three dog four five dog');
+    // The two meet.
+    Y.applyUpdate(
+      other.provider.document,
+      Y.encodeStateAsUpdate(away, Y.encodeStateVector(other.provider.document)),
+    );
+    await expect(text(page).locator('p').first()).toHaveText('dog one NEW three dog four five dog');
+    await expect(text(page).locator('p').first().locator('strong')).toHaveText('five');
+    const theirs = (other.provider.document.getXmlFragment(FRAGMENT_NAME).get(0) as Y.XmlElement).get(
+      0,
+    ) as Y.XmlText;
+    expect(theirs.toDelta()).toEqual([
+      { insert: 'dog one NEW three dog four ' },
+      { insert: 'five', attributes: { bold: {} } },
+      { insert: ' dog' },
+    ]);
+    // One undo takes back the replacements and none of the other writer's words.
+    await text(page).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(text(page).locator('p').first()).toHaveText('cat one NEW three cat four five cat');
+    await expect(text(page).locator('p').first().locator('strong')).toHaveText('five');
+  } finally {
+    other.close();
+  }
 });
 
 test('another writer: the count follows their text, and a replacement writes what is there and nothing else', async ({
@@ -492,6 +540,33 @@ test('another writer typing far away: the results and the count stay, and Replac
   }
 });
 
+test('another writer takes out the paragraph of the result you are at, and the next begins with the same word: it is lost, said, and not written over', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const id = await opened(page, ['cat one', 'cat two', 'far away']);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('cat');
+  await expect(count(page)).toHaveText('1 of 2');
+  await replaceField(page).fill('dog');
+  const other = await connectAs(page.context(), id);
+  try {
+    other.provider.document.getXmlFragment(FRAGMENT_NAME).delete(0, 1);
+    await expect(text(page).locator('p')).toHaveCount(2);
+    // The result is the one in the paragraph that is gone: it is lost, not moved to the next paragraph's word.
+    await expect(text(page).locator('[data-find="current"]')).toHaveCount(0);
+    await expect(bar(page).getByText(LOST)).toBeVisible();
+    await replaceField(page).press('Enter');
+    await expect(text(page).getByText('dog')).toHaveCount(0);
+    await expect(text(page)).toContainText('cat two');
+    await expect(bar(page).getByText(LOST)).toBeVisible();
+  } finally {
+    other.close();
+  }
+});
+
 test('another writer changes the result you are at: none is current, it is said, and nothing is replaced until you step to one', async ({
   page,
 }) => {
@@ -532,6 +607,103 @@ test('another writer changes the result you are at: none is current, it is said,
     await replaceField(page).press('Enter');
     await expect(text(page)).toContainText('dog');
     await expect(count(page)).toHaveText('1 of 1');
+  } finally {
+    other.close();
+  }
+});
+
+test('your own typing in the result you are at is never blamed on someone else, alone in the document', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await opened(page, ['porch one', 'two porch', 'a porch, three', 'Nothing else here.']);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(FIND);
+  await field(page).fill('porch');
+  await expect(count(page)).toHaveText('1 of 3');
+  // A letter typed into the result the person is at, with the bar open.
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('X');
+  await expect(text(page)).toContainText('poXrch one');
+  await expect(count(page)).toHaveText('2 results');
+  await page.waitForTimeout(1200);
+  await expect(text(page).locator('[data-find="current"]')).toHaveCount(0);
+  await expect(bar(page).getByText('Someone else')).toHaveCount(0);
+  await expect(heard(page)).not.toContainText('Someone else');
+  // And the letter taken out again.
+  await page.keyboard.press('Backspace');
+  await expect(text(page)).toContainText('porch one');
+  await expect(count(page)).toHaveText('3 results');
+  await page.waitForTimeout(1200);
+  await expect(bar(page).getByText('Someone else')).toHaveCount(0);
+  await expect(heard(page)).not.toContainText('Someone else');
+  // A result that the person's typing makes where there was none.
+  await field(page).fill('quartz');
+  await expect(count(page)).toHaveText('No results');
+  await caretAt(page, 3, 'end');
+  await page.keyboard.type(' quartz');
+  await expect(count(page)).toHaveText('1 result');
+  await page.waitForTimeout(1200);
+  await expect(bar(page).getByText('Someone else')).toHaveCount(0);
+  await expect(heard(page)).not.toContainText('Someone else');
+});
+
+test('another writer’s two edits far apart, with the result you are at between them: it stays, and nothing is said', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const id = await opened(page, ['porch one', 'porch two', 'porch three', 'porch four', 'porch five']);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('porch');
+  await expect(count(page)).toHaveText('1 of 5');
+  const next = bar(page).getByRole('button', { name: 'Next result' });
+  await next.click();
+  await next.click();
+  await expect(count(page)).toHaveText('3 of 5');
+  await replaceField(page).fill('dog');
+  const other = await connectAs(page.context(), id);
+  try {
+    await page.evaluate(() => {
+      const seen = { samples: 0, nothing: 0, said: 0 };
+      (window as unknown as { seen: typeof seen }).seen = seen;
+      setInterval(() => {
+        seen.samples += 1;
+        const bar = document.querySelector('[role="search"]');
+        const said = bar?.querySelector('[id$="-count"]')?.textContent ?? '';
+        // The count with no place in it, or none at all, or the sentence of a result taken: the person has lost their place.
+        if (/results?$/.test(said) || said === 'No results') seen.nothing += 1;
+        if (bar?.textContent?.includes('Someone else')) seen.said += 1;
+      }, 10);
+    });
+    const fragment = other.provider.document.getXmlFragment(FRAGMENT_NAME);
+    const inside = (n: number) => (fragment.get(n) as Y.XmlElement).get(0) as Y.XmlText;
+    // The first paragraph and the last are both changed, in one transaction, and the three between are not.
+    other.provider.document.transact(() => {
+      const first = inside(0);
+      first.delete(0, first.length);
+      first.insert(0, 'a first line');
+      const last = inside(4);
+      last.delete(0, last.length);
+      last.insert(0, 'a last line');
+    });
+    await expect(text(page)).toContainText('a last line');
+    await expect(count(page)).toHaveText('2 of 3');
+    await page.waitForTimeout(600);
+    const seen = await page.evaluate(
+      () => (window as unknown as { seen: { samples: number; nothing: number; said: number } }).seen,
+    );
+    expect(seen.samples).toBeGreaterThan(30);
+    expect(seen.nothing, 'samples with the place lost').toBe(0);
+    expect(seen.said, 'samples with the sentence of a result taken').toBe(0);
+    await expect(count(page)).toHaveText('2 of 3');
+    await expect(text(page).locator('[data-find="current"]')).toHaveText('porch');
+    await replaceField(page).press('Enter');
+    await expect(text(page)).toContainText('dog three');
   } finally {
     other.close();
   }
