@@ -1832,6 +1832,28 @@ describe('a writer in an entry whose footnote another writer deletes (FR-ED-05, 
     expect(seen[0]).toEqual(seen[1]);
   });
 
+  // (B, M2 of the confirmation): of several deleted markers, words before that are not there say nothing. The marker
+  // moved earlier to the start of its own paragraph, then deleted by the other with "XY" typed where it stood: both
+  // deleted markers say, by the words after, that it stood after "XY", and not before it.
+  it('a marker moved earlier to the start of its paragraph, then deleted with words typed there: after the words', () => {
+    const seen = [client, bare].map((second) => {
+      const [top, bottom] = pair(only, [], second);
+      const at = markerAt(bottom, A);
+      const node = bottom.doc.nodeAt(at)!;
+      bottom.write((tr) => tr.insert(1, node).delete(at + 1, at + 2));
+      exchange(top, bottom);
+      atEnd(A)(bottom);
+      top.write((tr) => tr.delete(1, 2).insertText('XY', 1));
+      exchange(top, bottom);
+      bottom.write((tr) => tr.insertText('Q'));
+      exchange(top, bottom);
+      converged(top, bottom);
+      return landed(bottom);
+    });
+    expect(seen[0]).toEqual(paragraph('XYQOne  two'));
+    expect(seen[1]).not.toEqual(seen[0]);
+  });
+
   // (B, S-1, case 5): the same earlier move, then the other writer deletes only the entry, raw in the shared
   // document, and the marker still stands in "Line 4". The marker was not deleted: the binding answers, as on main,
   // and the cursor does not go to where the marker stood before it was moved.
