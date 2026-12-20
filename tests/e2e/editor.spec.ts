@@ -2938,6 +2938,28 @@ test('an attribute outside its rule, sent by another client or pasted, becomes t
         ],
         'tall',
       ),
+      // As wide as the rules let a table be set (reviewer B of slice A4): five columns at 2000px and one open, whose
+      // least width the table's view writes (10,000 and more), and six at 2000px, whose width the library writes.
+      tableOf(
+        [
+          element(
+            'tableRow',
+            {},
+            [0, 1, 2, 3, 4, 5].map((n) => cellWith(n ? { colwidth: [2000] } : {}, `set ${n}`)),
+          ),
+        ],
+        'five set',
+      ),
+      tableOf(
+        [
+          element(
+            'tableRow',
+            {},
+            [0, 1, 2, 3, 4, 5].map((n) => cellWith({ colwidth: [2000] }, `all ${n}`)),
+          ),
+        ],
+        'all set',
+      ),
       // The largest table the schema takes: it is laid out, and the page answers.
       tableOf(
         Array.from({ length: 100 }, (_, row) =>
@@ -3041,11 +3063,14 @@ test('an attribute outside its rule, sent by another client or pasted, becomes t
     });
     expect(found.spans).toBe(1);
     expect(found.spanAttributes).toEqual([]);
-    // One for each column of each table: 1 pasted, 1 wide, 3 tall, 100 large.
-    expect(found.columns).toBe(105);
+    // One for each column of each table: 1 pasted, 1 wide, 3 tall, 6 five set, 6 all set, 100 large.
+    expect(found.columns).toBe(117);
     // …and what the library writes on the element of a block that has controls.
-    const written = /^((col|table) (min-)?width: \d{1,4}px;|[a-z]+ white-space: [a-z-]+;)$/;
+    // A plain number of pixels, of up to six digits: a table of six columns at the widest the rules allow is 12,000.
+    const written = /^((col|table) (min-)?width: \d{1,6}px;|[a-z]+ white-space: [a-z-]+;)$/;
     for (const style of found.styles) expect(style).toMatch(written);
+    expect(found.styles).toContain('table width: 12000px;');
+    expect(found.styles.some((style) => /^table min-width: 100\d\dpx;$/.test(style))).toBe(true);
     // An icon of the design package writes its size and nothing else (0.46.0, `--scale`).
     for (const style of found.icons) expect(style).toMatch(/^--ekd-icon-size: \d{1,3}px;$/);
     expect(found.lists).toEqual([

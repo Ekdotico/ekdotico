@@ -122,6 +122,52 @@ function settings(page: Page) {
   });
 }
 
+/** The first table as it is drawn: the width of each cell of its first row, and the inline styles of it and its columns. */
+function drawnTable(page: Page) {
+  return text(page)
+    .locator('table')
+    .first()
+    .evaluate((table) => ({
+      cells: [...table.querySelectorAll(':scope > tbody > tr:first-child > *')].map((each) =>
+        Math.round(each.getBoundingClientRect().width),
+      ),
+      style: table.getAttribute('style'),
+      columns: [...table.querySelectorAll(':scope > colgroup > col')].map((each) =>
+        each.getAttribute('style'),
+      ),
+    }));
+}
+
+/** The editor of a page, for what a test does at once and a person does in several presses. */
+type EditorOf = {
+  view: {
+    state: {
+      doc: {
+        descendants(each: (node: { type: { name: string } }, pos: number) => boolean): void;
+        resolve(pos: number): { before(depth: number): number; after(depth: number): number };
+      };
+      tr: { delete(from: number, to: number): unknown };
+    };
+    dispatch(tr: unknown): void;
+  };
+  setEditable(editable: boolean): void;
+  commands: { setTableLines(change: { lineStyle: string }): boolean };
+};
+
+/** The table taken out of the document in one change, wherever the cursor is. */
+function deleteTable(page: Page) {
+  return text(page).evaluate((element) => {
+    const { view } = (element as unknown as { editor: EditorOf }).editor;
+    let at = -1;
+    view.state.doc.descendants((node, pos) => {
+      if (at < 0 && node.type.name === 'table') at = pos;
+      return at < 0;
+    });
+    const inside = view.state.doc.resolve(at + 1);
+    view.dispatch(view.state.tr.delete(inside.before(1), inside.after(1)));
+  });
+}
+
 /** A second browser of the same person, on the same document. */
 async function secondBrowser(browser: Browser, page: Page, person: Person) {
   const context = await browser.newContext();
@@ -512,45 +558,73 @@ test('a drag of a row’s or a column’s edge outlasts a change from the other 
     await place(cell(page, 'a1'));
     await place(other.getByText('Before the table.'));
     await other.keyboard.press('End');
-    // Each change of the other writer arrives as one replace of the whole document (the binding's way).
+    // Each change of the other writer arrives as one replace of the whole document (the binding's way): a letter, an
+    // undo of it, and a setting of the table (reviewer B of slice A4: a row's drag under each).
     let letters = 0;
     const arrives = async () => {
       letters += 1;
       await other.keyboard.type('x');
-      await expect(page.getByText(`Before the table.${'x'.repeat(letters)}`)).toBeVisible();
+      await expect(page.getByText(`Before the table.${'x'.repeat(letters)}`, { exact: true })).toBeVisible();
     };
+    const undone = async () => {
+      await other.keyboard.press('ControlOrMeta+z');
+      letters -= 1;
+      await expect(page.getByText(`Before the table.${'x'.repeat(letters)}`, { exact: true })).toBeVisible();
+    };
+    const styles = ['dashed', 'dotted', 'double'];
+    const set = async () => {
+      const lineStyle = styles.shift()!;
+      await place(cell(other, 'c3'));
+      await text(other).evaluate(
+        (element, lineStyle) =>
+          (element as unknown as { editor: EditorOf }).editor.commands.setTableLines({ lineStyle }),
+        lineStyle,
+      );
+      await expect.poll(async () => (await settings(page)).lineStyle).toBe(lineStyle);
+      await place(other.getByText(/^Before the table\./));
+      await other.keyboard.press('End');
+    };
+    const changes: [string, () => Promise<void>][] = [
+      ['a letter', arrives],
+      ['an undo', undone],
+      ['a setting', set],
+    ];
 
-    // A row, dragged down by 40 while a letter arrives: its height is written, on that row.
-    const row = (await cell(page, 'a1').boundingBox())!;
-    await page.mouse.move(row.x + row.width / 2, row.y + row.height - 2);
-    await expect(doc.locator('tr[data-row-resize]')).toHaveCount(1);
-    await page.mouse.down();
-    await page.mouse.move(row.x + row.width / 2, row.y + row.height + 20, { steps: 3 });
-    await arrives();
-    await page.mouse.move(row.x + row.width / 2, row.y + row.height + 40, { steps: 3 });
-    await page.mouse.up();
-    await expect(doc).not.toHaveAttribute('data-row-resizing');
-    await expect
-      .poll(async () => (await settings(page)).heights[0])
-      .toBeGreaterThanOrEqual(Math.round(row.height) + 35);
+    // A row, dragged down by 40 while each change arrives: its height is written, on that row.
+    for (const [change, arrive] of changes) {
+      const row = (await cell(page, 'a1').boundingBox())!;
+      await page.mouse.move(row.x + row.width / 2, row.y + row.height - 2);
+      await expect(doc.locator('tr[data-row-resize]'), change).toHaveCount(1);
+      await page.mouse.down();
+      await page.mouse.move(row.x + row.width / 2, row.y + row.height + 20, { steps: 3 });
+      await arrive();
+      await page.mouse.move(row.x + row.width / 2, row.y + row.height + 40, { steps: 3 });
+      await page.mouse.up();
+      await expect(doc, change).not.toHaveAttribute('data-row-resizing');
+      await expect
+        .poll(async () => (await settings(page)).heights[0], { message: change })
+        .toBeGreaterThanOrEqual(Math.round(row.height) + 35);
+    }
 
-    // A column, dragged wider by 60 while a letter arrives: its width is written, and nothing is thrown.
-    for (const round of [1, 2]) {
-      const column = (await cell(page, 'a2').boundingBox())!;
+    // A column, dragged wider by 60 while each change arrives: its width is written, and nothing is thrown. Each
+    // round after the first shows the one before left no drag behind.
+    for (const [change, arrive] of changes) {
+      // Pressed on its first cell, which the rows' drags above have made tall enough to put the others out of view.
+      const column = (await cell(page, 'a1').boundingBox())!;
       await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
-      await expect(doc.locator('.column-resize-handle')).toHaveCount(3);
+      await expect(doc.locator('.column-resize-handle'), change).toHaveCount(3);
       await page.mouse.down();
       await page.mouse.move(column.x + column.width + 30, column.y + column.height / 2, { steps: 3 });
-      await arrives();
+      await arrive();
       await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 3 });
       await page.mouse.up();
-      // 62 pixels from where the press was, 2 inside the edge; the second round shows the first left no drag behind.
+      // 62 pixels from where the press was, 2 inside the edge.
       await expect
         .poll(async () => ((await settings(page)).cells.a2!.colwidth as number[] | null)?.[0] ?? 0, {
-          message: `round ${round}`,
+          message: change,
         })
         .toBeGreaterThanOrEqual(Math.round(column.width) + 57);
-      expect(((await settings(page)).cells.a2!.colwidth as number[])[0]).toBeLessThanOrEqual(
+      expect(((await settings(page)).cells.a2!.colwidth as number[])[0], change).toBeLessThanOrEqual(
         Math.round(column.width) + 67,
       );
     }
@@ -627,6 +701,124 @@ test('a drag ends with nothing written by Escape, a lost button, the window’s 
   await doc.evaluate((element) => (element as unknown as { editor: { destroy(): void } }).editor.destroy());
   await page.mouse.move(row.x + row.width / 2, row.y + row.height + 60, { steps: 3 });
   await page.mouse.up();
+  expect(thrown).toEqual([]);
+});
+
+/** A column's edge, dragged wider by 60 and let go: its width written. */
+async function widen(page: Page, name: string) {
+  const column = (await cell(page, name).boundingBox())!;
+  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
+  await expect(text(page).locator('.column-resize-handle')).toHaveCount(3);
+  await page.mouse.down();
+  await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await settings(page)).cells[name]!.colwidth).not.toBeNull();
+}
+
+/** A press on a column's edge that is held and moved by 80: what is done after it decides how it ends. */
+async function holdEdge(page: Page, name: string, button: 'left' | 'middle' | 'right' = 'left') {
+  const column = (await cell(page, name).boundingBox())!;
+  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
+  await expect(text(page).locator('.column-resize-handle')).toHaveCount(3);
+  await page.mouse.down({ button });
+  await page.mouse.move(column.x + column.width + 80, column.y + column.height / 2, { steps: 4 });
+  return column;
+}
+
+test('a middle or a right press on a column’s edge writes nothing, and a right press off an edge keeps its menu', async ({
+  page,
+}) => {
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'a1'));
+  // A width set, as reviewer B of slice A4 set one (M-1): the library's drag, started by such a press, wiped it.
+  await widen(page, 'a2');
+  const before = { written: await settings(page), drawn: await drawnTable(page) };
+  await page.evaluate(() => {
+    const menus: boolean[] = [];
+    (window as unknown as { menus: boolean[] }).menus = menus;
+    window.addEventListener('contextmenu', (event) => menus.push(event.defaultPrevented));
+  });
+  const menus = () => page.evaluate(() => (window as unknown as { menus: boolean[] }).menus);
+  for (const button of ['middle', 'right'] as const) {
+    await holdEdge(page, 'a2', button);
+    await page.mouse.move(600, 300, { steps: 4 });
+    await page.mouse.up({ button });
+    await expect.poll(async () => drawnTable(page), { message: button }).toEqual(before.drawn);
+    expect(await settings(page), button).toEqual(before.written);
+    await page.keyboard.press('Escape');
+  }
+  // Off an edge, in the middle of a cell, a right press opens the browser's menu as anywhere else.
+  const seen = (await menus()).length;
+  const inside = (await cell(page, 'b2').boundingBox())!;
+  await page.mouse.click(inside.x + inside.width / 2, inside.y + inside.height / 2, { button: 'right' });
+  await expect.poll(async () => (await menus()).slice(seen)).toEqual([false]);
+  await page.keyboard.press('Escape');
+  // And the main button still drags.
+  await widen(page, 'a1');
+});
+
+test('a column’s drag that ends with nothing written leaves the table drawn as it was, whichever way it ends', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'a1'));
+  // One column set and the others open, where the table's least width counts both (reviewer B of slice A4, S-3).
+  await widen(page, 'a2');
+  const before = { written: await settings(page), drawn: await drawnTable(page) };
+  const endings: [string, () => Promise<unknown>][] = [
+    ['Escape', () => page.keyboard.press('Escape')],
+    [
+      'a lost button',
+      () => page.evaluate(() => window.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))),
+    ],
+    ['the window’s blur', () => page.evaluate(() => window.dispatchEvent(new Event('blur')))],
+    [
+      'a cancelled pointer',
+      () => page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel'))),
+    ],
+  ];
+  for (const name of ['a2', 'b2']) {
+    for (const [ending, give] of endings) {
+      const at = `${name}, ${ending}`;
+      const column = await holdEdge(page, name);
+      await expect
+        .poll(async () => (await cell(page, name).boundingBox())!.width, { message: at })
+        .toBeGreaterThan(column.width + 40);
+      await give();
+      await page.mouse.up();
+      await expect.poll(async () => drawnTable(page), { message: at }).toEqual(before.drawn);
+      expect(await settings(page), at).toEqual(before.written);
+    }
+  }
+
+  // Writing shut off in the middle of a drag (C14): it ends with nothing written, and the table drawn as it was.
+  await holdEdge(page, 'b2');
+  await text(page).evaluate((element) =>
+    (element as unknown as { editor: EditorOf }).editor.setEditable(false),
+  );
+  await page.mouse.move(700, 300, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(async () => drawnTable(page)).toEqual(before.drawn);
+  expect(await settings(page)).toEqual(before.written);
+  await text(page).evaluate((element) =>
+    (element as unknown as { editor: EditorOf }).editor.setEditable(true),
+  );
+
+  // The table taken out in the middle of a drag (C12): the drag ends, nothing is thrown, and the editor goes on.
+  const thrown: string[] = [];
+  page.on('pageerror', (error) => thrown.push(error.message));
+  await holdEdge(page, 'a2');
+  await deleteTable(page);
+  await expect(text(page).locator('table')).toHaveCount(0);
+  await page.mouse.move(700, 300, { steps: 3 });
+  await page.mouse.up();
+  await place(text(page).getByText('Before the table.'));
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Still written.');
+  await expect(text(page).getByText('Before the table. Still written.')).toBeVisible();
   expect(thrown).toEqual([]);
 });
 

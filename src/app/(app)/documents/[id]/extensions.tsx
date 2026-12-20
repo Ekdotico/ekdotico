@@ -37,7 +37,7 @@ import Collaboration from '@tiptap/extension-collaboration';
 import Link from '@tiptap/extension-link';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
-import { Table, TableCell, TableHeader, TableRow, TableView } from '@tiptap/extension-table';
+import { Table, TableCell, TableHeader, TableRow, TableView, updateColumns } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { Fragment, type Node as PMNode, type NodeType, type Schema } from '@tiptap/pm/model';
 import { GapCursor } from '@tiptap/pm/gapcursor';
@@ -683,7 +683,7 @@ export const COLUMN_WIDTH_LEAST = 48;
  * ponytail: 3em is read from the table's font size when the table changes or enters the page, so a text size changed
  * later is caught at the table's next change; a watch on the font size if that ever matters.
  */
-/** Each table's view by its wrapper, for a drag that draws the table itself to give it back its least width. */
+/** Each table's view by its wrapper, for a drag, which draws the table itself, to have it drawn again at its end. */
 const TABLE_VIEWS = new WeakMap<HTMLElement, FlooredTableView>();
 
 export class FlooredTableView extends TableView {
@@ -699,7 +699,13 @@ export class FlooredTableView extends TableView {
     return true;
   }
 
-  floor() {
+  /** The columns and the table drawn as the document has them, whatever was drawn before (a drag's drawing). */
+  redraw() {
+    updateColumns(this.node, this.colgroup, this.table, this.cellMinWidth);
+    this.floor();
+  }
+
+  private floor() {
     let given = 0;
     let open = 0;
     let col = this.colgroup.firstElementChild as HTMLElement | null;
@@ -1210,8 +1216,9 @@ function bordersDragged(): Plugin {
       }
       view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setDragging: { startX, startWidth } }));
     };
-    // The column drawn at a width, or as the document has it: as the library's own drag draws it.
-    const draw = (pos: number, drawn?: number) => {
+    // The column drawn at the width of the drag, as the library's own drag draws it; at its end the table's view
+    // draws the whole table again.
+    const draw = (pos: number, drawn: number) => {
       const $cell = view.state.doc.resolve(pos);
       const table = $cell.node(-1);
       const dom = element.closest('table');
@@ -1245,11 +1252,10 @@ function bordersDragged(): Plugin {
         if (write && pos !== null && view.editable) columnDragged(tr, pos, startWidth, width);
         view.dispatch(tr);
         if (pos === null) return;
-        // As the document has it; then the table's least width as its view writes it, which the library's drawing
-        // replaces with its own.
-        draw(pos);
+        // The table drawn as the document has it, written or not: a drag that ends with nothing written leaves no
+        // change for the view to draw, and the drawing of the drag stood (reviewer B of slice A4, S-3).
         const wrap = (element.closest('table') as HTMLElement | null)?.parentElement;
-        if (wrap) TABLE_VIEWS.get(wrap)?.floor();
+        if (wrap) TABLE_VIEWS.get(wrap)?.redraw();
       },
     });
     return true;
@@ -1307,16 +1313,23 @@ function bordersDragged(): Plugin {
             view.dispatch(view.state.tr.setMeta(key, null).setMeta('addToHistory', false));
           return false;
         },
-        // Before `columnResizing`'s own (this plugin stands first, tests/unit/table-settings.test.ts), so that its
-        // drag, which writes widths the rules refuse and is lost to the other writer's changes, never starts.
+        // Before `columnResizing`'s own (this plugin stands first, tests/unit/table-settings.test.ts). On a column's
+        // edge every press is taken here, whatever its button, and only the main button's starts a drag: the
+        // library's own drag, which writes widths the rules refuse and is lost to the other writer's changes, starts
+        // on any button (its handler reads none), and a middle or right press, or a pen's barrel button, wiped the
+        // width (reviewer B of slice A4, M-1). Where the editor cannot be written in, the library's drag does not
+        // start either.
         mousedown(view, event) {
-          if (!view.editable || event.button !== 0 || drag) return false;
+          if (!view.editable || drag) return false;
           const column = columnResizingPluginKey.getState(view.state);
           if (column && column.activeHandle > -1 && !column.dragging) {
-            if (!dragColumn(view, event, column.activeHandle)) return false;
-            event.preventDefault();
+            if (event.button === 0) dragColumn(view, event, column.activeHandle);
+            // Not the browser's either: a middle press would paste or scroll there. A right press keeps its context
+            // menu.
+            if (event.button !== 2) event.preventDefault();
             return true;
           }
+          if (event.button !== 0) return false;
           const over = rowAt(view, event);
           if (!over) {
             showHint(null);
