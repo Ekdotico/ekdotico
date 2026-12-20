@@ -92,9 +92,15 @@ function entryHolding(selection: Selection): string | null {
  * end. Not its place among the paragraph's children: another writer's binding writes a marker's deletion by
  * joining the text after it to the text before it, so nothing stands where the marker did. Only the elements that
  * stand are searched, so a marker whose paragraph is deleted has no place.
+ *
+ * A deleted marker of the footnote can also be one deleted at any earlier time and kept: this writer's undo keeps
+ * what this writer deleted, such as a marker they moved. So there is no place where a marker of the footnote still
+ * stands in the text the binding made (it was moved, or only its entry deleted), and where more than one deleted
+ * marker is found, only the one whose paragraph's words say the marker stood there, and none where that is not one.
  */
 function placeOfMarker(binding: ProsemirrorBinding, id: string, then: PMNode, made: PMNode): number | null {
-  const find = (type: Y.XmlElement | Y.XmlFragment): Y.Item | null => {
+  const found: Y.Item[] = [];
+  const find = (type: Y.XmlElement | Y.XmlFragment) => {
     for (let item = type._start; item; item = item.right) {
       if (!(item.content instanceof Y.ContentType)) continue;
       const inner = item.content.type;
@@ -102,36 +108,41 @@ function placeOfMarker(binding: ProsemirrorBinding, id: string, then: PMNode, ma
       if (item.deleted) {
         // A deleted element's attributes are deleted with it, so they are read from their items.
         const named = inner._map.get('id')?.content.getContent()[0] as unknown;
-        if (inner.nodeName === MARKER && named === id) return item;
-      } else {
-        const deeper = find(inner);
-        if (deeper) return deeper;
-      }
+        if (inner.nodeName === MARKER && named === id) found.push(item);
+      } else find(inner);
     }
-    return null;
   };
-  const item = find(binding.type);
-  if (!item) return null;
+  find(binding.type);
+  if (found.length === 0) return null;
   let stood: ResolvedPos | null = null;
+  let stands = false;
   then.descendants((node, pos) => {
     if (!stood && node.type.name === MARKER && node.attrs.id === id) stood = then.resolve(pos);
     return !stood;
   });
-  const paragraph = Y.createRelativePositionFromTypeIndex(item.parent as Y.XmlElement, 0);
-  const start = relativePositionToAbsolutePosition(binding.doc, binding.type, paragraph, binding.mapping);
-  if (!stood || start === null || start > made.content.size) return null;
+  made.descendants((node) => {
+    if (node.type.name === MARKER && node.attrs.id === id) stands = true;
+    return !stands;
+  });
+  if (!stood || stands) return null;
   // The words of a paragraph, each inline node that is no text (a marker) one character, as positions count it.
   const words = (node: PMNode, from = 0, to = node.content.size) => node.textBetween(from, to, '', '￼');
   const was = (stood as ResolvedPos).parent;
   const offset = (stood as ResolvedPos).parentOffset;
-  const [before, after, now] = [
-    words(was, 0, offset),
-    words(was, offset + 1),
-    words(made.resolve(start).parent),
-  ];
-  if (now.startsWith(before)) return start + before.length;
-  if (now.endsWith(after)) return start + now.length - after.length;
-  return start + Math.min(before.length, now.length);
+  const [before, after] = [words(was, 0, offset), words(was, offset + 1)];
+  // Of more than one, words that are not there say nothing: every paragraph begins and ends with none.
+  const one = found.length === 1;
+  const places = new Set<number>();
+  for (const item of found) {
+    const paragraph = Y.createRelativePositionFromTypeIndex(item.parent as Y.XmlElement, 0);
+    const start = relativePositionToAbsolutePosition(binding.doc, binding.type, paragraph, binding.mapping);
+    if (start === null || start > made.content.size) continue;
+    const now = words(made.resolve(start).parent);
+    if (now.startsWith(before) && (one || before)) places.add(start + before.length);
+    else if (now.endsWith(after) && (one || after)) places.add(start + now.length - after.length);
+    else if (one) places.add(start + Math.min(before.length, now.length));
+  }
+  return places.size === 1 ? [...places][0]! : null;
 }
 
 /** A gap in a node that holds nothing, such as a list of footnotes emptied and kept: nothing is drawn there. */

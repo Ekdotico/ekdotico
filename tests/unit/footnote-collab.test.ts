@@ -1726,6 +1726,135 @@ describe('a writer in an entry whose footnote another writer deletes (FR-ED-05, 
     });
     expect(seen).toEqual([paragraph('OneQ two'), paragraph('Line 4Q')]);
   });
+
+  // The review of #204 (B, K2): words typed where the marker stood, by the change that deleted it. The cursor goes
+  // after the words that were before the marker, which are still there, and before the words typed.
+  it('the marker deleted and words typed where it stood: the cursor goes after the words before it', () => {
+    const change = (top: Client) => {
+      const at = markerAt(top, A);
+      top.write((tr) => tr.delete(at, at + 1).insertText('XY', at));
+    };
+    expect(run(only, A, atEnd(A), change).landed).toEqual(paragraph('One QXY two'));
+  });
+
+  // (B, K4): neither the words before the marker nor those after it are still there, and the paragraph comes back
+  // longer: the cursor goes as far in as the marker stood, and not to the end.
+  it('the marker deleted with the words on both sides changed: the cursor goes as far in as it stood', () => {
+    const change = (top: Client) => {
+      const size = top.doc.firstChild!.content.size;
+      top.write((tr) => tr.replaceWith(1, 1 + size, top.editor.schema.text('Xne  twX and more')));
+    };
+    expect(run(only, A, atEnd(A), change).landed).toEqual(paragraph('Xne Q twX and more'));
+  });
+
+  // (B, K8): a list of footnotes above the marker's paragraph, whose entry this writer's repair takes out in a
+  // later round: the place where the marker stood moves up with it.
+  it('a list above the marker’s paragraph, its entry taken out by this writer’s repair: the cursor goes where the marker stood', () => {
+    const above = [p(text('Line 0')), list(entry(B, text('Bb'))), p(text('One '), marker(B), text(' two'))];
+    const markerOnlyIn = (top: Client) =>
+      Y.transact(top.document, () => {
+        const paragraph = top.document.getXmlFragment('default').get(2) as Y.XmlElement;
+        const at = paragraph
+          .toArray()
+          .findIndex((each) => each instanceof Y.XmlElement && each.getAttribute('id') === B);
+        expect(at).toBeGreaterThanOrEqual(0);
+        paragraph.delete(at, 1);
+      });
+    expect(run(above, B, atEnd(B), markerOnlyIn).landed).toEqual(paragraph('One Q two'));
+  });
+
+  // (B, K10): a selection from the text into the entry is no writer's place in one footnote: the binding answers.
+  it('a selection from the text into the entry, its footnote deleted: the binding answers, as on main', () => {
+    const fromText = (made: Client) => {
+      const held = entryOf(made.doc, B)!;
+      made.editor.commands.setTextSelection({ from: 3, to: held.pos + 2 });
+    };
+    const seen = [client, bare].map((second) => {
+      const [top, bottom] = pair(three, [], second);
+      fromText(bottom);
+      deleted(B)(top);
+      exchange(top, bottom);
+      return where(bottom);
+    });
+    expect(seen[0]).toEqual(seen[1]);
+  });
+
+  /** This writer moves a footnote's marker to the end of "Line 4" in one change of their own: the old one is kept. */
+  const movedByThisWriter = (made: Client, id: string) => {
+    const at = markerAt(made, id);
+    const node = made.doc.nodeAt(at)!;
+    let end = -1;
+    made.doc.forEach((block, pos) => {
+      if (block.textContent === 'Line 4') end = pos + block.nodeSize - 1;
+    });
+    made.write((tr) => tr.insert(end, node).delete(at, at + 1));
+  };
+
+  // (B, S-1): this writer's own undo keeps the marker they moved, deleted where it stood before. When the other writer
+  // deletes the footnote, the cursor goes where the marker last stood, not where it stood before it was moved.
+  it('a marker this writer moved earlier, then deleted by the other: the cursor goes where it last stood', () => {
+    const seen = [client, bare].map((second) => {
+      const [top, bottom] = pair(three, [], second);
+      movedByThisWriter(bottom, A);
+      exchange(top, bottom);
+      atEnd(A)(bottom);
+      deleted(A)(top);
+      exchange(top, bottom);
+      bottom.write((tr) => tr.insertText('Q'));
+      exchange(top, bottom);
+      converged(top, bottom);
+      return landed(bottom);
+    });
+    expect(seen[0]).toEqual(paragraph('Line 4Q'));
+    expect(seen[1]).not.toEqual(seen[0]);
+  });
+
+  // (B, S-1): the marker moved by this writer to a paragraph that begins with the same words as the one it left, so
+  // that both deleted markers' paragraphs say it stood there. Which is not known: the binding answers, as on main.
+  it('a marker moved earlier to a paragraph of the same first words, then deleted by the other: the binding answers', () => {
+    const alike = [
+      p(text('One '), marker(A), text(' two '), marker(B), text(' three')),
+      p(text('One more')),
+      list(entry(A, text('Aa')), entry(B, text('Bb'))),
+    ];
+    const seen = [client, bare].map((second) => {
+      const [top, bottom] = pair(alike, [], second);
+      const at = markerAt(bottom, A);
+      const node = bottom.doc.nodeAt(at)!;
+      const into = bottom.doc.child(0).nodeSize + 1 + 'One '.length;
+      bottom.write((tr) => tr.insert(into, node).delete(at, at + 1));
+      exchange(top, bottom);
+      atEnd(A)(bottom);
+      deleted(A)(top);
+      exchange(top, bottom);
+      return where(bottom);
+    });
+    expect(seen[0]).toEqual(seen[1]);
+  });
+
+  // (B, S-1, case 5): the same earlier move, then the other writer deletes only the entry, raw in the shared
+  // document, and the marker still stands in "Line 4". The marker was not deleted: the binding answers, as on main,
+  // and the cursor does not go to where the marker stood before it was moved.
+  it('a marker this writer moved earlier, its entry alone deleted by the other: the binding answers, as on main', () => {
+    const entryOnly = (top: Client) =>
+      Y.transact(top.document, () => {
+        const body = top.document.getXmlFragment('default');
+        const notes = body.get(body.length - 1) as Y.XmlElement;
+        const at = notes.toArray().findIndex((each) => (each as Y.XmlElement).getAttribute('id') === A);
+        notes.delete(at, 1);
+      });
+    const seen = [client, bare].map((second) => {
+      const [top, bottom] = pair(three, [], second);
+      movedByThisWriter(bottom, A);
+      exchange(top, bottom);
+      atEnd(A)(bottom);
+      entryOnly(top);
+      exchange(top, bottom);
+      return where(bottom);
+    });
+    expect(seen[0]).toEqual(seen[1]);
+    expect(seen[0]!.head[1]).not.toMatch(/^One /);
+  });
 });
 
 describe('undo (FR-ED-16)', () => {

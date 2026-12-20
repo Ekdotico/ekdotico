@@ -1963,6 +1963,74 @@ test('a link of the contents list leads to its section, and the notice stays whi
   await context.close();
 });
 
+// A writer types in an entry, and another writer deletes that footnote. The binding cannot put the cursor back in
+// an entry that is gone, and its guess took it to the end of the entry before, where the next letter went into a
+// footnote that was not the writer's. It goes where the marker stood (the owner's decision of 20 December 2026).
+test('a writer typing in an entry whose footnote another writer deletes: the next letter goes where the marker stood', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  await page.evaluate(
+    (body) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content: body });
+    },
+    [
+      { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+      { type: 'paragraph', content: [words('Line 1')] },
+      {
+        type: 'footnotes',
+        content: [
+          { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+          { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+        ],
+      },
+    ],
+  );
+  await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
+  await cursorAfter(page, 'Bb');
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.type('x');
+  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+  await other.evaluate((id) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (
+                node: { type: { name: string }; attrs: { id?: string }; nodeSize: number },
+                pos: number,
+              ) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    let at = -1;
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'footnoteReference' && node.attrs.id === id) at = pos;
+    });
+    view.editor.commands.deleteRange({ from: at, to: at + 1 });
+  }, b);
+  await expect(entries(page)).toHaveCount(1);
+  await page.keyboard.type('Q');
+  await caretRead(page);
+  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+  expect(await landed(page, 'Q')).toEqual(['doc > paragraph: One  two Q three']);
+  await context.close();
+});
+
 /** The whole document as the editor holds it: the same in both writers once a change has reached the other. */
 const documentOf = (page: Page) =>
   page.evaluate(() =>
@@ -2141,73 +2209,5 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
   await caretRead(page);
   await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
   expect(await landed(page, 'Q')).toEqual(['doc > paragraph: Line 3Q']);
-  await context.close();
-});
-
-// A writer types in an entry, and another writer deletes that footnote. The binding cannot put the cursor back in
-// an entry that is gone, and its guess took it to the end of the entry before, where the next letter went into a
-// footnote that was not the writer's. It goes where the marker stood (the owner's decision of 20 December 2026).
-test('a writer typing in an entry whose footnote another writer deletes: the next letter goes where the marker stood', async ({
-  page,
-  browser,
-}) => {
-  test.slow();
-  const person = await enter(page);
-  await openNew(page);
-  const { context, other } = await joined(browser, page, person);
-  const words = (said: string) => ({ type: 'text', text: said });
-  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
-  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
-  await page.evaluate(
-    (body) => {
-      const view = document.querySelector('[role="textbox"]') as unknown as {
-        editor: { commands: { setContent(content: unknown): boolean } };
-      };
-      view.editor.commands.setContent({ type: 'doc', content: body });
-    },
-    [
-      { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
-      { type: 'paragraph', content: [words('Line 1')] },
-      {
-        type: 'footnotes',
-        content: [
-          { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
-          { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
-        ],
-      },
-    ],
-  );
-  await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
-  await cursorAfter(page, 'Bb');
-  await expect(text(page)).toBeFocused();
-  await page.keyboard.type('x');
-  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
-  await other.evaluate((id) => {
-    const view = document.querySelector('[role="textbox"]') as unknown as {
-      editor: {
-        commands: { deleteRange(range: { from: number; to: number }): boolean };
-        state: {
-          doc: {
-            descendants(
-              visit: (
-                node: { type: { name: string }; attrs: { id?: string }; nodeSize: number },
-                pos: number,
-              ) => void,
-            ): void;
-          };
-        };
-      };
-    };
-    let at = -1;
-    view.editor.state.doc.descendants((node, pos) => {
-      if (node.type.name === 'footnoteReference' && node.attrs.id === id) at = pos;
-    });
-    view.editor.commands.deleteRange({ from: at, to: at + 1 });
-  }, b);
-  await expect(entries(page)).toHaveCount(1);
-  await page.keyboard.type('Q');
-  await caretRead(page);
-  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
-  expect(await landed(page, 'Q')).toEqual(['doc > paragraph: One  two Q three']);
   await context.close();
 });
