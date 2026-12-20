@@ -100,7 +100,7 @@ export const TABLE_TOOLBAR_TEXT = {
   columnWidth: 'Column width',
   columnHint: `In pixels, from ${COLUMN_WIDTH_LEAST} to ${WIDTH_MOST}. Leave it empty to share the table’s width.`,
   columnRule: `Enter a whole number from ${COLUMN_WIDTH_LEAST} to ${WIDTH_MOST}, or leave the field empty.`,
-  sizeFault: 'The size was not set, because a value does not meet the rule.',
+  sizeFault: 'The size was not set. Each value must be a whole number in its range, or empty.',
   save: 'Save',
   cancel: 'Cancel',
 } as const;
@@ -331,9 +331,10 @@ export const TableToolbar = memo(function TableToolbar({
   // FR-ED-18: the dialog does not outlast the editing it belongs to.
   if (!table && open) setSizing(0);
 
-  // On the block's top edge, over the row of its own controls (the Table menu), which it must not cover, at the
-  // table's start, and inside the surface at any width; again when the table, the surface (a block above may move
-  // it) or the row changes size, when the table moves in the document, and when the window changes size.
+  // In the row of the block's own controls, after the Table menu, where it has the room: it covers no text there,
+  // as /4's, which stands in the gap above its table, covers none. Where it has not, on the block's top edge, over
+  // that row and at the table's start, inside the surface. Again when the table, the surface (a block above may
+  // move it) or the toolbar changes size, when the table moves in the document, and when the window changes size.
   useLayoutEffect(() => {
     if (!shown || !table) return;
     const own = editor.view.nodeDOM(table.pos);
@@ -342,10 +343,31 @@ export const TableToolbar = memo(function TableToolbar({
       const box = surface.current?.getBoundingClientRect();
       const row = rowRef.current;
       if (!box || !row || !element?.isConnected || !(own instanceof HTMLElement)) return;
-      const drawn = own.getBoundingClientRect();
-      const start = (element.parentElement ?? element).getBoundingClientRect().left;
-      const room = box.width - row.offsetWidth;
-      const next = { top: drawn.top - box.top, left: Math.max(0, Math.min(start - box.left, room)) };
+      // The toolbar is lifted by its own height and a gap (editor.module.css, `.toolbar`): `top` is where it ends.
+      const gap = parseFloat(getComputedStyle(row).marginBlockEnd) || 0;
+      // The block's own row comes before its table's content, and so before the rows of any table in its cells.
+      const controls = own.querySelector('[data-block-controls]');
+      const menu = controls?.querySelector('button')?.getBoundingClientRect();
+      const lane = controls?.getBoundingClientRect();
+      let next: { top: number; left: number };
+      if (
+        menu &&
+        lane &&
+        menu.right + gap + row.offsetWidth <= lane.right &&
+        row.offsetHeight <= lane.height + 2 * gap
+      ) {
+        // Beside the menu, centred on its row; a bar taller than the row (where controls are larger, under 760px of
+        // window) stands into the gap above and below it, by less than a gap.
+        next = {
+          top: lane.top - box.top + (lane.height + row.offsetHeight) / 2 + gap,
+          left: menu.right + gap - box.left,
+        };
+      } else {
+        const drawn = own.getBoundingClientRect();
+        const start = (element.parentElement ?? element).getBoundingClientRect().left;
+        const room = box.width - row.offsetWidth;
+        next = { top: drawn.top - box.top, left: Math.max(0, Math.min(start - box.left, room)) };
+      }
       setPlace((last) => (last?.top === next.top && last.left === next.left ? last : next));
     };
     put();

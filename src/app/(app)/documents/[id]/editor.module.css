@@ -217,13 +217,18 @@
     margin-block-start: var(--sp-0);
   }
 
+  /* With the controls over the text (from .toolbar on): the toolbars (the selection's and the table's), a block's own
+     row (its menu), and the hint beside a dragged edge. On paper they would stand over a line, with a shadow. */
   .working > .people,
   .working > .workingEnd,
   .hint,
   .reader,
   .tip,
   .wayBack,
-  .picker {
+  .picker,
+  .toolbar,
+  .controls,
+  .resizeHint {
     display: none;
   }
 }

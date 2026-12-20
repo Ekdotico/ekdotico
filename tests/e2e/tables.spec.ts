@@ -141,10 +141,21 @@ test('the toolbar stands over the table that holds the cursor, and each of its c
   for (const name of BUTTONS) await expect(tool(page, name)).toBeVisible();
   await expect(toolbar(page).getByRole('combobox', { name: 'Top and bottom rules' })).toBeVisible();
   await expect(toolbar(page).getByRole('combobox', { name: 'Line style' })).toBeVisible();
-  // Above the block, over neither the table nor the row of its own controls, whose menu a press still reaches.
+  // In the row of the block's own controls, after the menu, which a press still reaches: over no text, neither the
+  // line above nor the table (reviewer A of slice A4, A4; it stood over the line above).
   const menu = figure.locator(':scope > [data-block-controls]').getByRole('button', { name: 'Table' });
-  const [row, controls] = await Promise.all([toolbar(page).boundingBox(), menu.boundingBox()]);
-  expect(row!.y + row!.height).toBeLessThanOrEqual(controls!.y + 1);
+  await toolbar(page).evaluate((element) =>
+    Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+  );
+  const [row, controls, above, grid] = await Promise.all([
+    toolbar(page).boundingBox(),
+    menu.boundingBox(),
+    doc.getByText('Before the table.').boundingBox(),
+    figure.locator('table').boundingBox(),
+  ]);
+  expect(row!.x).toBeGreaterThanOrEqual(controls!.x + controls!.width);
+  expect(row!.y).toBeGreaterThanOrEqual(above!.y + above!.height);
+  expect(row!.y + row!.height).toBeLessThanOrEqual(grid!.y);
   await menu.click({ timeout: 5000 });
   await expect(page.getByRole('menuitem', { name: 'Add row above' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -267,7 +278,9 @@ test('the toolbar stands over the table that holds the cursor, and each of its c
     /Enter a whole number from 20 to 2000, or leave the field empty\./,
   );
   await expect(
-    sizeDialog(page).getByText('The size was not set, because a value does not meet the rule.'),
+    sizeDialog(page).getByText(
+      'The size was not set. Each value must be a whole number in its range, or empty.',
+    ),
   ).toBeVisible();
   expect((await settings(page)).cells.a2!.colwidth).toBeNull();
   await sizeDialog(page).getByLabel('Row height').fill('64');
@@ -303,6 +316,72 @@ test('the toolbar stands over the table that holds the cursor, and each of its c
   await expect.poll(() => held(doc.getByText('Before the table.'))).toBe(true);
   await expect(toolbar(page)).toHaveCount(0);
   await expect(doc.locator('[data-table-current]')).toHaveCount(0);
+});
+
+test('Alt+F10 after a press shows the focus ring at once, at the formatting toolbar and at the table’s', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  // From a page just loaded, where a press is all the person has done: the browser does not count Alt+F10 as the
+  // keyboard's, and drew no ring until the first arrow (reviewer A of slice A4, A1; on main too).
+  const fresh = async () => {
+    await page.reload();
+    await expect(status(page, 'In sync')).toBeVisible();
+  };
+  const ringed = async (control: Locator) => {
+    await expect(control).toBeFocused();
+    await expect(control).toHaveCSS('outline-style', 'solid');
+    expect(await control.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+  };
+  await fresh();
+  await doc.getByText('Before the table.').dblclick();
+  await expect(formatting(page)).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await ringed(formatting(page).getByRole('button', { name: 'Bold' }));
+  await fresh();
+  await place(cell(page, 'b2'));
+  await expect(toolbar(page)).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await ringed(tool(page, 'Add row above'));
+});
+
+test('printed with the cursor in a table, the page draws none of the controls over the text', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'b2'));
+  await expect(toolbar(page)).toBeVisible();
+  // The toolbar, the table's own row of controls (its menu), and the selection's toolbar (shown over a word):
+  // whether each is drawn, a parent with no display counted.
+  const drawn = () =>
+    page.evaluate(() =>
+      [
+        '[role="toolbar"][aria-label^="Table"]',
+        '.ekd-table > [data-block-controls]',
+        '[role="toolbar"][aria-label="Formatting"]',
+      ].map((selector) => document.querySelector(selector)?.checkVisibility() ?? 'absent'),
+    );
+  expect((await drawn()).slice(0, 2)).toEqual([true, true]);
+  await page.emulateMedia({ media: 'print' });
+  expect((await drawn()).slice(0, 2)).toEqual([false, false]);
+  await page.emulateMedia({ media: 'screen' });
+  await text(page).evaluate((element) =>
+    (element as unknown as { editor: { commands: { focus(at: string): void } } }).editor.commands.focus(
+      'start',
+    ),
+  );
+  await expect(toolbar(page)).toHaveCount(0);
+  await text(page).getByText('Before the table.').dblclick();
+  await expect(formatting(page)).toBeVisible();
+  expect((await drawn())[2]).toBe(true);
+  await page.emulateMedia({ media: 'print' });
+  expect((await drawn())[2]).toBe(false);
+  await page.emulateMedia({ media: 'screen' });
 });
 
 test('by the keyboard alone: Alt+F10 to the toolbar, the arrows along it, its lists and its field, Escape back', async ({
@@ -656,6 +735,42 @@ test('a table that is only read is shown as set, offers no control, and is a nam
   await place(cell(page, 'b2'));
   await expect(toolbar(page)).toBeVisible();
   await expect(doc.locator('[role="region"]')).toHaveCount(0);
+});
+
+test('at 320 CSS pixels with text at 200%, a column given a width leaves the others 3em at least, and the table scrolls', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('html { font-size: 200%; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  await place(cell(page, 'a1'));
+  // The first column 200px wide, as the Size dialog sets it.
+  expect(
+    await text(page).evaluate((element) =>
+      (
+        element as unknown as { editor: { commands: { setColumnWidth(width: number): boolean } } }
+      ).editor.commands.setColumnWidth(200),
+    ),
+  ).toBe(true);
+  const table = text(page).locator('table');
+  await expect(table).toHaveCSS('table-layout', 'fixed');
+  const em = await table.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+  await expect.poll(async () => (await cell(page, 'a1').boundingBox())!.width).toBeCloseTo(200, 0);
+  // Each other column at the design package's least cell (3em), not at the 48px least of a drag: before, 48px each.
+  for (const name of ['b1', 'c1'])
+    expect((await cell(page, name).boundingBox())!.width).toBeGreaterThanOrEqual(3 * em - 1);
+  // Wider than its wrapper, which scrolls.
+  expect(
+    await table.evaluate(
+      (element) => element.parentElement!.scrollWidth > element.parentElement!.clientWidth,
+    ),
+  ).toBe(true);
 });
 
 test('at 320 CSS pixels with text at 200% the toolbar shows a category at a time, inside the window', async ({

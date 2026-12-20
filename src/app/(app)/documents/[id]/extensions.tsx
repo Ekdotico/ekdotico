@@ -37,7 +37,7 @@ import Collaboration from '@tiptap/extension-collaboration';
 import Link from '@tiptap/extension-link';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { Table, TableCell, TableHeader, TableRow, TableView } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { Fragment, type Node as PMNode, type NodeType, type Schema } from '@tiptap/pm/model';
 import { GapCursor } from '@tiptap/pm/gapcursor';
@@ -667,6 +667,43 @@ const TableCaption = Node.create({
 export const ROW_HEIGHT_LEAST = 20;
 /** The least a column is set to by a drag or a field, in CSS pixels: /4's `cellMinWidth`. */
 export const COLUMN_WIDTH_LEAST = 48;
+
+/**
+ * The table's view, whose least width keeps each column without a width at the floor a cell has in the design
+ * package (3em, "the least a column is squeezed to before the wrapper scrolls"), and not at 48px. A column given a
+ * width makes the table's layout fixed (Domico), which shares what is left among the others and does not heed a
+ * cell's own least width: at 320px with text at 200%, a 200px column left the others 48px, a word a line high
+ * (reviewer A of slice A4, A3). With the floor the table is wider, and its wrapper scrolls, as a table does there
+ * (WCAG 1.4.10).
+ */
+export class FlooredTableView extends TableView {
+  constructor(...args: ConstructorParameters<typeof TableView>) {
+    super(...args);
+    this.floor();
+  }
+
+  override update(node: PMNode) {
+    if (!super.update(node)) return false;
+    this.floor();
+    return true;
+  }
+
+  private floor() {
+    // Set only while some column has no width: the library's `min-width` in pixels, which this replaces.
+    if (!this.table.style.minWidth) return;
+    let given = 0;
+    let open = 0;
+    this.node.firstChild?.forEach((cell) => {
+      const widths = cell.attrs.colwidth as (number | null)[] | null;
+      for (let j = 0; j < (cell.attrs.colspan as number); j += 1) {
+        const width = widths?.[j];
+        if (width) given += width;
+        else open += 1;
+      }
+    });
+    if (open) this.table.style.minWidth = `calc(${given}px + ${open} * max(${COLUMN_WIDTH_LEAST}px, 3em))`;
+  }
+}
 
 /** The innermost table block round the selection, the caption counted as inside it; null outside one. */
 export function tableBlockAround(state: EditorState): { pos: number; node: PMNode } | null {
@@ -2485,7 +2522,7 @@ export function extensions(
       },
       // A column's width by dragging its border (/4's; register D647): prosemirror-tables' `columnResizing`, which
       // acts only while the document can be edited. The least width is /4's.
-    }).configure({ resizable: true, cellMinWidth: COLUMN_WIDTH_LEAST }),
+    }).configure({ resizable: true, cellMinWidth: COLUMN_WIDTH_LEAST, View: FlooredTableView }),
     TableRow.extend({
       content: `(tableCell | tableHeader){0,${TABLE_MOST}}`,
       // A row's height (row v4-table-lines), drawn as the widths of the columns are, in a `style`

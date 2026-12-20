@@ -319,7 +319,9 @@ function Text({
         const first =
           controls?.querySelector<HTMLElement>('input:checked') ?? (controls && tabbableWithin(controls)[0]);
         if (!first) return false;
-        first.focus();
+        // Drawn with its ring on arrival (WCAG 2.4.7): a browser does not count a key held with Alt as the keyboard's,
+        // so after a press in the text the ring would wait for the first arrow.
+        first.focus({ focusVisible: true });
         return true;
       },
     },

@@ -465,7 +465,7 @@ describe('the words', () => {
       columnWidth: 'Column width',
       columnHint: 'In pixels, from 48 to 2000. Leave it empty to share the table’s width.',
       columnRule: 'Enter a whole number from 48 to 2000, or leave the field empty.',
-      sizeFault: 'The size was not set, because a value does not meet the rule.',
+      sizeFault: 'The size was not set. Each value must be a whole number in its range, or empty.',
       save: 'Save',
       cancel: 'Cancel',
     });
