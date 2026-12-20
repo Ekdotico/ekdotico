@@ -51,6 +51,16 @@ const SAID_AFTER_MS = 700;
 /** The longest query that a selection fills in: a sentence, not a page. */
 const PICKED_MOST = 200;
 
+/** A window this short, in CSS pixels, has no room for the bar's rows side by side: a page at 400% zoom is 256 or less. */
+const SHORT_WINDOW = '(max-height: 480px)';
+
+/** Focuses a control of the bar and brings it into the bar's own window, which scrolls in a short window and which WebKit does not follow for `focus()`. */
+function focusIn(element: HTMLElement | null | undefined) {
+  if (!element) return;
+  element.focus();
+  element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 /** Sent from the button in the row, which stands in the page and not in the text. */
 const ASK = 'ekdotico-find-asked';
 
@@ -62,6 +72,17 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   const [replacement, setReplacement] = useState('');
   const [more, setMore] = useState(false);
   const [top, setTop] = useState(0);
+  const [foot, setFoot] = useState(0);
+  // A window too short for the bar's rows (a page at 400% zoom): one row, and the rest behind "More search options".
+  const short = useSyncExternalStore(
+    (change) => {
+      const query = window.matchMedia(SHORT_WINDOW);
+      query.addEventListener('change', change);
+      return () => query.removeEventListener('change', change);
+    },
+    () => window.matchMedia(SHORT_WINDOW).matches,
+    () => false,
+  );
   const [note, setNote] = useState('');
   const [said, setSaid] = useState({ words: '', times: 0 });
   const bar = useRef<HTMLDivElement>(null);
@@ -109,7 +130,8 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
       // Under the bar where the two stand side by side, which they do where the bar is as wide as the window.
       if (b && r.right > b.left && r.left < b.right) cover = Math.max(cover, b.bottom);
       const foot = window.innerHeight - SCROLL_THRESHOLD.bottom;
-      const margin = 24;
+      // Less than 24px where the room is short, so that the result is centred in what there is.
+      const margin = Math.max(0, Math.min(24, (foot - cover - r.height) / 2));
       if (r.top < cover + margin || r.bottom > foot - margin) {
         const middle = cover + (foot - cover) / 2;
         window.scrollBy({ top: r.top + r.height / 2 - middle, behavior: 'instant' });
@@ -148,11 +170,12 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
         setOpen((was) => (replacing ? 'replace' : was === 'replace' ? was : 'find'));
         setAsked(mode === 'replace');
         setTop(SCROLL_THRESHOLD.top);
+        setFoot(SCROLL_THRESHOLD.bottom);
         setNote('');
       });
       push(next);
       const field = replacing && query ? replaceField.current : findField.current;
-      field?.focus();
+      focusIn(field);
       field?.select();
       reveal();
     },
@@ -172,7 +195,9 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
     }
     const back = origin.current;
     if (back && back !== view.dom && back.isConnected) back.focus();
-    else view.focus();
+    // `view.focus()` does nothing for a view that cannot be edited, and a reader's text can hold the focus all the same.
+    else if (view.editable) view.focus();
+    else view.dom.focus();
     origin.current = null;
   }, [editor]);
 
@@ -192,7 +217,10 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   // The room of the bars changes with the window.
   useEffect(() => {
     if (!open) return;
-    const onResize = () => setTop(SCROLL_THRESHOLD.top);
+    const onResize = () => {
+      setTop(SCROLL_THRESHOLD.top);
+      setFoot(SCROLL_THRESHOLD.bottom);
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [open]);
@@ -203,7 +231,11 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   const stopped = options.query ? (state?.found.stopped ?? null) : null;
   const searched = Boolean(options.query) && open !== false;
 
-  // What is said when the typing stops: how many, or what is wrong.
+  // Another writer changed the result the person was at: said once the matches are counted again, and shown below.
+  const lostWords =
+    searched && state?.lost && !state.stale && total > 0 && current < 0 ? FIND_WORDS.lost : '';
+
+  // What is said when the typing stops: how many, or what is wrong, or that the result the person was at is gone.
   const words = !searched
     ? ''
     : fault
@@ -212,9 +244,11 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
         ? FIND_WORDS.tooSlow
         : stopped === 'count'
           ? FIND_WORDS.mostSaid(MOST_MATCHES)
-          : total
-            ? FIND_WORDS.results(total)
-            : FIND_WORDS.none;
+          : lostWords
+            ? lostWords
+            : total
+              ? FIND_WORDS.results(total)
+              : FIND_WORDS.none;
   useEffect(() => {
     if (!words) return;
     const timer = setTimeout(() => say(words), SAID_AFTER_MS);
@@ -247,7 +281,10 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
 
   const step = (by: 1 | -1) => {
     if (!total) return;
-    const next = (Math.max(current, 0) + by + total) % total;
+    // With no result current (another writer changed it), the next is the first at or after where it stood.
+    const ahead = Math.max(0, state?.found.matches.findIndex((m) => m.from >= (state?.lostAt ?? 0)) ?? 0);
+    const next =
+      current < 0 ? (by === 1 ? ahead : (ahead - 1 + total) % total) : (current + by + total) % total;
     setCurrent(editor.view, next);
     setNote('');
     say(FIND_WORDS.of(next + 1, total));
@@ -268,20 +305,24 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
       reveal();
       // The buttons go off when nothing is left to replace: the focus stays in the bar, in the field of the words.
       if (document.activeElement === document.body || bar.current?.contains(document.activeElement)) {
-        replaceField.current?.focus();
+        focusIn(replaceField.current);
       }
       return;
     }
     const text =
       result.not === 'changed'
         ? FIND_WORDS.changed
-        : result.not === 'unreadable'
-          ? FIND_WORDS.unreadable
-          : result.not === 'refused'
-            ? FIND_WORDS.refused
-            : result.not === 'unavailable'
-              ? FIND_WORDS.cannotEditNow
-              : '';
+        : result.not === 'lost'
+          ? FIND_WORDS.lost
+          : result.not === 'unreadable'
+            ? FIND_WORDS.unreadable
+            : result.not === 'slow'
+              ? FIND_WORDS.slow
+              : result.not === 'refused'
+                ? FIND_WORDS.refused
+                : result.not === 'unavailable'
+                  ? FIND_WORDS.cannotEditNow
+                  : '';
     setNote(text);
     if (text) say(text);
   };
@@ -289,6 +330,49 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   const replaceEvery = () => finish(replaceAll(editor.view, replacement), true);
 
   const describedBy = [`${id}-count`, fault && `${id}-fault`, `${id}-keys`].filter(Boolean).join(' ');
+
+  // The same controls in a window of every height: in a short one the first row keeps the field, the count, the two
+  // buttons that move and the close button, and everything else stands under "More search options".
+  const matchCase = (
+    <Option
+      label={FIND_WORDS.matchCase}
+      on={options.caseSensitive}
+      onToggle={() => change({ caseSensitive: !options.caseSensitive })}
+    >
+      <CaseSensitiveIcon />
+    </Option>
+  );
+  const wholeWords = (
+    <Option
+      label={FIND_WORDS.wholeWords}
+      on={options.wholeWord}
+      onToggle={() => change({ wholeWord: !options.wholeWord })}
+    >
+      <WholeWordIcon />
+    </Option>
+  );
+  const moreOptions = (
+    <Option label={FIND_WORDS.moreOptions} on={more} onToggle={() => setMore(!more)}>
+      <SlidersHorizontalIcon />
+    </Option>
+  );
+  const replaceToggle = canReplace ? (
+    <Option
+      label={FIND_WORDS.showReplace}
+      on={showReplace}
+      onToggle={() => {
+        if (showReplace) {
+          setOpen('find');
+          focusIn(findField.current);
+        } else {
+          flushSync(() => setOpen('replace'));
+          focusIn(replaceField.current);
+        }
+      }}
+    >
+      <ReplaceIcon />
+    </Option>
+  ) : null;
 
   return (
     <>
@@ -298,7 +382,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
         role="search"
         aria-label={FIND_WORDS.region}
         className={styles.bar}
-        style={{ ['--find-top' as string]: `${top}px` }}
+        style={{ ['--find-top' as string]: `${top}px`, ['--find-foot' as string]: `${foot}px` }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -330,24 +414,14 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
           <span id={`${id}-count`} className={styles.count}>
             {count}
           </span>
-          <Option
-            label={FIND_WORDS.matchCase}
-            on={options.caseSensitive}
-            onToggle={() => change({ caseSensitive: !options.caseSensitive })}
-          >
-            <CaseSensitiveIcon />
-          </Option>
-          <Option
-            label={FIND_WORDS.wholeWords}
-            on={options.wholeWord}
-            onToggle={() => change({ wholeWord: !options.wholeWord })}
-          >
-            <WholeWordIcon />
-          </Option>
-          <Option label={FIND_WORDS.moreOptions} on={more} onToggle={() => setMore(!more)}>
-            <SlidersHorizontalIcon />
-          </Option>
-          <span className={styles.rule} aria-hidden="true" />
+          {short ? null : (
+            <>
+              {matchCase}
+              {wholeWords}
+              {moreOptions}
+              <span className={styles.rule} aria-hidden="true" />
+            </>
+          )}
           <Button
             variant="quiet"
             size="small"
@@ -364,23 +438,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
             disabled={!total}
             onClick={() => step(1)}
           />
-          {canReplace ? (
-            <Option
-              label={FIND_WORDS.showReplace}
-              on={showReplace}
-              onToggle={() => {
-                if (showReplace) {
-                  setOpen('find');
-                  findField.current?.focus();
-                } else {
-                  flushSync(() => setOpen('replace'));
-                  replaceField.current?.focus();
-                }
-              }}
-            >
-              <ReplaceIcon />
-            </Option>
-          ) : null}
+          {short ? moreOptions : replaceToggle}
           <Button
             variant="quiet"
             size="small"
@@ -392,6 +450,12 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
         </div>
         {more ? (
           <div className={styles.row}>
+            {short ? (
+              <>
+                {matchCase}
+                {wholeWords}
+              </>
+            ) : null}
             <Option
               label={FIND_WORDS.regex}
               on={options.regex}
@@ -404,6 +468,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
               checked={options.ignoreAccents}
               onChange={() => change({ ignoreAccents: !options.ignoreAccents })}
             />
+            {short ? replaceToggle : null}
           </div>
         ) : null}
         {showReplace ? (
@@ -453,7 +518,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
         ) : stopped === 'steps' ? (
           <p className={styles.fault}>{FIND_WORDS.tooSlow}</p>
         ) : null}
-        {blocked || note ? <p className={styles.note}>{blocked || note}</p> : null}
+        {lostWords || blocked || note ? <p className={styles.note}>{lostWords || blocked || note}</p> : null}
         <span id={`${id}-keys`} className="sr-only">
           {FIND_WORDS.keys}
         </span>
@@ -499,7 +564,11 @@ function FindButton() {
         variant="quiet"
         icon={SearchIcon}
         aria-keyshortcuts={shortcutAria('f')}
-        onClick={() => window.dispatchEvent(new CustomEvent<FindKey>(ASK, { detail: 'find' }))}
+        onClick={(event) => {
+          // Safari does not focus a button that is clicked, and the bar gives the focus back to where it was.
+          event.currentTarget.focus();
+          window.dispatchEvent(new CustomEvent<FindKey>(ASK, { detail: 'find' }));
+        }}
       >
         {FIND_WORDS.open}
       </Button>

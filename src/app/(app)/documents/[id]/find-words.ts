@@ -26,7 +26,8 @@ export const FIND_WORDS = {
   moreOptions: 'More search options',
   /** The count beside the field. */
   none: 'No results',
-  of: (current: number, total: number) => `${current} of ${total}`,
+  of: (current: number, total: number) =>
+    `${current.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')}`,
   results: (total: number) => (total === 1 ? '1 result' : `${total.toLocaleString('en-GB')} results`),
   /** The count when the search found more than it shows. */
   most: (shown: number) => `${shown.toLocaleString('en-GB')}+`,
@@ -51,8 +52,12 @@ export const FIND_WORDS = {
   /** A replacement that was not written. */
   changed:
     'The text changed while you were looking at it, so nothing was replaced. The results have been counted again. Press Replace again to continue.',
+  /** Another writer changed the result the person was at, so nothing is replaced until the person has chosen one. */
+  lost: 'Someone else changed the result you were on. Press Next or Previous to choose a result before you replace.',
   unreadable:
     'Nothing was replaced, because the groups of the pattern could not be read from the text as it is now. The results have been counted again. Press Replace again to continue.',
+  /** The groups of the pattern took more steps to read than a replacement may take. */
+  slow: 'Nothing was replaced, because the groups of the pattern take too long to read from the text. Shorten the pattern or make it more exact.',
   refused: 'Nothing was replaced. The reason is stated above the text.',
 } as const;
 

@@ -122,6 +122,11 @@ export default defineConfig({
       testMatch: '**/find.spec.ts',
       dependencies: ['accessibility'],
     },
+    // Find in WebKit, for a machine that has it (`playwright install webkit`) and asks (E2E_WEBKIT=1, with
+    // `--project=find-webkit --no-deps`). CI does not: the suite covers the other browsers of NFR-IC-05 later.
+    ...(process.env.E2E_WEBKIT
+      ? [{ name: 'find-webkit', use: { ...devices['Desktop Safari'] }, testMatch: '**/find.spec.ts' }]
+      : []),
   ],
   webServer: [
     {

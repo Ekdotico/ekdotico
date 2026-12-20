@@ -5,7 +5,11 @@
 // it takes, which may be years. This matcher is a Pike VM: it keeps every way the pattern could be matching at
 // once and moves them all one character at a time, so its work is the length of the text times the size of the
 // pattern, whatever the pattern is, and it COUNTS its steps. A search that passes `STEP_BUDGET` stops where it is
-// and says so (./find-text.ts). Nothing here can run for seconds.
+// and says so (./find-text.ts). A class is charged for the ranges it holds (a character is tested against each in
+// turn), and only the whole match and the groups `$1` to `$9` are tracked, so that a class of thousands of
+// characters, or a pattern of hundreds of groups, spends the budget and does not run for seconds. A replacement
+// that reads groups has a budget of its own (`groupsOf`), shared by all its matches; where it is spent, nothing is
+// written and the person is told.
 //
 // WHAT IT RUNS. The part of the language a writer uses: characters, `.`, classes `[a-z]`, `\d \w \s \b` and their
 // opposites, `\p{L}`, the groups `( )` and `(?: )`, `|`, the repeats `* + ? {n} {n,} {n,m}` and their lazy forms,
@@ -15,6 +19,18 @@
 //
 // WHERE IT DIFFERS FROM THE BROWSER'S, on purpose: `\w` and `\b` count every letter and digit of every script, as
 // the "whole words" option does, so that `\w+` finds a Greek word. The browser's `\w` is ASCII alone.
+//
+// Three more differences, which are what a Pike VM that keeps one thread for each place in the program does, and
+// which a writer will meet only in a pattern with a repeat that can match nothing:
+//   1. An iteration of a repeat past its least that matches nothing is taken: `(\w*){1,2}` on "abc def" leaves `$1`
+//      empty where the browser's engine has `abc`.
+//   2. A group inside a repeat is not cleared at each pass: `((a)|b)+` on "ab" has `$2` = "a" where the browser's
+//      engine has none.
+//   3. A repeat inside a repeat that can match nothing stops early: `(?:[^k]*?)*` on "1e" matches "1" where the
+//      browser's engine matches "1e".
+// And in a replacement `$10` is group 1 followed by "0", and `` $` `` and `$'` are written as typed, where the
+// browser's `replace` writes group 10, the text before and the text after. Not folded: the long s (ſ) and the capital
+// sharp s (ẞ), and a Hangul syllable taken apart when accents are ignored.
 
 /** What is wrong with a pattern that cannot be run. The words are ./find-words.ts's. */
 export type PatternFault = 'brackets' | 'repeat' | 'escape' | 'unsupported' | 'large';
@@ -24,6 +40,9 @@ export const PROGRAM_MOST = 1500;
 
 /** The steps one search may take over a whole document. About a tenth of a second on an ordinary machine. */
 export const STEP_BUDGET = 5_000_000;
+
+/** The last group of a pattern that a replacement can write (`$9`). */
+export const GROUPS_READ = 9;
 
 class Fault extends Error {
   readonly fault: PatternFault;
@@ -36,7 +55,8 @@ class Fault extends Error {
 type Test = (cp: number) => boolean;
 type Node =
   | { t: 'char'; cp: number }
-  | { t: 'set'; test: Test }
+  /** `cost` is how many steps a character is tested against the set for: the ranges that it holds. */
+  | { t: 'set'; test: Test; cost?: number }
   | { t: 'assert'; op: number }
   | { t: 'group'; index: number | null; body: Node }
   | { t: 'seq'; items: Node[] }
@@ -64,6 +84,8 @@ export interface Pattern {
   readonly a: Int32Array;
   readonly b: Int32Array;
   readonly sets: readonly Test[];
+  /** What a character costs to test against each set, in steps. */
+  readonly costs: Int32Array;
   /** How many capturing groups, not counting the whole match. */
   readonly groups: number;
 }
@@ -112,8 +134,16 @@ const NOT =
     !test(cp);
 const LINE_END: Test = (cp) => cp === 10 || cp === 13 || cp === 0x2028 || cp === 0x2029;
 
-/** The character that a case-blind comparison sees: the lower case where it is one character, else the same. */
+/** The Greek small letters sigma: the one in the middle of a word and the one at its end, and the capital folds to the first. */
+const SIGMA = 0x3c3;
+const FINAL_SIGMA = 0x3c2;
+
+/**
+ * The character that a case-blind comparison sees: the lower case where it is one character, else the same. The
+ * final sigma is the sigma, as the browser's own case-blind comparison has it, so that `λογος` finds `ΛΟΓΟΣ`.
+ */
 const fold = cache((cp) => {
+  if (cp === FINAL_SIGMA) return SIGMA;
   const lower = String.fromCodePoint(cp).toLowerCase();
   return [...lower].length === 1 ? lower.codePointAt(0)! : cp;
 });
@@ -306,6 +336,8 @@ class Parser {
         if (c >= 49 && c <= 57) throw new Fault('unsupported');
         // An escaped sign stands for itself. A letter that means nothing is an error, as in a pattern with u.
         if (/^[A-Za-z]$/.test(ch)) throw new Fault('escape');
+        // A hyphen is escaped only inside a class, as in a pattern with u.
+        if (ch === '-' && !inClass) throw new Fault('escape');
         return { t: 'char', cp: c };
     }
   }
@@ -346,10 +378,18 @@ class Parser {
     const within: Test = (cp) =>
       ranges.some(([lo, hi]) => cp >= lo && cp <= hi) || tests.some((test) => test(cp));
     // Upper and lower case are alike before the class is turned round: [^a] does not match "A" when case is ignored.
+    // The two small sigmas and the capital are one letter.
+    const sigma = (cp: number) => fold(cp) === SIGMA;
     const inside: Test = this.ignoreCase
-      ? (cp) => within(cp) || within(fold(cp)) || within(upper(cp))
+      ? (cp) =>
+          within(cp) ||
+          within(fold(cp)) ||
+          within(upper(cp)) ||
+          (sigma(cp) && (within(SIGMA) || within(FINAL_SIGMA) || within(0x3a3)))
       : within;
-    return { t: 'set', test: negated ? NOT(inside) : inside };
+    // A character is tested against every range in turn, so a class is charged for them (three times where case is ignored).
+    const cost = Math.max(1, ranges.length + tests.length) * (this.ignoreCase ? 3 : 1);
+    return { t: 'set', test: negated ? NOT(inside) : inside, cost };
   }
 
   /** One character of a class, or null where it was a whole class (`\d`) that is now among the tests. */
@@ -378,6 +418,7 @@ export function compilePattern(
   const a: number[] = [];
   const b: number[] = [];
   const sets: Test[] = [];
+  const costs: number[] = [];
   const put = (o: number, x = 0, y = 0) => {
     if (op.length >= PROGRAM_MOST) throw new Fault('large');
     op.push(o);
@@ -394,6 +435,7 @@ export function compilePattern(
         return;
       case 'set':
         sets.push(node.test);
+        costs.push(node.cost ?? 1);
         put(SET, sets.length - 1);
         return;
       case 'assert':
@@ -465,6 +507,7 @@ export function compilePattern(
       a: Int32Array.from(a),
       b: Int32Array.from(b),
       sets,
+      costs: Int32Array.from(costs),
       groups: parser.groups,
     };
   } catch (error) {
@@ -500,9 +543,26 @@ export function nextHit(
  * Where each group matched in the one match that starts at `hit.start`: pairs of offsets in `text`, the whole
  * match first, and -1 for a group that took no part. Asked only when a replacement is made.
  */
-export function groupsOf(pattern: Pattern, text: string, hit: Hit, edges: Edges): number[] | null {
-  const found = run(pattern, text, hit.start, edges, { steps: 0 }, Infinity, pattern.groups, hit.start);
-  return found === BUDGET_SPENT || !found || found.end !== hit.end ? null : found.caps;
+export function groupsOf(
+  pattern: Pattern,
+  text: string,
+  hit: Hit,
+  edges: Edges,
+  budget: Budget,
+): number[] | null | Spent {
+  // The groups that a replacement can name are 1 to 9, and the whole match: ten in all.
+  const found = run(
+    pattern,
+    text,
+    hit.start,
+    edges,
+    budget,
+    STEP_BUDGET,
+    Math.min(pattern.groups, GROUPS_READ),
+    hit.start,
+  );
+  if (found === BUDGET_SPENT) return found;
+  return !found || found.end !== hit.end ? null : found.caps;
 }
 
 interface Found {
@@ -569,7 +629,8 @@ function run(
           stackCaps[top++] = caps;
           break;
         case SAVE:
-          if (track) {
+          // Only the slots that are read (groups 0 to 9) are kept, so a pattern of hundreds of groups copies no more.
+          if (track && p.a[pc]! < slots) {
             caps = caps!.slice();
             caps[p.a[pc]!] = pos;
           }
@@ -659,6 +720,8 @@ function run(
           take = cp >= 0 && fold(cp) === p.a[pc];
           break;
         case SET:
+          // A class is tested range by range: it costs as many steps as it has ranges, so a long one cannot run for seconds.
+          budget.steps += p.costs[p.a[pc]!]! - 1;
           take = cp >= 0 && p.sets[p.a[pc]!]!(cp);
           break;
         case ANY:

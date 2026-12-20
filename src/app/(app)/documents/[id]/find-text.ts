@@ -13,12 +13,15 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import {
   compilePattern,
   groupsOf,
+  GROUPS_READ,
   isSpent,
   nextHit,
   STEP_BUDGET,
+  type Budget,
   type Edges,
   type Pattern,
   type PatternFault,
+  type Spent,
 } from './find-pattern.ts';
 
 export interface FindOptions {
@@ -231,7 +234,8 @@ function groupsAt(
   match: Match,
   options: FindOptions,
   program: Pattern,
-): (string | undefined)[] | null {
+  budget: Budget,
+): (string | undefined)[] | null | Spent {
   const $from = doc.resolve(match.from);
   const block = $from.parent;
   const blockPos = $from.start() - 1;
@@ -258,14 +262,22 @@ function groupsAt(
     end = match.to - run.start;
   }
   if (start < 0 || end < start) return null;
-  const caps = groupsOf(program, text, { start, end }, run.edges);
-  if (!caps) return null;
+  const caps = groupsOf(program, text, { start, end }, run.edges, budget);
+  if (!caps || isSpent(caps)) return caps;
   const out: (string | undefined)[] = [];
-  for (let g = 0; g <= program.groups; g++) {
+  // Only the groups a replacement can name: the whole match, and $1 to $9.
+  for (let g = 0; g <= Math.min(program.groups, GROUPS_READ); g++) {
     const s = caps[2 * g]!;
     const e = caps[2 * g + 1]!;
-    if (s < 0 || e < 0 || e < s) out.push(undefined);
-    else out.push(run.text.slice(place(s), e === s ? place(s) : place(e - 1) + 1));
+    if (s < 0 || e < 0 || e < s) {
+      out.push(undefined);
+      continue;
+    }
+    const from = place(s);
+    let to = e === s ? from : place(e - 1) + 1;
+    // With accents ignored a group, like a match, takes the combining marks that follow its last letter.
+    if (options.ignoreAccents && e > s) while (to < run.text.length && MARK.test(run.text[to]!)) to += 1;
+    out.push(run.text.slice(from, to));
   }
   return out;
 }
@@ -290,14 +302,17 @@ export function replacementsFor(
   matches: readonly Match[],
   options: FindOptions,
   template: string,
-): string[] | null {
+): string[] | null | 'slow' {
   if (!options.regex || !/\$[1-9&]/.test(template))
     return matches.map(() => (options.regex ? template.replace(/\$\$/g, '$') : template));
   const program = programOf(options);
   if (typeof program === 'string') return null;
   const out: string[] = [];
+  // One budget for every match of the replacement, as for a search: it stops, and says so, where it is spent.
+  const budget: Budget = { steps: 0 };
   for (const match of matches) {
-    const groups = groupsAt(doc, match, options, program);
+    const groups = groupsAt(doc, match, options, program, budget);
+    if (isSpent(groups)) return 'slow';
     if (!groups) return null;
     out.push(expand(template, groups));
   }

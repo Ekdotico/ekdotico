@@ -12,8 +12,9 @@
 // ANOTHER WRITER. When the text changes, the matches are moved with it at once (a match whose text was taken out
 // is dropped) and counted again after a short quiet (`RECOUNT_AFTER_MS`). A replacement never trusts the moved
 // places: it reads the text that stands in each and writes only where it is still the text that was found.
-import type { Node as PMNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
+import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   findMatches,
@@ -34,6 +35,12 @@ export interface FindState {
   window: [number, number];
   /** The text changed after the matches were found, and they have been moved and not counted again. */
   stale: boolean;
+  /**
+   * The result the person was at was taken from under them (another writer changed its words), so there is none
+   * they are at, and nothing is replaced until they step to one. `lostAt` is where it stood.
+   */
+  lost: boolean;
+  lostAt: number;
   decorations: DecorationSet;
 }
 
@@ -97,7 +104,93 @@ function search(doc: PMNode, options: FindOptions, near: number, window: [number
     current,
     window,
     stale: false,
+    lost: false,
+    lostAt: 0,
     decorations: draw(doc, found.matches, current, window),
+  };
+}
+
+/**
+ * The matches counted again after a change, with the person's place kept. The result they were at stays current only
+ * where a match still starts at the same place with the same words; where it does not, nothing is current and
+ * `lost` is set, so that the count is told without a position and no replacement is written over a result that the
+ * person has not been shown. A result that appears where there was none is not made current either.
+ */
+function recount(doc: PMNode, value: FindState, window: [number, number], caret: number): FindState {
+  const found = value.options.query ? findMatches(doc, value.options) : NONE;
+  const was = value.found.matches[value.current];
+  let current = -1;
+  let lost = value.lost;
+  let lostAt = value.lostAt;
+  if (was) {
+    current = found.matches.findIndex((m) => m.from === was.from && m.text === was.text);
+    lost = current < 0;
+    lostAt = was.from;
+  } else if (!value.lost && found.matches.length > 0) {
+    lost = true;
+    lostAt = caret;
+  }
+  return {
+    ...value,
+    found,
+    current,
+    window,
+    stale: false,
+    lost,
+    lostAt,
+    decorations: draw(doc, found.matches, current, window),
+  };
+}
+
+/** Where the places of the text before a change stand after it. */
+interface Moved {
+  keep(match: Match): Match | null;
+  place(pos: number, side: -1 | 1): number;
+}
+
+/**
+ * How `tr` moved the places of the text. An ordinary change is mapped by its steps. The change that the shared
+ * document makes for every edit of another writer is not: `@tiptap/y-tiptap` applies it as ONE replace of the whole
+ * text, which the steps' map reads as every place deleted. It is mapped by what actually differs, from the first
+ * difference to the last (as `showText` in ./extensions.tsx does for the reader), so that a match clear of the other
+ * writer's edit is kept and shifted, and only one that the edit touches is dropped.
+ */
+function movedBy(tr: Transaction): Moved {
+  const step = tr.steps.length === 1 ? tr.steps[0] : undefined;
+  if (step instanceof ReplaceStep && step.from === 0 && step.to === tr.before.content.size) {
+    const before = tr.before.content;
+    const after = tr.doc.content;
+    const start = before.findDiffStart(after);
+    if (start === null) return { keep: (m) => m, place: (pos) => pos };
+    let { a, b } = before.findDiffEnd(after)!;
+    const overlap = start - Math.min(a, b);
+    if (overlap > 0) {
+      a += overlap;
+      b += overlap;
+    }
+    // As a step map reads one replace of `start` to `a` by `b - start` characters: a place inside the range, or at the
+    // edge of one that is only an insertion, goes to whichever end `side` asks for.
+    const place = (pos: number, side: -1 | 1) => {
+      if (pos < start) return pos;
+      if (pos > a) return pos + b - a;
+      const toward = a === start ? side : pos === start ? -1 : pos === a ? 1 : side;
+      return toward < 0 ? start : b;
+    };
+    return {
+      keep: (m) =>
+        m.to <= start || m.from >= a ? { from: place(m.from, 1), to: place(m.to, -1), text: m.text } : null,
+      place,
+    };
+  }
+  return {
+    keep(m) {
+      const from = tr.mapping.mapResult(m.from, 1);
+      const to = tr.mapping.mapResult(m.to, -1);
+      return !from.deleted && !to.deleted && to.pos > from.pos
+        ? { from: from.pos, to: to.pos, text: m.text }
+        : null;
+    },
+    place: (pos, side) => tr.mapping.map(pos, side),
   };
 }
 
@@ -114,8 +207,11 @@ export const findPlugin = () =>
           return search(state.doc, meta.options, kept ?? state.selection.from, window);
         }
         if (meta?.recount) {
-          const near = meta.recount.near ?? value.found.matches[value.current]?.from ?? state.selection.from;
-          return search(state.doc, value.options, near, meta.window ?? value.window);
+          const window = meta.window ?? value.window;
+          // After a replacement the next result is the one at or after where it was written, and is shown.
+          if (meta.recount.near !== undefined)
+            return search(state.doc, value.options, meta.recount.near, window);
+          return recount(state.doc, value, window, state.selection.from);
         }
         if (!tr.docChanged && (meta?.current !== undefined || meta?.window)) {
           const current = meta.current ?? value.current;
@@ -124,29 +220,31 @@ export const findPlugin = () =>
             ...value,
             current,
             window,
+            // To step to a result is to have chosen one.
+            lost: meta.current !== undefined ? false : value.lost,
             decorations: draw(state.doc, value.found.matches, current, window),
           };
         }
         if (!tr.docChanged || !value.options.query) return value;
         // Moved with the text: a match whose edges were taken out is dropped, and the one the person is at is kept.
         const was = value.found.matches[value.current];
+        const move = movedBy(tr);
         const moved: Match[] = [];
         for (const m of value.found.matches) {
-          const from = tr.mapping.mapResult(m.from, 1);
-          const to = tr.mapping.mapResult(m.to, -1);
-          if (!from.deleted && !to.deleted && to.pos > from.pos)
-            moved.push({ from: from.pos, to: to.pos, text: m.text });
+          const kept = move.keep(m);
+          if (kept) moved.push(kept);
         }
-        const at = was
-          ? moved.findIndex((m) => m.text === was.text && m.from === tr.mapping.map(was.from, 1))
-          : -1;
-        const window: [number, number] = [tr.mapping.map(value.window[0]), tr.mapping.map(value.window[1])];
+        const wasAt = was ? move.place(was.from, 1) : -1;
+        const at = was ? moved.findIndex((m) => m.text === was.text && m.from === wasAt) : -1;
+        const window: [number, number] = [move.place(value.window[0], -1), move.place(value.window[1], 1)];
         return {
           ...value,
           found: { ...value.found, matches: moved },
           current: at,
           window,
           stale: true,
+          lost: was ? at < 0 : value.lost,
+          lostAt: was ? (at < 0 ? move.place(was.from, -1) : 0) : move.place(value.lostAt, -1),
           decorations: draw(state.doc, moved, at, window),
         };
       },
@@ -255,18 +353,28 @@ export function closeFind(view: EditorView) {
 
 /**
  * What a replacement did. `changed`: the text under the matches was not the text that was found, so nothing was written
- * and the matches were counted again. `unavailable`: the document cannot be edited. `refused`: the editor did not take
+ * and the matches were counted again. `lost`: another writer changed the result the person was at, so there is none to
+ * replace until they step to one. `unavailable`: the document cannot be edited. `refused`: the editor did not take
  * the change (a limit of the document, which it says itself).
  */
 export type Replaced =
-  { done: number } | { not: 'changed' | 'unavailable' | 'refused' | 'nothing' | 'unreadable' };
+  | { done: number }
+  | { not: 'changed' | 'lost' | 'unavailable' | 'refused' | 'nothing' | 'unreadable' | 'slow' };
 
 /** The matches that are still what they were, or null: every one of them must be, or none is written. */
 function unchanged(doc: PMNode, matches: readonly Match[]): boolean {
   return matches.every((m) => m.to <= doc.content.size && doc.textBetween(m.from, m.to) === m.text);
 }
 
-/** Writes `texts` over `matches`, from the end so that the places before stay, as one transaction. */
+/**
+ * Writes `texts` over `matches` as one transaction, with ONE step for each text block that holds a match, taken from
+ * the last block to the first so that the places before stay. A step for each match would be a step for each of ten
+ * thousand matches, and the editor's own handling of a transaction (Tiptap's `getChangedRanges`) takes time with the
+ * square of the steps. A block's step covers what lies from its first match to its last: what stands between the
+ * matches (text with its marks, a footnote marker, a line break, an image) is copied across unchanged, and each
+ * replacement takes the marks of its match's first character. A match never runs across two blocks, so a block's
+ * matches share one parent.
+ */
 function write(
   view: EditorView,
   matches: readonly Match[],
@@ -275,17 +383,27 @@ function write(
 ): Replaced {
   const { state } = view;
   const tr = state.tr.setStoredMarks(null);
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const m = matches[i]!;
-    const text = texts[i]!;
-    // Not `insertText` with an empty text, which is `deleteRange` and takes the block too where the match was all it held.
-    if (!text) tr.delete(m.from, m.to);
-    else
-      tr.replaceWith(
-        m.from,
-        m.to,
-        state.schema.text(text, tr.doc.resolve(m.from).marksAcross(tr.doc.resolve(m.to))),
-      );
+  const doc = state.doc;
+  let end = matches.length;
+  while (end > 0) {
+    // The matches of one block: those from `start` up to `end`.
+    const block = doc.resolve(matches[end - 1]!.from).before();
+    let start = end - 1;
+    while (start > 0 && doc.resolve(matches[start - 1]!.from).before() === block) start -= 1;
+    let fragment = Fragment.empty;
+    let cursor = matches[start]!.from;
+    for (let i = start; i < end; i++) {
+      const m = matches[i]!;
+      if (m.from > cursor) fragment = fragment.append(doc.slice(cursor, m.from).content);
+      // An empty text writes nothing: the block is kept, as it is not `deleteRange`, which takes it where the match was all it held.
+      if (texts[i])
+        fragment = fragment.append(
+          Fragment.from(state.schema.text(texts[i]!, doc.resolve(m.from).marksAcross(doc.resolve(m.to)))),
+        );
+      cursor = m.to;
+    }
+    tr.replace(matches[start]!.from, matches[end - 1]!.to, new Slice(fragment, 0, 0));
+    end = start;
   }
   tr.setMeta(findKey, { recount: { near }, window: windowAround(view, visibleRange(view)) } satisfies Meta);
   const before = state.doc;
@@ -297,14 +415,33 @@ function write(
 /** Replaces the current match. */
 export function replaceOne(view: EditorView, replacement: string): Replaced {
   if (!view.editable) return { not: 'unavailable' };
-  const state = stateOf(view.state);
-  const match = state?.found.matches[state.current];
-  if (!state || !match) return { not: 'nothing' };
-  if (state.stale || !unchanged(view.state.doc, [match])) {
+  let state = stateOf(view.state);
+  if (!state) return { not: 'nothing' };
+  if (state.stale) {
+    // Another writer's change has moved the matches and they are not counted again. Count them now: the result the
+    // person is at is replaced where it is still the same words in the same place, and otherwise nothing is.
+    const was = state.found.matches[state.current];
+    const heldBack = state.lost;
+    recountNow(view);
+    state = stateOf(view.state)!;
+    const now = state.found.matches[state.current];
+    if (
+      was
+        ? !now || now.from !== was.from || now.text !== was.text
+        : !heldBack && state.found.matches.length > 0
+    ) {
+      return { not: state.lost && state.found.matches.length > 0 ? 'lost' : 'changed' };
+    }
+  }
+  const match = state.found.matches[state.current];
+  // A result that the person was never shown, or was taken from under them, is not replaced.
+  if (!match) return { not: state.lost && state.found.matches.length > 0 ? 'lost' : 'nothing' };
+  if (!unchanged(view.state.doc, [match])) {
     recountNow(view);
     return { not: 'changed' };
   }
   const texts = replacementsFor(view.state.doc, [match], state.options, replacement);
+  if (texts === 'slow') return { not: 'slow' };
   if (!texts) {
     recountNow(view);
     return { not: 'unreadable' };
@@ -315,14 +452,26 @@ export function replaceOne(view: EditorView, replacement: string): Replaced {
 /** Replaces every match, in one transaction. */
 export function replaceAll(view: EditorView, replacement: string): Replaced {
   if (!view.editable) return { not: 'unavailable' };
-  const state = stateOf(view.state);
-  if (!state || state.found.matches.length === 0) return { not: 'nothing' };
+  let state = stateOf(view.state);
+  if (!state) return { not: 'nothing' };
+  if (state.stale) {
+    // Counted again now. Where another writer's change has added or taken away a result, the person is told and asks once more.
+    const was = state.found.matches;
+    recountNow(view);
+    state = stateOf(view.state)!;
+    const now = state.found.matches;
+    if (now.length !== was.length || now.some((m, i) => m.from !== was[i]!.from || m.text !== was[i]!.text)) {
+      return { not: 'changed' };
+    }
+  }
+  if (state.found.matches.length === 0) return { not: 'nothing' };
   // Nothing is written over text that moved while the person looked: the matches are counted again and the person asks once more.
-  if (state.stale || !unchanged(view.state.doc, state.found.matches)) {
+  if (!unchanged(view.state.doc, state.found.matches)) {
     recountNow(view);
     return { not: 'changed' };
   }
   const texts = replacementsFor(view.state.doc, state.found.matches, state.options, replacement);
+  if (texts === 'slow') return { not: 'slow' };
   if (!texts) {
     recountNow(view);
     return { not: 'unreadable' };

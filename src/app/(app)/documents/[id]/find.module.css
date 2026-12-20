@@ -14,6 +14,15 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-1);
   max-inline-size: calc(100vw - 2 * var(--sp-4));
+  /* Never more than three fifths of the room between the bars at the top and the status line at the foot, which the
+     bar is not drawn over (WCAG 2.4.11 and 1.4.10): a window as short as a page at 400% zoom leaves the rest of the
+     room to the text, and what does not fit in the bar is reached by scrolling inside it. The least keeps a row. */
+  max-block-size: max(
+    5rem,
+    calc(0.6 * (100dvh - var(--find-top, 0px) - var(--find-foot, 0px) - var(--sp-4)))
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--sp-1);
   border: 1px solid var(--rule);
   border-radius: var(--radius-lg);
@@ -67,6 +76,18 @@
 @media (pointer: coarse), (max-width: 759px) {
   .field {
     min-block-size: calc(44px * var(--scale));
+  }
+}
+
+/* A short window (./find-bar.tsx keeps one row of controls there): the field takes what the row leaves, and the count is as narrow as it can be. */
+@media (max-height: 480px) {
+  .field {
+    flex: 1 1 8rem;
+    inline-size: auto;
+  }
+
+  .count {
+    min-inline-size: calc(3.5rem * var(--scale));
   }
 }
 

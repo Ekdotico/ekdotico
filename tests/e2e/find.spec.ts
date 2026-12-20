@@ -369,6 +369,43 @@ test('a pattern that would run for seconds, on a document of 200 KB, does not fr
   expect(await measure('a+a+a', true)).toBeLessThan(500);
 });
 
+test('Replace all of 9,000 results is done in under two seconds, as one step for each paragraph, and one undo takes it back', async ({
+  page,
+}) => {
+  // The editor's own handling of a transaction takes time with the square of its steps: a step for each of 9,000 matches took 9 s.
+  test.setTimeout(240_000);
+  await enter(page);
+  const lines = Array.from({ length: 180 }, () => 'cat '.repeat(50).trim());
+  await opened(page, ['Start']);
+  const id = /\/documents\/([0-9a-f-]{36})$/.exec(page.url())![1]!;
+  await write(page, id, lines);
+  await expect(text(page).locator('p')).toHaveCount(181);
+  await text(page).click();
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('cat');
+  await expect(count(page)).toHaveText(/of 9,?000$/);
+  await replaceField(page).fill('dog');
+  const button = await bar(page).getByRole('button', { name: 'Replace all' }).elementHandle();
+  const took = await page.evaluate(
+    (replaceAll) =>
+      new Promise<number>((resolve) => {
+        const said = document.querySelector('[data-heard="find"]')!;
+        const started = performance.now();
+        new MutationObserver(() => {
+          if (/^Replaced 9,000 results\.$/.test(said.textContent ?? '')) resolve(performance.now() - started);
+        }).observe(said, { childList: true, characterData: true, subtree: true });
+        (replaceAll as HTMLElement).click();
+      }),
+    button,
+  );
+  console.log(`Replace all of 9,000 results: ${Math.round(took)} ms from the click to the sentence`);
+  expect(took).toBeLessThan(2000);
+  await expect(text(page).locator('p').nth(1)).toHaveText('dog '.repeat(50).trim());
+  await text(page).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(text(page).locator('p').nth(1)).toHaveText('cat '.repeat(50).trim());
+});
+
 test('another writer: the count follows their text, and a replacement writes what is there and nothing else', async ({
   page,
 }) => {
@@ -393,6 +430,108 @@ test('another writer: the count follows their text, and a replacement writes wha
     expect(other.provider.document.getXmlFragment(FRAGMENT_NAME).toString().includes('data-find')).toBe(
       false,
     );
+  } finally {
+    other.close();
+  }
+});
+
+/** The text of the last paragraph that another client holds, which it types into. */
+const tailOf = (other: Awaited<ReturnType<typeof connectAs>>) => {
+  const fragment = other.provider.document.getXmlFragment(FRAGMENT_NAME);
+  return (fragment.get(fragment.length - 1) as Y.XmlElement).get(0) as Y.XmlText;
+};
+
+const LOST =
+  'Someone else changed the result you were on. Press Next or Previous to choose a result before you replace.';
+
+test('another writer typing far away: the results and the count stay, and Replace writes at every press', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const lines = [
+    ...Array.from({ length: 8 }, (_, i) => `The porch ${i}.`),
+    ...Array.from({ length: 30 }, () => 'Nothing to find in this line of the house.'),
+    'The far end:',
+  ];
+  const id = await opened(page, lines);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('porch');
+  await expect(count(page)).toHaveText('1 of 8');
+  await replaceField(page).fill('dog');
+  const other = await connectAs(page.context(), id);
+  try {
+    const tail = tailOf(other);
+    // The page looks every 10 ms for a moment with no mark and no result: the other writer's every key reaches the page
+    // as ONE replace of the whole text (`@tiptap/y-tiptap`), which a map by steps reads as every place deleted.
+    await page.evaluate(() => {
+      const seen = { samples: 0, empty: 0 };
+      (window as unknown as { seen: typeof seen }).seen = seen;
+      setInterval(() => {
+        seen.samples += 1;
+        const said = document.querySelector('[role="search"] [id$="-count"]')?.textContent ?? '';
+        if (!document.querySelector('[data-find]') || said === 'No results') seen.empty += 1;
+      }, 10);
+    });
+    for (let i = 0; i < 16; i++) {
+      other.provider.document.transact(() => tail.insert(tail.length, 'x'));
+      await page.waitForTimeout(110);
+      // Replace, as a person presses it with the other writer typing: every press writes one result.
+      if (i % 4 === 1) await replaceField(page).press('Enter');
+    }
+    const seen = await page.evaluate(
+      () => (window as unknown as { seen: { samples: number; empty: number } }).seen,
+    );
+    expect(seen.samples).toBeGreaterThan(100);
+    expect(seen.empty, 'samples with no mark or no result').toBe(0);
+    await expect(text(page).getByText('The dog', { exact: false })).toHaveCount(4);
+    await expect(count(page)).toHaveText(/ of 4$/);
+  } finally {
+    other.close();
+  }
+});
+
+test('another writer changes the result you are at: none is current, it is said, and nothing is replaced until you step to one', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const lines = [
+    'porch one',
+    'two porch',
+    'a porch, three',
+    ...Array.from({ length: 40 }, () => 'Nothing to find in this line of the house.'),
+    'The far end.',
+  ];
+  const id = await opened(page, lines);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('porch');
+  await expect(count(page)).toHaveText('1 of 3');
+  await replaceField(page).fill('dog');
+  const other = await connectAs(page.context(), id);
+  try {
+    // An X inside the result the person is at.
+    const fragment = other.provider.document.getXmlFragment(FRAGMENT_NAME);
+    const first = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+    other.provider.document.transact(() => first.insert(2, 'X'));
+    await expect(text(page)).toContainText('poXrch one');
+    // No result is current, and no other is made current in its place: not one the person has not been shown.
+    await expect(count(page)).toHaveText('2 results');
+    await expect(text(page).locator('[data-find="current"]')).toHaveCount(0);
+    await expect(bar(page).getByText(LOST)).toBeVisible();
+    // Replace writes nothing and says why.
+    await replaceField(page).press('Enter');
+    await expect(text(page).getByText('dog')).toHaveCount(0);
+    await expect(bar(page).getByText(LOST)).toBeVisible();
+    // To step to a result is to choose it.
+    await bar(page).getByRole('button', { name: 'Next result' }).click();
+    await expect(count(page)).toHaveText('1 of 2');
+    await expect(bar(page).getByText(LOST)).toHaveCount(0);
+    await replaceField(page).press('Enter');
+    await expect(text(page)).toContainText('dog');
+    await expect(count(page)).toHaveText('1 of 1');
   } finally {
     other.close();
   }
@@ -437,6 +576,9 @@ test('a document for reading: find works, and replace is not offered, and says s
   await expect(replaceField(theirs)).toHaveCount(0);
   // Asked for by its key, it says why it is not there.
   await theirs.keyboard.press('Escape');
+  // The reader's text takes the focus back (a view that cannot be edited ignores `focus()`, so it is the text's own).
+  await expect(bar(theirs)).toHaveCount(0);
+  await expect(text(theirs)).toBeFocused();
   await caretAt(theirs, 0, 'start');
   await theirs.keyboard.press(REPLACE);
   await expect(
@@ -506,5 +648,107 @@ test('a window of 320 pixels with the text at 200%: nothing runs off the page, a
   // The bar does not take the whole window: the text under it can still be reached by scrolling.
   expect(barBox.height).toBeLessThan(640 * 0.8);
   await expectNoSidewaysScroll(page);
+  await context.close();
+});
+
+test('a window of 320 by 256 pixels, which is a page at 400% zoom: the bar stands clear of the status line, every control can be reached, and no result is under the bar', async ({
+  browser,
+  browserName,
+}) => {
+  test.slow();
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 256 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await enter(page);
+  await opened(page, [
+    ...Array.from({ length: 6 }, (_, i) => `Line ${i}: the porch, and the rest of a line of the house.`),
+    ...Array.from({ length: 30 }, () => 'Nothing to find in this line of the house.'),
+    'The last porch at the end.',
+    ...Array.from({ length: 30 }, () => 'Nothing to find in this line of the house.'),
+  ]);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(FIND);
+  await field(page).fill('porch');
+  await expect(count(page)).toHaveText(/ of 7$/);
+
+  const geometry = () =>
+    page.evaluate(() => {
+      const box = (element: Element | null) => {
+        const r = element?.getBoundingClientRect();
+        return r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null;
+      };
+      return {
+        bar: box(document.querySelector('[role="search"]')),
+        line: box(document.getElementById('status-line')),
+        current: box(document.querySelector('[data-find="current"]')),
+        height: window.innerHeight,
+      };
+    });
+
+  // The bar is wholly above the status line, and wholly in the window (WCAG 2.4.11).
+  const at = await geometry();
+  expect(at.bar!.top).toBeGreaterThanOrEqual(0);
+  expect(at.line).not.toBeNull();
+  expect(at.bar!.bottom).toBeLessThanOrEqual(at.line!.top + 0.5);
+
+  // The controls that a short window keeps behind "More search options", and replace behind its own button.
+  await bar(page).getByRole('button', { name: 'More search options' }).click();
+  for (const name of ['Match case', 'Whole words', 'Regular expression', 'Show replace']) {
+    await expect(bar(page).getByRole('button', { name })).toHaveCount(1);
+  }
+  await bar(page).getByRole('button', { name: 'Show replace' }).click();
+  await expect(replaceField(page)).toBeVisible();
+
+  // Every control, as the Tab key reaches it, is wholly visible: in the bar's own window, which scrolls, and not under another box.
+  // From the first (the bar scrolled back to its start, as a person's scroll or the app's own focus does).
+  await bar(page).evaluate((element) => element.scrollTo(0, 0));
+  await field(page).focus();
+  const reached: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    // The browser scrolls a focused control into the bar a frame or two after the key, in some engines.
+    await page.evaluate(
+      () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+    );
+    const seen = await page.evaluate(() => {
+      const element = document.activeElement as HTMLElement;
+      const root = document.querySelector('[role="search"]') as HTMLElement;
+      if (!root.contains(element)) return null;
+      const r = element.getBoundingClientRect();
+      const b = root.getBoundingClientRect();
+      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      return {
+        name: element.getAttribute('aria-label') ?? element.id,
+        inside: r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.left >= -0.5 && r.right <= 320.5,
+        where: JSON.stringify({ r, b, scrolled: root.scrollTop, width: window.innerWidth }),
+        clear: hit === element || element.contains(hit),
+      };
+    });
+    if (!seen) break;
+    expect(seen.inside, `${seen.name} is inside the bar ${seen.where}`).toBe(true);
+    expect(seen.clear, `${seen.name} is not under another box`).toBe(true);
+    reached.push(seen.name);
+    await page.keyboard.press('Tab');
+  }
+  // The field, the two moves, "More search options", Close, the four options, the replace field and its two buttons.
+  // Safari's Tab skips buttons unless a person has asked otherwise (Option and Tab reaches them): there, the two fields.
+  expect(reached.length).toBeGreaterThanOrEqual(browserName === 'webkit' ? 2 : 12);
+  const room = await geometry();
+  expect(room.bar!.bottom).toBeLessThanOrEqual(room.line!.top + 0.5);
+
+  // No result is under the bar or the status line, at any step.
+  await field(page).focus();
+  for (let step = 0; step < 8; step++) {
+    await expect
+      .poll(async () => {
+        const g = await geometry();
+        if (!g.current) return 'none';
+        const clear = g.current.top >= g.bar!.bottom - 0.5 && g.current.bottom <= g.line!.top + 0.5;
+        return clear ? 'clear' : `covered ${JSON.stringify(g)}`;
+      })
+      .toBe('clear');
+    await page.keyboard.press('Enter');
+  }
   await context.close();
 });

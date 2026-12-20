@@ -81,6 +81,97 @@ describe('the matches', () => {
     expect(now.found.matches.map((m) => view.state.doc.textBetween(m.from, m.to))).toEqual(['cat', 'cat']);
   });
 
+  // `@tiptap/y-tiptap` applies each change of another writer as ONE replace of the whole text, which a step map reads
+  // as every place deleted (the end-to-end test of find has the real binding; this is its shape).
+  const whole = (view: ReturnType<typeof stand>, next: PMNode) =>
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content));
+  const places = (view: ReturnType<typeof stand>) => held(view).found.matches.map((m) => m.from);
+  const porches = () => [p(t('porch one')), p(t('porch two')), p(t('porch three')), p(t('far away'))];
+
+  it('stay, in their places, when another writer’s change comes as a replace of the whole text', () => {
+    const view = stand(doc(...porches()));
+    look(view, 'porch');
+    const [first, second, third] = places(view);
+    // A word is put before the first: each place moves by its length, and the one the person is at stays current.
+    whole(view, doc(p(t('Ah porch one')), ...porches().slice(1)));
+    expect(held(view).stale).toBe(true);
+    expect(places(view)).toEqual([first! + 3, second! + 3, third! + 3]);
+    expect(held(view).current).toBe(0);
+    // And after the last match, nothing moves.
+    whole(view, doc(p(t('Ah porch one')), ...porches().slice(1, 3), p(t('far away!'))));
+    expect(places(view)).toEqual([first! + 3, second! + 3, third! + 3]);
+    expect(held(view)).toMatchObject({ current: 0, lost: false });
+  });
+
+  it('with a change under the current result: none is current, the count says so, and nothing is replaced until the person steps', () => {
+    const view = stand(doc(...porches()));
+    look(view, 'porch');
+    whole(view, doc(p(t('pXorch one')), ...porches().slice(1)));
+    expect(held(view)).toMatchObject({ current: -1, lost: true });
+    expect(held(view).found.matches).toHaveLength(2);
+    // Counted again: the result nearest the caret does not become current, which would be one the person never saw.
+    view.dispatch(view.state.tr.setMeta(findKey, { recount: {}, window: [0, 99] }));
+    expect(held(view)).toMatchObject({ current: -1, lost: true, stale: false });
+    expect(held(view).found.matches).toHaveLength(2);
+    const before = view.state.doc;
+    expect(replaceOne(view, 'dog')).toEqual({ not: 'lost' });
+    expect(view.state.doc).toBe(before);
+    // Stepping to one is choosing it.
+    view.dispatch(view.state.tr.setMeta(findKey, { current: 0 }));
+    expect(held(view).lost).toBe(false);
+    expect(replaceOne(view, 'dog')).toEqual({ done: 1 });
+    expect(text(view)).toBe('pXorch one' + 'dog two' + 'porch three' + 'far away');
+  });
+
+  it('is said when Replace is pressed while the change has not been counted again, and is replaced where the result is the same', () => {
+    const view = stand(doc(...porches()));
+    look(view, 'porch');
+    // Far away: the same result, in the same words, so Replace writes it, though nothing had counted again.
+    whole(view, doc(...porches().slice(0, 3), p(t('far away!'))));
+    expect(held(view).stale).toBe(true);
+    expect(replaceOne(view, 'dog')).toEqual({ done: 1 });
+    expect(view.state.doc.child(0).textContent).toBe('dog one');
+    // Under the current one: said, and nothing written.
+    const view2 = stand(doc(...porches()));
+    look(view2, 'porch');
+    whole(view2, doc(p(t('pXorch one')), ...porches().slice(1)));
+    const before = view2.state.doc;
+    expect(replaceOne(view2, 'dog')).toEqual({ not: 'lost' });
+    expect(view2.state.doc).toBe(before);
+    // Replace all, where another writer has added a result since the person looked: said, and nothing written.
+    const view3 = stand(doc(...porches()));
+    look(view3, 'porch');
+    whole(view3, doc(...porches(), p(t('one more porch'))));
+    const before3 = view3.state.doc;
+    expect(replaceAll(view3, 'dog')).toEqual({ not: 'changed' });
+    expect(view3.state.doc).toBe(before3);
+    expect(held(view3).found.matches).toHaveLength(4);
+  });
+
+  it('keep the place of the person: "12 of 30" stays "12 of 30" after another writer types far away and the count is made again', () => {
+    const lines = Array.from({ length: 30 }, (_, i) => p(t(`porch ${i}`)));
+    const view = stand(doc(...lines, p(t('far away'))));
+    look(view, 'porch');
+    view.dispatch(view.state.tr.setMeta(findKey, { current: 11 }));
+    const at = held(view).found.matches[11]!;
+    whole(view, doc(...lines, p(t('far away, and more'))));
+    expect(held(view).current).toBe(11);
+    view.dispatch(view.state.tr.setMeta(findKey, { recount: {}, window: [0, 999] }));
+    expect(held(view)).toMatchObject({ current: 11, lost: false, stale: false });
+    expect(held(view).found.matches).toHaveLength(30);
+    expect(held(view).found.matches[11]).toEqual(at);
+  });
+
+  it('does not make a result current that appears where there was none', () => {
+    const view = stand(doc(p(t('far away'))));
+    look(view, 'porch');
+    whole(view, doc(p(t('far away')), p(t('a porch'))));
+    view.dispatch(view.state.tr.setMeta(findKey, { recount: {}, window: [0, 99] }));
+    expect(held(view)).toMatchObject({ current: -1, lost: true });
+    expect(held(view).found.matches).toHaveLength(1);
+    expect(replaceOne(view, 'dog')).toEqual({ not: 'lost' });
+  });
+
   it('are counted again when asked, and the count is then no longer stale', () => {
     const view = stand(doc(p(t('cat'))));
     look(view, 'cat');
@@ -121,6 +212,65 @@ describe('replace', () => {
     expect(text(view)).toBe('dog doga dog');
     // The matches are counted again from what is written.
     expect(held(view).found.matches).toHaveLength(0);
+  });
+
+  /** The steps of the transactions that a view is given. */
+  const steps = (view: ReturnType<typeof stand>) => {
+    const seen: number[] = [];
+    const apply = view.dispatch.bind(view);
+    view.dispatch = (tr) => {
+      seen.push(tr.steps.length);
+      apply(tr);
+    };
+    return seen;
+  };
+
+  it('all: writes one step for each block that holds a match, however many matches there are', () => {
+    // The editor's own handling of a transaction takes time with the square of its steps (Tiptap's getChangedRanges).
+    const view = stand(doc(p(t('cat '.repeat(500))), p(t('no')), p(t('cat '.repeat(500)))));
+    look(view, 'cat');
+    const seen = steps(view);
+    expect(replaceAll(view, 'dog')).toEqual({ done: 1000 });
+    expect(seen).toEqual([2]);
+    expect(view.state.doc.child(0).textContent).toBe('dog '.repeat(500));
+  });
+
+  it('writes a replacement of another length where it stood, from the end and from the start of the block', () => {
+    const view = stand(doc(p(t('cat cat cat')), p(t('a cat b'))));
+    look(view, 'cat');
+    expect(replaceAll(view, 'bird')).toEqual({ done: 4 });
+    expect(view.state.doc.child(0).textContent).toBe('bird bird bird');
+    expect(view.state.doc.child(1).textContent).toBe('a bird b');
+    const view2 = stand(doc(p(t('cat cat cat'))));
+    look(view2, 'cat');
+    expect(replaceAll(view2, 'x')).toEqual({ done: 3 });
+    expect(text(view2)).toBe('x x x');
+  });
+
+  it('writes what lies between the matches of a block as it was: marks, a line break, and each match’s first mark', () => {
+    const view = stand(
+      doc(p(t('cat', 'bold'), t(' and '), { type: 'hardBreak' }, t('cat and ', 'italic'), t('cat'))),
+    );
+    look(view, 'cat');
+    expect(replaceAll(view, 'dog')).toEqual({ done: 3 });
+    const shape = view.state.doc.firstChild!.children.map((n) => [
+      n.type.name === 'text' ? n.text : n.type.name,
+      n.marks.map((m) => m.type.name),
+    ]);
+    expect(shape).toEqual([
+      ['dog', ['bold']],
+      [' and ', []],
+      ['hardBreak', []],
+      ['dog and ', ['italic']],
+      ['dog', []],
+    ]);
+  });
+
+  it('with nothing, in a block of several matches, takes each out and keeps what is between', () => {
+    const view = stand(doc(p(t('a cat b cat c'))));
+    look(view, 'cat');
+    expect(replaceAll(view, '')).toEqual({ done: 2 });
+    expect(text(view)).toBe('a  b  c');
   });
 
   it('keeps the marks of the text it replaces', () => {

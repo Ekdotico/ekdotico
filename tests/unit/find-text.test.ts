@@ -9,6 +9,7 @@ import * as Y from 'yjs';
 import { extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
 import {
   compilePattern,
+  groupsOf,
   isSpent,
   nextHit,
   PROGRAM_MOST,
@@ -283,6 +284,71 @@ describe('a pattern that would run for years', () => {
     expect(run()).toBe(run());
     // Linear in the text: the browser's engine would need 2^5000.
     expect(run()).toBeLessThan(STEP_BUDGET);
+  });
+});
+
+describe('what the engine bounds, and how it folds', () => {
+  const regex = (query: string, more: Partial<FindOptions> = {}) => opts(query, { regex: true, ...more });
+
+  it('charges a class for the ranges it holds, so that a long class spends the budget and is said to have', () => {
+    // 5,000 ranges that are not next to each other, over 200 KB of a letter that is in none of them.
+    const klass = Array.from({ length: 5000 }, (_, i) => String.fromCodePoint(0x4e00 + i * 2)).join('');
+    const found = findMatches(doc(p(t('a'.repeat(200_000)))), regex(`[${klass}]`));
+    expect(found.stopped).toBe('steps');
+    // The same class is cheap in a short text: the cost is the ranges times the characters, not a fixed step.
+    const program = compilePattern(`[${klass}]`, { ignoreCase: false });
+    if (typeof program === 'string') throw new Error(program);
+    const budget = { steps: 0 };
+    nextHit(program, 'aaaa', 0, { start: true, end: true }, budget);
+    expect(budget.steps).toBeGreaterThan(4 * 5000);
+  });
+
+  it('reads the groups of a replacement under a budget, and says where it is spent', () => {
+    const program = compilePattern('(a)(b)', { ignoreCase: false });
+    if (typeof program === 'string') throw new Error(program);
+    const edges = { start: true, end: true };
+    expect(groupsOf(program, 'ab', { start: 0, end: 2 }, edges, { steps: 0 })).toEqual([0, 2, 0, 1, 1, 2]);
+    expect(isSpent(groupsOf(program, 'ab', { start: 0, end: 2 }, edges, { steps: STEP_BUDGET }))).toBe(true);
+  });
+
+  it('tracks the groups $1 to $9 and no more, so that a pattern of hundreds of groups is read in few steps', () => {
+    const many = '(a)'.repeat(300);
+    const d = doc(p(t('a'.repeat(300))));
+    const options = regex(many);
+    const matches = findMatches(d, options).matches;
+    expect(matches).toHaveLength(1);
+    expect(replacementsFor(d, matches, options, '$9-$1')).toEqual(['a-a']);
+  });
+
+  it('folds the final sigma with the sigma, as the browser does: λογος finds ΛΟΓΟΣ, and a class does too', () => {
+    const d = doc(p(t('Λόγος λογος ΛΟΓΟΣ λογοσ')));
+    expect(words(d, regex('λογος'))).toEqual(['λογος', 'ΛΟΓΟΣ', 'λογοσ']);
+    expect(words(d, regex('λογο[ς]'))).toEqual(['λογος', 'ΛΟΓΟΣ', 'λογοσ']);
+    expect(words(d, regex('λογος', { caseSensitive: true }))).toEqual(['λογος']);
+  });
+
+  it('gives a group the combining marks that follow it, when accents are ignored, as a match has them', () => {
+    const d = doc(p(t('café')));
+    const options = regex('(caf)(e)', { ignoreAccents: true });
+    const matches = findMatches(d, options).matches;
+    expect(matches.map((m) => m.text)).toEqual(['café']);
+    expect(replacementsFor(d, matches, options, '$2$1')).toEqual(['écaf']);
+  });
+
+  it('ends on a repeat that can match nothing, and finds what the browser finds', () => {
+    const d = doc(p(t('baab')));
+    // An empty match is never listed, so these end with the letters they do take.
+    expect(words(d, regex('(a*)*'))).toEqual(['aa']);
+    expect(words(d, regex('(|a)*'))).toEqual(['aa']);
+    const options = regex('(a*)*b');
+    const matches = findMatches(d, options).matches;
+    expect(matches.map((m) => m.text)).toEqual(['b', 'aab']);
+    expect(replacementsFor(d, matches, options, '[$1]')).toEqual(['[]', '[aa]']);
+  });
+
+  it('refuses an escaped hyphen outside a class, as a pattern with the u flag does, and takes it inside one', () => {
+    expect(compilePattern('a\\-b', { ignoreCase: false })).toBe('escape');
+    expect(typeof compilePattern('[a\\-b]', { ignoreCase: false })).toBe('object');
   });
 });
 
