@@ -15,7 +15,6 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { countsOf, limitRefusal } from '../../src/app/(app)/documents/[id]/block-limits.ts';
 import { extensions } from '../../src/app/(app)/documents/[id]/extensions.tsx';
-import { insertImageBlock } from '../../src/app/(app)/documents/[id]/images.tsx';
 import {
   ENTRY,
   LIST,
@@ -1436,9 +1435,6 @@ describe('a command for a block, with the cursor in an entry, does nothing (v4fn
     ['a table', run('insertTable', { rows: 2, cols: 2 })],
     ['a rule, as content', run('insertContent', { type: 'horizontalRule' })],
     ['a paragraph, as content', run('insertContent', p(text('Q')))],
-    // An image uploaded, pasted or dropped as a file with the cursor in an entry: placed after the list of
-    // footnotes, where the next change took it out again. Refused, it is said as "not placed" (`IMAGE_TEXT`).
-    ['an uploaded image', (editor) => insertImageBlock(editor, 'cabcdefghijklmnopqrstuvwx')],
   ];
   // Inside an entry's words it cut the entry around a second one that held another's identifier; at an entry's start
   // or end the repair took the second one out, and nothing was lost.

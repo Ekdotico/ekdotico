@@ -40,6 +40,7 @@ import {
   IMAGE_WIDTH_MOST,
 } from '../../../../lib/images/node.ts';
 import { BlockControls, Editable } from './block-controls.tsx';
+import { LIST, textPlaceFor } from './footnotes.ts';
 import styles from './editor.module.css';
 
 // ── What the page says (docs/plan/slice-19.md, section 7; for the owner's approval) ──
@@ -110,23 +111,38 @@ export async function uploadImage(documentId: string, file: File): Promise<Uploa
  * Puts an image block where an upload is wanted: in place of the empty
  * paragraph the cursor is in (the one a slash command leaves), or after the
  * block it is in, at the innermost level that can hold one; and a paragraph
- * after it where nothing follows, so that the cursor has a place. `at` is a
- * position in the document, for a drop. A change that would pass a limit of the
- * document is refused by the editor as any other is, with its words.
+ * after it where nothing follows but the list of footnotes, so that the cursor
+ * has a place. `at` is a position in the document, for a drop. A change that
+ * would pass a limit of the document is refused by the editor as any other is,
+ * with its words.
+ *
+ * Asked for from a footnote's entry, or a gap beside one (the cursor there, or a
+ * drop there), the image goes in the text, after the block that holds the
+ * entry's marker, at the innermost level that can hold one: in the table cell,
+ * the list item or the quote that holds it, after a caption's table or a
+ * callout (`textPlaceFor`; the owner's decision of 20 December 2026). An entry
+ * holds words only, and the image is never put among the footnotes or after
+ * them.
  */
 export function insertImageBlock(editor: Editor, id: string, at?: number): boolean {
   const { state } = editor;
   const image = state.schema.nodes.image;
   const paragraph = state.schema.nodes.paragraph;
   if (!image || !paragraph) return false;
-  const $at = state.doc.resolve(Math.min(at ?? state.selection.from, state.doc.content.size));
+  const $asked = state.doc.resolve(Math.min(at ?? state.selection.from, state.doc.content.size));
+  const inText = textPlaceFor($asked);
+  const $at = inText === null ? $asked : state.doc.resolve(inText);
+  const noText = (after: number, doc: typeof state.doc) => {
+    const next = doc.resolve(after).nodeAfter;
+    return !next || next.type.name === LIST;
+  };
   // A place between two blocks of the document, which is where a drop on a block that is no text lands.
   if ($at.depth === 0) {
     if (!state.doc.canReplaceWith($at.index(), $at.index(), image)) return false;
     const node = image.create({ id });
     const tr = state.tr.insert($at.pos, node);
     const after = $at.pos + node.nodeSize;
-    if (!tr.doc.resolve(after).nodeAfter) tr.insert(after, paragraph.create());
+    if (noText(after, tr.doc)) tr.insert(after, paragraph.create());
     editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(after), 1)).scrollIntoView());
     return holdsBlock(editor, id);
   }
@@ -143,7 +159,7 @@ export function insertImageBlock(editor: Editor, id: string, at?: number): boole
     const node = image.create({ id });
     const tr = state.tr.replaceWith(from, empty ? $at.after(depth) : from, node);
     const after = from + node.nodeSize;
-    if (!tr.doc.resolve(after).nodeAfter) tr.insert(after, paragraph.create());
+    if (noText(after, tr.doc)) tr.insert(after, paragraph.create());
     editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(after), 1)).scrollIntoView());
     return holdsBlock(editor, id);
   }

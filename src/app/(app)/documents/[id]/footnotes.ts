@@ -763,6 +763,27 @@ export function dropIntoEntry($place: ResolvedPos): number | null {
   return $place.parent.type.name === ENTRY ? $place.pos : entryBeside($place);
 }
 
+/**
+ * Where a block asked for from the list of footnotes goes in the text: the place of the marker of the entry that
+ * the place is in, or beside (a gap between entries), so that it goes after the block that holds the marker (an
+ * image, chosen, pasted or dropped while the cursor is in an entry: the owner's decision of 20 December 2026). Before
+ * the list where that entry has no marker (it is the repair's to take out). Null where the place is not in the list.
+ */
+export function textPlaceFor($place: ResolvedPos): number | null {
+  if ($place.depth === 0 || $place.node(1).type.name !== LIST) return null;
+  const beside = $place.depth === 1 ? entryBeside($place) : null;
+  const entry =
+    $place.depth >= 2 ? $place.node(2) : beside === null ? null : $place.doc.resolve(beside).parent;
+  let marker: number | null = null;
+  if (entry) {
+    $place.doc.descendants((node, pos) => {
+      if (marker === null && node.type.name === MARKER && node.attrs.id === entry.attrs.id) marker = pos;
+      return marker === null;
+    });
+  }
+  return marker ?? $place.before(1);
+}
+
 /** Into the entry beside the gap, where the selection is such a gap. */
 function intoEntry(view: EditorView): boolean {
   const into = entryBesideGap(view.state);
@@ -897,6 +918,9 @@ export const Footnotes = Extension.create({
           // into the entry at the place or beside it, taken from where it was dragged, and selected, as the
           // editor drops it elsewhere. Nothing of the entry or of its neighbours is taken or moved.
           handleDrop: (view, event, slice, moved) => {
+            // Files dropped are the image upload's (`ImageUpload`), which puts an image asked for here in the text
+            // after its marker's block. Their slice holds no words, and they were dropped here and lost.
+            if (event.dataTransfer?.files.length) return false;
             const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
             if (!at) return false;
             const into = dropIntoEntry(view.state.doc.resolve(at.pos));

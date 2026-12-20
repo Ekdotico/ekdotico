@@ -246,6 +246,45 @@ test('takes an image of 15 MB whole, and refuses one of 21 MB with its size', as
   await expect(figure(page)).toHaveCount(1);
 });
 
+// A person writes a footnote and then reaches for the image button, the cursor still in the footnote's entry, which
+// holds words only. The image goes in the text, after the block that holds the footnote's marker, and the list of
+// footnotes stays last (the owner's decision of 20 December 2026). On main it went after the list.
+test('puts an image chosen in a footnote after the block of its marker, and the footnotes stay last', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('The claim ');
+  await page.keyboard.type('/footnote');
+  await expect(page.getByRole('listbox', { name: 'Blocks' }).getByRole('option').first()).toContainText(
+    'Footnote',
+  );
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('The source');
+  await choose(page, picture);
+  await expect(page.locator('p', { hasText: 'Image added' })).toBeVisible();
+  await expect(figure(page).locator('img')).toBeVisible();
+  const blocks = await page.evaluate(() => {
+    const { editor } = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        getJSON(): { content: { type: string; content?: { type: string; content?: unknown[] }[] }[] };
+      };
+    };
+    return editor
+      .getJSON()
+      .content.map((block) =>
+        block.type === 'footnotes' ? `footnotes(${(block.content ?? []).length})` : block.type,
+      );
+  });
+  // The paragraph that holds the marker, the image, the paragraph the image's own flow leaves for the cursor, and
+  // the list of footnotes with its one entry, last.
+  expect(blocks).toEqual(['paragraph', 'image', 'paragraph', 'footnotes(1)']);
+  await expect(text(page).locator('p').first()).toContainText('The claim');
+  await expect(text(page).locator('section[aria-label="Footnotes"] ol > li')).toHaveText(['The source']);
+});
+
 test('refuses a file that is no image with the words of the server, and puts no block in the document', async ({
   page,
 }) => {
