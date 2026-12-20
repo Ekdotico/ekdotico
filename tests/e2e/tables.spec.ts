@@ -143,7 +143,9 @@ type EditorOf = {
   view: {
     state: {
       doc: {
-        descendants(each: (node: { type: { name: string } }, pos: number) => boolean): void;
+        descendants(
+          each: (node: { type: { name: string }; isText: boolean; text?: string }, pos: number) => boolean,
+        ): void;
         resolve(pos: number): { before(depth: number): number; after(depth: number): number };
       };
       tr: { delete(from: number, to: number): unknown };
@@ -152,7 +154,21 @@ type EditorOf = {
   };
   setEditable(editable: boolean): void;
   commands: { setTableLines(change: { lineStyle: string }): boolean };
+  chain(): { setTextSelection(pos: number): { deleteColumn(): { run(): boolean } } };
 };
+
+/** The column of the cell that holds `words` taken out, as the toolbar's Delete column does it. */
+function deleteColumnOf(page: Page, words: string) {
+  return text(page).evaluate((element, words) => {
+    const editor = (element as unknown as { editor: EditorOf }).editor;
+    let at = -1;
+    editor.view.state.doc.descendants((node, pos) => {
+      if (at < 0 && node.isText && node.text === words) at = pos;
+      return at < 0;
+    });
+    editor.chain().setTextSelection(at).deleteColumn().run();
+  }, words);
+}
 
 /** The table taken out of the document in one change, wherever the cursor is. */
 function deleteTable(page: Page) {
@@ -742,7 +758,9 @@ test('a middle or a right press on a column’s edge writes nothing, and a right
   const menus = () => page.evaluate(() => (window as unknown as { menus: boolean[] }).menus);
   for (const button of ['middle', 'right'] as const) {
     await holdEdge(page, 'a2', button);
-    await page.mouse.move(600, 300, { steps: 4 });
+    // Let go outside the text: on Linux a middle press pastes the primary selection where it is let go, which is the
+    // platform's way and not a drag's (CI pasted "Before " into a1 here).
+    await page.mouse.move(5, 5, { steps: 4 });
     await page.mouse.up({ button });
     await expect.poll(async () => drawnTable(page), { message: button }).toEqual(before.drawn);
     expect(await settings(page), button).toEqual(before.written);
@@ -807,10 +825,24 @@ test('a column’s drag that ends with nothing written leaves the table drawn as
     (element as unknown as { editor: EditorOf }).editor.setEditable(true),
   );
 
-  // The table taken out in the middle of a drag (C12): the drag ends, nothing is thrown, and the editor goes on.
+  // The dragged column taken out in the middle of its drag, the others staying (C12): the drag ends, and nothing is
+  // written on the column that takes its place. What this proves is that the drag finds its cell again from its
+  // element; a drag that kept the place it started at wrote the width on another column here. The element's own
+  // check (`isConnected`) has no case that could tell: once the cell's element leaves the document, ProseMirror
+  // cannot place it and throws, which ends the drag the same way.
   const thrown: string[] = [];
   page.on('pageerror', (error) => thrown.push(error.message));
   await holdEdge(page, 'a2');
+  await deleteColumnOf(page, 'a2');
+  await expect(cell(page, 'a2')).toHaveCount(0);
+  await page.mouse.move(700, 300, { steps: 3 });
+  await page.mouse.up();
+  const left = await settings(page);
+  expect(Object.keys(left.cells)).toEqual(['b1', 'c1', 'b2', 'c2', 'b3', 'c3']);
+  for (const [name, each] of Object.entries(left.cells)) expect(each.colwidth, name).toBeNull();
+
+  // The whole table taken out in the middle of a drag: the drag ends, nothing is thrown, and the editor goes on.
+  await holdEdge(page, 'b2');
   await deleteTable(page);
   await expect(text(page).locator('table')).toHaveCount(0);
   await page.mouse.move(700, 300, { steps: 3 });

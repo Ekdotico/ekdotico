@@ -351,6 +351,9 @@ export const TableToolbar = memo(function TableToolbar({
       const controls = own.querySelector('[data-block-controls]');
       const menu = controls?.querySelector('button')?.getBoundingClientRect();
       const lane = controls?.getBoundingClientRect();
+      // The row's height without the room it makes under the menu (its only padding, editor.module.css), which would
+      // otherwise make it tall enough for the toolbar beside the menu and turn the choice over at the next placing.
+      const height = lane ? lane.height - (parseFloat(getComputedStyle(controls!).paddingBlockEnd) || 0) : 0;
       const start = (element.parentElement ?? element).getBoundingClientRect().left;
       const room = box.width - row.offsetWidth;
       const left = Math.max(0, Math.min(start - box.left, room));
@@ -359,12 +362,12 @@ export const TableToolbar = memo(function TableToolbar({
         menu &&
         lane &&
         menu.right + gap + row.offsetWidth <= lane.right &&
-        row.offsetHeight <= lane.height + 2 * gap
+        row.offsetHeight <= height + 2 * gap
       ) {
         // Beside the menu, centred on its row; a bar taller than the row (where controls are larger, under 760px of
         // window) stands into the gap above and below it, by less than a gap.
         next = {
-          top: lane.top - box.top + (lane.height + row.offsetHeight) / 2 + gap,
+          top: lane.top - box.top + (height + row.offsetHeight) / 2 + gap,
           left: menu.right + gap - box.left,
           under: false,
         };

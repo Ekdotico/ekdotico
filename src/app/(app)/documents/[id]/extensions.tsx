@@ -1324,7 +1324,7 @@ function bordersDragged(): Plugin {
           const column = columnResizingPluginKey.getState(view.state);
           if (column && column.activeHandle > -1 && !column.dragging) {
             if (event.button === 0) dragColumn(view, event, column.activeHandle);
-            // Not the browser's either: a middle press would paste or scroll there. A right press keeps its context
+            // Not the browser's either: a middle press would start its scrolling there. A right press keeps its context
             // menu.
             if (event.button !== 2) event.preventDefault();
             return true;
