@@ -1112,6 +1112,34 @@ function bordersDragged(): Plugin {
   };
   const ROW = ['tableRow'];
   const CELL = ['tableCell', 'tableHeader'];
+  // A middle press taken on a column's edge writes nothing, its release included. On Linux, Chromium pastes the
+  // primary selection (whatever was last chosen, anywhere) when the middle button is let go: as a `paste` event to
+  // the element that holds the cursor, after the release, which cancelling the press does not stop (CI pasted
+  // "Before " into a cell). That one paste is refused, and the release cancelled: armed by the press, and taken away
+  // a task after the release, at the next key (so that a paste by the keyboard is never refused), or when the window
+  // loses the focus. A middle press anywhere else pastes as the platform has it.
+  const pasteNothing = (view: EditorView) => {
+    const win = view.dom.ownerDocument.defaultView ?? window;
+    const refuse = (event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const released = (event: MouseEvent) => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      win.setTimeout(disarm);
+    };
+    const disarm = () => {
+      win.removeEventListener('paste', refuse, true);
+      win.removeEventListener('mouseup', released, true);
+      win.removeEventListener('blur', disarm);
+      win.removeEventListener('keydown', disarm, true);
+    };
+    win.addEventListener('paste', refuse, true);
+    win.addEventListener('mouseup', released, true);
+    win.addEventListener('blur', disarm);
+    win.addEventListener('keydown', disarm, true);
+  };
   // The row whose lower border is under the pointer: its element and its place in the document.
   const rowAt = (view: EditorView, event: MouseEvent) => {
     const cell = (event.target as Element | null)?.closest?.('td, th');
@@ -1327,6 +1355,7 @@ function bordersDragged(): Plugin {
             // Not the browser's either: a middle press would start its scrolling there. A right press keeps its context
             // menu.
             if (event.button !== 2) event.preventDefault();
+            if (event.button === 1) pasteNothing(view);
             return true;
           }
           if (event.button !== 0) return false;

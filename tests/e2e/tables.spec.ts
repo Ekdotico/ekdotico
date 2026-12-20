@@ -741,29 +741,48 @@ async function holdEdge(page: Page, name: string, button: 'left' | 'middle' | 'r
   return column;
 }
 
-test('a middle or a right press on a column’s edge writes nothing, and a right press off an edge keeps its menu', async ({
+test('a middle or a right press on a column’s edge writes nothing at all, and off an edge each does what the platform does', async ({
   page,
 }) => {
   await enter(page);
   await withTable(page);
+  const doc = text(page);
+  // Words chosen on purpose: on Linux they are the primary selection, which a middle press pastes when it is let go
+  // (CI pasted "Before " into a1 here). Then the cursor in a1, where that paste goes.
+  await pressOver(page, doc.getByText('Before the table.'));
+  const chosen = await page.evaluate(() => window.getSelection()!.toString());
+  expect(chosen.length).toBeGreaterThan(0);
   await place(cell(page, 'a1'));
   // A width set, as reviewer B of slice A4 set one (M-1): the library's drag, started by such a press, wiped it.
   await widen(page, 'a2');
-  const before = { written: await settings(page), drawn: await drawnTable(page) };
-  await page.evaluate(() => {
-    const menus: boolean[] = [];
-    (window as unknown as { menus: boolean[] }).menus = menus;
-    window.addEventListener('contextmenu', (event) => menus.push(event.defaultPrevented));
-  });
-  const menus = () => page.evaluate(() => (window as unknown as { menus: boolean[] }).menus);
+  const written = () =>
+    doc.evaluate((element) =>
+      JSON.stringify((element as unknown as { editor: { getJSON(): unknown } }).editor.getJSON()),
+    );
+  const before = { written: await written(), drawn: await drawnTable(page) };
+  await page.evaluate((chosen) => {
+    const seen = { menus: [] as boolean[] };
+    (window as unknown as { seen: typeof seen }).seen = seen;
+    window.addEventListener('contextmenu', (event) => seen.menus.push(event.defaultPrevented));
+    // Linux's paste at a middle button's release, made on every platform as Chromium makes it there: a `paste` event
+    // to the element that holds the cursor, after the release (where Linux also pastes, the paste is made twice).
+    window.addEventListener('mouseup', (event) => {
+      if (event.button !== 1) return;
+      const data = new DataTransfer();
+      data.setData('text/plain', chosen);
+      const at = window.getSelection()!.anchorNode;
+      (at instanceof Element ? at : at!.parentElement)!.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+  }, chosen);
+  const menus = () => page.evaluate(() => (window as unknown as { seen: { menus: boolean[] } }).seen.menus);
   for (const button of ['middle', 'right'] as const) {
     await holdEdge(page, 'a2', button);
-    // Let go outside the text: on Linux a middle press pastes the primary selection where it is let go, which is the
-    // platform's way and not a drag's (CI pasted "Before " into a1 here).
-    await page.mouse.move(5, 5, { steps: 4 });
     await page.mouse.up({ button });
+    // The document as it was, word for word and setting for setting, and drawn as it was.
     await expect.poll(async () => drawnTable(page), { message: button }).toEqual(before.drawn);
-    expect(await settings(page), button).toEqual(before.written);
+    expect(await written(), button).toBe(before.written);
     await page.keyboard.press('Escape');
   }
   // Off an edge, in the middle of a cell, a right press opens the browser's menu as anywhere else.
@@ -772,6 +791,10 @@ test('a middle or a right press on a column’s edge writes nothing, and a right
   await page.mouse.click(inside.x + inside.width / 2, inside.y + inside.height / 2, { button: 'right' });
   await expect.poll(async () => (await menus()).slice(seen)).toEqual([false]);
   await page.keyboard.press('Escape');
+  // And a middle press there pastes, as the platform has it: only the press on an edge refuses it.
+  await place(cell(page, 'b2'));
+  await page.mouse.click(inside.x + inside.width / 2, inside.y + inside.height / 2, { button: 'middle' });
+  await expect(cell(page, 'b2')).toContainText(chosen);
   // And the main button still drags.
   await widen(page, 'a1');
 });
