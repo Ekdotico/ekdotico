@@ -1345,5 +1345,52 @@ describe('what is pasted or dropped into an entry, or on a gap beside one (FR-ED
       expect(held(editor)).toEqual(before);
       editor.state.doc.check();
     });
+
+    // (B, after the merge of #204 and #208): dragged out of an entry, the words are already only words and breaks
+    // when `handleDrop` has them, for `transformPasted` runs first with the dragged words selected in the entry. Run
+    // a second time, `inlineOnly` left out the break. The test above drags from the body, where it is not run first.
+    describe('a line break in words dragged out of an entry, with the drop run through `transformPasted` first', () => {
+      const broken = () =>
+        editorOf(...body, list(entry(A, text('Aa'), { type: 'hardBreak' }, text('x')), entry(B, text('Bb'))));
+      const ofA = (editor: Editor) => entryOf(editor.state.doc, A)!.pos;
+      const ofB = (editor: Editor) => entryOf(editor.state.doc, B)!.pos;
+      it.each([
+        // Entry A holds "Aa", a line break and "x", from A + 1 to A + 5.
+        [
+          '"a⏎x" into the middle of entry B',
+          (e: Editor) => ofA(e) + 2,
+          (e: Editor) => ofB(e) + 2,
+          '{<a: A> <b: Ba⏎xb>}',
+        ],
+        ['all of entry A onto the gap between', (e: Editor) => ofA(e) + 1, ofB, '{<a: > <b: Aa⏎xBb>}'],
+        // Onto the gap above itself: into A's start, where the words were taken from.
+        ['all of entry A onto the gap above it', (e: Editor) => ofA(e) + 1, ofA, '{<a: Aa⏎x> <b: Bb>}'],
+      ] as [string, (e: Editor) => number, (e: Editor) => number, string][])(
+        'moved, %s: the break goes in with the words',
+        (_, from, into, put) => {
+          const editor = broken();
+          const before = held(editor);
+          const slice = words(from(editor), ofA(editor) + 5)(editor);
+          drop(editor, into(editor), slice, true);
+          expect(now(editor)).toBe(`${BODY} | ${put}`);
+          expect(held(editor)).toEqual(before);
+          editor.state.doc.check();
+        },
+      );
+    });
+  });
+
+  // HTML from another program, pasted into an entry, is parsed to words and line breaks outside any block; the break
+  // was left out there too, on main as well.
+  it('a paste of words and a line break outside any block, into an entry: the break goes in with them', () => {
+    const editor = made();
+    select(editor, entryOf(editor.state.doc, B)!.pos + 2);
+    const { schema } = editor;
+    paste(
+      editor,
+      new Slice(Fragment.from([schema.text('a'), schema.nodes.hardBreak!.create(), schema.text('x')]), 0, 0),
+    );
+    expect(now(editor)).toBe(`${BODY} | {<a: Aa> <b: Ba⏎xb>}`);
+    editor.state.doc.check();
   });
 });

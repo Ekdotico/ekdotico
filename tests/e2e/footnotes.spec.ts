@@ -2607,6 +2607,158 @@ test('a drag into an entry: words that hold a marker take nothing, plain words m
   expect(await markers()).toBe(2);
 });
 
+// A line break in words dragged out of an entry into an entry, or onto a gap beside one, goes in with them. The
+// editor hands a drag's slice to `transformPasted` before `handleDrop`, as it hands a paste, and with the dragged
+// words selected in an entry that already gave the words and breaks alone; `inlineOnly` then ran a second time and
+// left the break out (the review of #206, after the merge of #204 and #208). Pasted, the same words keep it.
+test('a line break in words dragged or pasted from one entry into another goes in with them', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  // Body 0..27; the list opens at 27; entry A at 28 holds "Aa⏎x" (29..33), entry B at 34 holds "Bb" (35..37).
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    { type: 'paragraph', content: [words('Line 1')] },
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa'), { type: 'hardBreak' }, words('x')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  const BODY = 'One  two  three | Line 1';
+  const fresh = () =>
+    page.evaluate((content) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content });
+    }, body);
+  /**
+   * Selects from..to and drags it, by the browser's drag events, to `into`: a place in an entry's words, or, with
+   * `gap`, the gap at `into`, aimed as a person sees the list while dragging: the first pixel row, at the left of the
+   * entries' words, that the editor reads as that gap.
+   */
+  const drag = (from: number, to: number, into: number, gap = false) =>
+    page.evaluate(
+      ({ from, to, into, gap }) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as {
+          editor: {
+            commands: { setTextSelection(range: { from: number; to: number }): boolean };
+            state: { doc: { resolve(pos: number): { parent: { type: { name: string } } } } };
+            view: {
+              focus(): void;
+              coordsAtPos(pos: number): { left: number; top: number; bottom: number };
+              posAtCoords(at: { left: number; top: number }): { pos: number } | null;
+            };
+          };
+        };
+        const { editor } = view;
+        editor.view.focus();
+        editor.commands.setTextSelection({ from, to });
+        const point = (pos: number, x = 0) => {
+          const at = editor.view.coordsAtPos(pos);
+          return { clientX: at.left + x, clientY: (at.top + at.bottom) / 2 };
+        };
+        let end = point(into);
+        if (gap) {
+          const left = editor.view.coordsAtPos(29).left + 2;
+          const [top, bottom] = [
+            editor.view.coordsAtPos(29).top - 40,
+            editor.view.coordsAtPos(37).bottom + 40,
+          ];
+          let found: number | null = null;
+          for (let y = Math.floor(top); y <= bottom && found === null; y += 1) {
+            const at = editor.view.posAtCoords({ left, top: y });
+            if (at?.pos === into && editor.state.doc.resolve(at.pos).parent.type.name === 'footnotes')
+              found = y;
+          }
+          if (found === null) throw new Error(`no pixel row reads as the gap at ${into}`);
+          end = { clientX: left, clientY: found };
+        }
+        const start = point(from + 1, 2);
+        const data = new DataTransfer();
+        const fire = (type: string, at: { clientX: number; clientY: number }) =>
+          document
+            .elementFromPoint(at.clientX, at.clientY)!
+            .dispatchEvent(
+              new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+            );
+        fire('dragstart', start);
+        fire('dragover', end);
+        fire('drop', end);
+        fire('dragend', end);
+      },
+      { from, to, into, gap },
+    );
+  /** Pastes `html` and `plain` at `at`; with `copy`, what the editor's own copy of from..to writes. */
+  const paste = (at: number, clip: { html?: string; plain: string; copy?: [number, number] }) =>
+    page.evaluate(
+      ({ at, clip }) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as HTMLElement & {
+          editor: {
+            commands: { setTextSelection(range: { from: number; to: number }): boolean };
+            view: { focus(): void };
+          };
+        };
+        view.editor.view.focus();
+        let { html = '', plain } = clip;
+        if (clip.copy) {
+          const [from, to] = clip.copy;
+          view.editor.commands.setTextSelection({ from, to });
+          const copied = new DataTransfer();
+          view.dispatchEvent(
+            new ClipboardEvent('copy', { clipboardData: copied, bubbles: true, cancelable: true }),
+          );
+          [html, plain] = [copied.getData('text/html'), copied.getData('text/plain')];
+        }
+        view.editor.commands.setTextSelection({ from: at, to: at });
+        const clipboard = new DataTransfer();
+        if (html) clipboard.setData('text/html', html);
+        clipboard.setData('text/plain', plain);
+        view.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+        );
+      },
+      { at, clip },
+    );
+  const cases: [string, () => Promise<unknown>, string][] = [
+    ['"a⏎x" of A dragged into the middle of B', () => drag(30, 33, 36), '{A / Ba⏎xb}'],
+    ['A whole dragged onto the gap between', () => drag(29, 33, 34, true), '{ / Aa⏎xBb}'],
+    // Onto the gap above itself: into A's start, where the words were taken from, so nothing changes.
+    ['A whole dragged onto the gap above', () => drag(29, 33, 28, true), '{Aa⏎x / Bb}'],
+    [
+      '"a⏎x" of A copied by the editor and pasted in B',
+      () => paste(36, { plain: '', copy: [30, 33] }),
+      '{Aa⏎x / Ba⏎xb}',
+    ],
+    [
+      '"a<br>x" from another program pasted in B',
+      () => paste(36, { html: 'a<br>x', plain: 'a\nx' }),
+      '{Aa⏎x / Ba⏎xb}',
+    ],
+    [
+      '"a", a new line, "x", as plain text, pasted in B',
+      () => paste(36, { plain: 'a\nx' }),
+      '{Aa⏎x / Ba⏎xb}',
+    ],
+  ];
+  // Every case is reported, not only the first to fail.
+  const each = expect.configure({ soft: true });
+  for (const [what, act, made] of cases) {
+    await fresh();
+    expect(blocksOf(await documentOf(page)), what).toBe(`${BODY} | {Aa⏎x / Bb}`);
+    await act();
+    await each.poll(async () => blocksOf(await documentOf(page)), what).toBe(`${BODY} | ${made}`);
+  }
+});
+
 // A writer on a gap: the other writer saw that writer's caret and name on a line of their own, and their page sat
 // 32 to 50px lower until the writer left the gap (N1 of the review of #202). The caret and the name are drawn at
 // the gap and take no room: nothing on the other writer's page moves (the owner's decision of 20 December 2026).

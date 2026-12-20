@@ -653,6 +653,11 @@ function numbersOf(doc: PMNode, editable: boolean): DecorationSet {
 /**
  * What a slice holds, as the text and line breaks of an entry: the words of each block in the order of the slice,
  * a line break between one block and the next. A marker, an image and every other node that is no text is left out.
+ *
+ * It gives the same result run twice: a line break outside any block is kept, as text there is. The editor hands a
+ * drag's slice to `transformPasted`, which runs this where the dragged words are in an entry, and then to
+ * `handleDrop`, which runs it again; and HTML from another program, pasted into an entry, is parsed to words and
+ * line breaks outside any block. The break was lost in both (the review of #206, after the merge of #204 and #208).
  */
 function inlineOnly(slice: Slice): Slice {
   const out: PMNode[] = [];
@@ -667,7 +672,10 @@ function inlineOnly(slice: Slice): Slice {
       });
       return false;
     }
-    if (node.isText) out.push(node);
+    if (node.isText || node.type.name === 'hardBreak') {
+      out.push(node);
+      return false;
+    }
     return true;
   });
   return new Slice(Fragment.fromArray(out), 0, 0);
