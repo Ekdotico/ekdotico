@@ -61,13 +61,32 @@ async function write(page: Page, id: string, lines: string[]) {
   }
 }
 
+/**
+ * The caret at the very start or the very end of paragraph `n`, by a click at a place that is the same on every
+ * system: not a key (Home, End and Control+Home mean other things on other platforms), and not the middle of the
+ * text, where a click lands on another word where the fonts differ.
+ */
+async function caretAt(page: Page, n: number, where: 'start' | 'end') {
+  const block = text(page).locator('p').nth(n);
+  const box = (await block.boundingBox())!;
+  await block.click({ position: { x: where === 'start' ? 1 : box.width - 2, y: 8 } });
+  // The editor reads the browser's selection when the browser says it has changed, a moment after the click, and not
+  // at all once the focus has left it. A person's next key is far later than that; the test's is not.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))),
+      ),
+  );
+}
+
 test('opens from the text by its keys, tells the current result by more than colour, steps, and Escape gives the text back', async ({
   page,
 }) => {
   test.slow();
   await enter(page);
   await opened(page, ['One cat, two Cats, three cat.', 'Last: cat']);
-  await text(page).click();
+  await caretAt(page, 0, 'start');
   await expect(bar(page)).toHaveCount(0);
 
   await page.keyboard.press(FIND);
@@ -113,6 +132,26 @@ test('opens from the text by its keys, tells the current result by more than col
   // The caret stands on the result the person was at.
   expect(await page.evaluate(() => window.getSelection()!.toString())).toBe('cat');
 });
+
+// The rule of /4: the current result is the first at or after the caret, and the first of all where none is after it.
+for (const [where, paragraph, expected] of [
+  ['the start of the text', [0, 'start'], '1 of 3'],
+  ['the end of the first paragraph', [0, 'end'], '2 of 3'],
+  ['the start of the last paragraph', [2, 'start'], '3 of 3'],
+  ['the end of the text', [2, 'end'], '1 of 3'],
+] as const) {
+  test(`the first result is the first at or after the caret, going round to the first: from ${where}`, async ({
+    page,
+  }) => {
+    test.slow();
+    await enter(page);
+    await opened(page, ['A cat', 'Another cat', 'The last cat']);
+    await caretAt(page, paragraph[0], paragraph[1]);
+    await page.keyboard.press(FIND);
+    await page.keyboard.type('cat');
+    await expect(count(page)).toHaveText(expected);
+  });
+}
 
 test('takes its keys from the browser only while the text has the focus', async ({ page }) => {
   test.slow();
@@ -195,8 +234,7 @@ test('replaces one result, then all, and one undo takes back each', async ({ pag
   test.slow();
   await enter(page);
   await opened(page, ['red fish, blue fish', 'one fish']);
-  await text(page).click();
-  await page.keyboard.press('ControlOrMeta+Home');
+  await caretAt(page, 0, 'start');
   await page.keyboard.press(REPLACE);
   // With nothing yet to look for, the focus is in the field of the words; the field to replace with stands beside it.
   await expect(field(page)).toBeFocused();
@@ -387,7 +425,7 @@ test('a document for reading: find works, and replace is not offered, and says s
   test.slow();
   const { theirs, context } = await readerOf(page, browser, ['read the cat', 'a cat again']);
   await expect(text(theirs)).toHaveAttribute('aria-readonly', 'true');
-  await text(theirs).click();
+  await caretAt(theirs, 0, 'start');
   await theirs.keyboard.press(FIND);
   await expect(bar(theirs)).toBeVisible();
   await theirs.keyboard.type('cat');
@@ -399,7 +437,7 @@ test('a document for reading: find works, and replace is not offered, and says s
   await expect(replaceField(theirs)).toHaveCount(0);
   // Asked for by its key, it says why it is not there.
   await theirs.keyboard.press('Escape');
-  await text(theirs).click();
+  await caretAt(theirs, 0, 'start');
   await theirs.keyboard.press(REPLACE);
   await expect(
     bar(theirs).getByText('You cannot change the text of this document, so replace is not offered.'),
