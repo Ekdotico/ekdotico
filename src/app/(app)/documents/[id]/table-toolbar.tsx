@@ -12,7 +12,7 @@
 // (WCAG 2.5.7; register D647).
 'use client';
 
-import { memo, useEffect, useLayoutEffect, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { TextSelection } from '@tiptap/pm/state';
 import { tabbableWithin } from '@ekdotico/domico/a11y';
@@ -271,6 +271,20 @@ function SizeForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
  */
 // Memoised: the page round the text renders again as each change is sent, and this toolbar, whose props never change,
 // has nothing to draw again then (a key in a table of 10,000 cells would pay for every control twice).
+/**
+ * Whether a toolbar of this size stands beside the Table menu, in the row of its table's own controls: it fits after
+ * the menu, and is no taller than the row by more than a gap above and below.
+ */
+function besideMenu(controls: Element, width: number, height: number, gap: number) {
+  const menu = controls.querySelector('button')?.getBoundingClientRect();
+  if (!menu) return false;
+  const lane = controls.getBoundingClientRect();
+  // The row's height without the room it makes under the menu (its only padding, editor.module.css), which would
+  // otherwise make it tall enough for the toolbar beside the menu and turn the choice over at the next placing.
+  const row = lane.height - (parseFloat(getComputedStyle(controls).paddingBlockEnd) || 0);
+  return menu.right + gap + width <= lane.right && height <= row + 2 * gap;
+}
+
 export const TableToolbar = memo(function TableToolbar({
   editor,
   surface,
@@ -285,6 +299,9 @@ export const TableToolbar = memo(function TableToolbar({
   const [inRow, setInRow] = useState(false);
   const [sizing, setSizing] = useState(0);
   const [place, setPlace] = useState<{ top: number; left: number; under: boolean } | null>(null);
+  // The same toolbar, never shown: measured where no table has the cursor (below).
+  const ruler = useRef<HTMLDivElement>(null);
+  const editable = useEditorState({ editor, selector: ({ editor: current }) => current.isEditable });
 
   const table = useEditorState({
     editor,
@@ -351,19 +368,13 @@ export const TableToolbar = memo(function TableToolbar({
       const controls = own.querySelector('[data-block-controls]');
       const menu = controls?.querySelector('button')?.getBoundingClientRect();
       const lane = controls?.getBoundingClientRect();
-      // The row's height without the room it makes under the menu (its only padding, editor.module.css), which would
-      // otherwise make it tall enough for the toolbar beside the menu and turn the choice over at the next placing.
+      // The row's height without the room it makes under the menu (besideMenu, above).
       const height = lane ? lane.height - (parseFloat(getComputedStyle(controls!).paddingBlockEnd) || 0) : 0;
       const start = (element.parentElement ?? element).getBoundingClientRect().left;
       const room = box.width - row.offsetWidth;
       const left = Math.max(0, Math.min(start - box.left, room));
       let next: { top: number; left: number; under: boolean };
-      if (
-        menu &&
-        lane &&
-        menu.right + gap + row.offsetWidth <= lane.right &&
-        row.offsetHeight <= height + 2 * gap
-      ) {
+      if (menu && lane && besideMenu(controls!, row.offsetWidth, row.offsetHeight, gap)) {
         // Beside the menu, centred on its row; a bar taller than the row (where controls are larger, under 760px of
         // window) stands into the gap above and below it, by less than a gap.
         next = {
@@ -395,6 +406,35 @@ export const TableToolbar = memo(function TableToolbar({
     };
   }, [shown, table, editor, surface, rowRef]);
 
+  // Where the toolbar would stand under the Table menu (under 480px of window, and from 760px to where the whole
+  // toolbar first fits beside the menu), every table of the document keeps its room above it, the cursor in it or
+  // not (`data-table-room`, editor.module.css): nothing moves when the cursor goes in or out, and a second tap lands
+  // where the first did (the owner's choice of 20 December 2026, for slice A4). The ruler is measured against the
+  // first table's row of controls, as the toolbar itself is above. A reader's view has neither ruler nor room.
+  useLayoutEffect(() => {
+    const host = surface.current;
+    const measured = ruler.current;
+    if (!editable || !host || !measured) return;
+    const size = () => {
+      const controls = host.querySelector(`.node-tableBlock [${BLOCK_CONTROLS}]`);
+      const gap = parseFloat(getComputedStyle(measured).marginBlockEnd) || 0;
+      const under = !!controls && !besideMenu(controls, measured.offsetWidth, measured.offsetHeight, gap);
+      if (under) host.style.setProperty('--table-toolbar-room', `${measured.offsetHeight + gap}px`);
+      host.toggleAttribute('data-table-room', under);
+    };
+    size();
+    // The surface's size stands for a table put in or taken out, and for the window's width.
+    const watcher = new ResizeObserver(size);
+    watcher.observe(host);
+    watcher.observe(measured);
+    window.addEventListener('resize', size);
+    return () => {
+      watcher.disconnect();
+      window.removeEventListener('resize', size);
+      host.removeAttribute('data-table-room');
+    };
+  }, [editable, surface]);
+
   const keep = (event: React.MouseEvent) => event.preventDefault();
   const action = (name: Exclude<Action, 'toggleHeaderRow'>) => {
     const index = TABLE_ACTIONS.findIndex(([command]) => command === name);
@@ -424,6 +464,120 @@ export const TableToolbar = memo(function TableToolbar({
   );
   const t = TABLE_TOOLBAR_TEXT;
   const headerIndex = TABLE_ACTIONS.findIndex(([command]) => command === 'toggleHeaderRow');
+
+  // A table at rest stands for the ruler's where no table has the cursor: its tools take the same room.
+  const bar = table ?? {
+    pos: -1,
+    allowed: null,
+    headerRow: false,
+    caption: '',
+    frame: tableFrame(undefined),
+    lineStyle: tableLineStyle(undefined),
+    text: false,
+  };
+  const categories = [
+    {
+      label: t.rowsAndColumns,
+      icon: <TableIcon />,
+      tools: (
+        <>
+          {action('addRowBefore')}
+          {action('addRowAfter')}
+          {action('addColumnBefore')}
+          {action('addColumnAfter')}
+          {action('deleteRow')}
+          {action('deleteColumn')}
+        </>
+      ),
+    },
+    {
+      label: t.cells,
+      icon: <TableCellsMergeIcon />,
+      tools: (
+        <>
+          {action('mergeCells')}
+          {action('splitCell')}
+          <Tooltip content={t.headerRow}>
+            <ToggleButton
+              label={t.headerRow}
+              pressed={bar.headerRow}
+              disabled={!bar.allowed?.[headerIndex]}
+              onMouseDown={keep}
+              onClick={() => runTableAction(editor, 'toggleHeaderRow')}
+            >
+              <PanelTopIcon />
+            </ToggleButton>
+          </Tooltip>
+        </>
+      ),
+    },
+    {
+      label: t.borders,
+      icon: <BorderAllIcon />,
+      tools: (
+        <>
+          {border('all')}
+          {border('outside')}
+          {border('none')}
+          {border('default')}
+        </>
+      ),
+    },
+    {
+      tool: (
+        <Tooltip content={t.frame}>
+          <Listbox
+            label={t.frame}
+            labelHidden
+            variant="quiet"
+            valueAs="icon"
+            value={bar.frame}
+            options={FRAME_OPTIONS.map((option) => ({
+              ...option,
+              icon: <RulesGlyph frame={option.value} />,
+            }))}
+            onChange={(frame) => editor.commands.setTableLines({ frame: frame as TableFrame })}
+          />
+        </Tooltip>
+      ),
+    },
+    {
+      tool: (
+        <Tooltip content={t.lineStyle}>
+          <Listbox
+            label={t.lineStyle}
+            labelHidden
+            variant="quiet"
+            valueAs="icon"
+            value={bar.lineStyle}
+            options={LINE_STYLE_OPTIONS.map((option) => ({
+              ...option,
+              icon: <LineGlyph style={option.value} />,
+            }))}
+            onChange={(lineStyle) =>
+              editor.commands.setTableLines({ lineStyle: lineStyle as TableLineStyle })
+            }
+          />
+        </Tooltip>
+      ),
+    },
+    {
+      tool: (
+        <Tooltip content={t.sizeTitle}>
+          <Button
+            variant="quiet"
+            size="small"
+            disabled={!bar.allowed}
+            aria-haspopup="dialog"
+            onMouseDown={keep}
+            onClick={() => setSizing((count) => count + 1)}
+          >
+            {t.size}
+          </Button>
+        </Tooltip>
+      ),
+    },
+  ];
 
   return (
     <>
@@ -468,110 +622,20 @@ export const TableToolbar = memo(function TableToolbar({
             label={table.caption ? `Table: ${table.caption}` : 'Table'}
             floating
             tooltipPlacement="top"
-            categories={[
-              {
-                label: t.rowsAndColumns,
-                icon: <TableIcon />,
-                tools: (
-                  <>
-                    {action('addRowBefore')}
-                    {action('addRowAfter')}
-                    {action('addColumnBefore')}
-                    {action('addColumnAfter')}
-                    {action('deleteRow')}
-                    {action('deleteColumn')}
-                  </>
-                ),
-              },
-              {
-                label: t.cells,
-                icon: <TableCellsMergeIcon />,
-                tools: (
-                  <>
-                    {action('mergeCells')}
-                    {action('splitCell')}
-                    <Tooltip content={t.headerRow}>
-                      <ToggleButton
-                        label={t.headerRow}
-                        pressed={table.headerRow}
-                        disabled={!table.allowed?.[headerIndex]}
-                        onMouseDown={keep}
-                        onClick={() => runTableAction(editor, 'toggleHeaderRow')}
-                      >
-                        <PanelTopIcon />
-                      </ToggleButton>
-                    </Tooltip>
-                  </>
-                ),
-              },
-              {
-                label: t.borders,
-                icon: <BorderAllIcon />,
-                tools: (
-                  <>
-                    {border('all')}
-                    {border('outside')}
-                    {border('none')}
-                    {border('default')}
-                  </>
-                ),
-              },
-              {
-                tool: (
-                  <Tooltip content={t.frame}>
-                    <Listbox
-                      label={t.frame}
-                      labelHidden
-                      variant="quiet"
-                      valueAs="icon"
-                      value={table.frame}
-                      options={FRAME_OPTIONS.map((option) => ({
-                        ...option,
-                        icon: <RulesGlyph frame={option.value} />,
-                      }))}
-                      onChange={(frame) => editor.commands.setTableLines({ frame: frame as TableFrame })}
-                    />
-                  </Tooltip>
-                ),
-              },
-              {
-                tool: (
-                  <Tooltip content={t.lineStyle}>
-                    <Listbox
-                      label={t.lineStyle}
-                      labelHidden
-                      variant="quiet"
-                      valueAs="icon"
-                      value={table.lineStyle}
-                      options={LINE_STYLE_OPTIONS.map((option) => ({
-                        ...option,
-                        icon: <LineGlyph style={option.value} />,
-                      }))}
-                      onChange={(lineStyle) =>
-                        editor.commands.setTableLines({ lineStyle: lineStyle as TableLineStyle })
-                      }
-                    />
-                  </Tooltip>
-                ),
-              },
-              {
-                tool: (
-                  <Tooltip content={t.sizeTitle}>
-                    <Button
-                      variant="quiet"
-                      size="small"
-                      disabled={!table.allowed}
-                      aria-haspopup="dialog"
-                      onMouseDown={keep}
-                      onClick={() => setSizing((count) => count + 1)}
-                    >
-                      {t.size}
-                    </Button>
-                  </Tooltip>
-                ),
-              },
-            ]}
+            categories={categories}
           />
+        </div>
+      ) : null}
+      {/* The ruler: the same toolbar, never shown, and out of reach of the keys and of a screen reader. */}
+      {editable ? (
+        <div
+          ref={ruler}
+          className={styles.toolbar}
+          style={{ visibility: 'hidden', top: 0, left: 0 }}
+          aria-hidden="true"
+          inert
+        >
+          <Toolbar label="Table" floating tooltipPlacement="top" categories={categories} />
         </div>
       ) : null}
       <Dialog open={open} onClose={() => setSizing(0)} title={t.sizeTitle}>

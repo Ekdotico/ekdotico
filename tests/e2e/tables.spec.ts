@@ -6,6 +6,7 @@ import type { Browser } from '@playwright/test';
 import { expect, test, type Locator, type Page } from './fixtures.ts';
 import { newPerson, signIn, signUp, type Person } from './account.ts';
 import { startCollab, stopCollab } from './collab.ts';
+import { accept, invite, shareNew } from './sharing.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(() => startCollab());
@@ -653,6 +654,8 @@ test('a drag of a row’s or a column’s edge outlasts a change from the other 
       await page.mouse.down();
       await page.mouse.move(column.x + column.width + 30, column.y + column.height / 2, { steps: 3 });
       await arrive();
+      // The pointer still: the drag stays drawn after the change, which draws the table again from the document.
+      expect((await cell(page, 'a1').boundingBox())!.width, change).toBeGreaterThan(column.width + 20);
       await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 3 });
       await page.mouse.up();
       // 62 pixels from where the press was, 2 inside the edge.
@@ -943,6 +946,126 @@ test('a column’s drag stays drawn when the page draws the editor again in the 
   await expect.poll(async () => (await cell(page, 'a2').boundingBox())!.width).toBeCloseTo(column.width, 0);
 });
 
+test('a column’s drag begun in the same task as the end of the one before stays drawn, whichever way that ended', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'a1'));
+  await widen(page, 'a2');
+  const before = await drawnTable(page);
+  for (const ending of ['Escape', 'a lost button', 'the window’s blur', 'a cancelled pointer']) {
+    const column = await holdEdge(page, 'a2');
+    await expect
+      .poll(async () => (await cell(page, 'a2').boundingBox())!.width, { message: ending })
+      .toBeGreaterThan(column.width + 40);
+    // The end of this drag, its release, and the next drag pressed on the same edge and moved, all in one task: what
+    // the end leaves to run later (a render of the page among it) runs while the next is held, the pointer still.
+    await cell(page, 'a2').evaluate(
+      (td, { ending, x, y }) => {
+        if (ending === 'Escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        if (ending === 'a lost button') window.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }));
+        if (ending === 'the window’s blur') window.dispatchEvent(new Event('blur'));
+        if (ending === 'a cancelled pointer') window.dispatchEvent(new PointerEvent('pointercancel'));
+        window.dispatchEvent(new MouseEvent('mouseup', { clientX: x + 80, clientY: y }));
+        const at = { bubbles: true, cancelable: true, clientX: x, clientY: y };
+        td.dispatchEvent(new MouseEvent('mousemove', at));
+        td.dispatchEvent(new MouseEvent('mousedown', { ...at, button: 0, buttons: 1 }));
+        for (const step of [20, 40, 60, 80])
+          window.dispatchEvent(new MouseEvent('mousemove', { ...at, buttons: 1, clientX: x + step }));
+      },
+      { ending, x: column.x + column.width - 2, y: column.y + column.height / 2 },
+    );
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 200))),
+        ),
+    );
+    expect((await cell(page, 'a2').boundingBox())!.width, ending).toBeGreaterThan(column.width + 40);
+    // The second drag given up, and the button that began the first let go.
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect.poll(async () => drawnTable(page), { message: ending }).toEqual(before);
+  }
+});
+
+/** The top of the first table's first cell below the line above it, which a scroll to the cursor does not change. */
+const tableTop = async (page: Page) =>
+  (await cell(page, 'a1').boundingBox())!.y -
+  (await page.getByText('Before the table.', { exact: true }).boundingBox())!.y;
+/** The room above the first table: the bottom padding of its row of controls. */
+const roomAbove = (page: Page) =>
+  text(page)
+    .locator('.node-tableBlock [data-block-controls]')
+    .first()
+    .evaluate((controls) => getComputedStyle(controls).paddingBlockEnd);
+
+test('where the toolbar stands under the Table menu, a table keeps its room whether or not it has the cursor', async ({
+  page,
+}) => {
+  await enter(page);
+  await withTable(page);
+  for (const width of [390, 780]) {
+    await page.setViewportSize({ width, height: 900 });
+    // The cursor out of the table, then in it, then out again: the table does not move (the owner's choice of
+    // 20 December 2026; reviewer A measured a second tap landing in the row above, and a jump of 240px at 4x).
+    await place(page.getByText('Before the table.', { exact: true }));
+    await expect(toolbar(page), `${width}`).toBeHidden();
+    await expect.poll(() => roomAbove(page), { message: `${width}` }).not.toBe('0px');
+    const out = await tableTop(page);
+    await place(cell(page, 'b2'));
+    await expect(toolbar(page), `${width}`).toBeVisible();
+    // Under the menu at this width, where the room is the toolbar's.
+    await expect(page.locator('[data-under]'), `${width}`).toHaveCount(1);
+    expect(await tableTop(page), `${width}, in`).toBeCloseTo(out, 0);
+    await place(page.getByText('Before the table.', { exact: true }));
+    await expect(toolbar(page), `${width}`).toBeHidden();
+    expect(await tableTop(page), `${width}, out again`).toBeCloseTo(out, 0);
+  }
+  // Where it stands beside the menu, no room.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expect.poll(() => roomAbove(page)).toBe('0px');
+  // On paper, none either, at a width that keeps it on the screen.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect.poll(() => roomAbove(page)).not.toBe('0px');
+  await page.emulateMedia({ media: 'print' });
+  expect(await roomAbove(page)).toBe('0px');
+  await page.emulateMedia({ media: null });
+});
+
+test('a Viewer’s view of a table keeps no room for a toolbar', async ({ page, browser }) => {
+  test.slow();
+  await enter(page);
+  const id = await shareNew(page);
+  await page.goto(`/documents/${id}`);
+  await expect(status(page, 'In sync')).toBeVisible();
+  await text(page).click();
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a1');
+  await expect(status(page, 'In sync')).toBeVisible();
+  await page.goto(`/documents/${id}/sharing`);
+  const viewer = newPerson();
+  const context = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  try {
+    const theirs = await context.newPage();
+    await enter(theirs, viewer);
+    await invite(page, [viewer.email], 'Viewer');
+    await accept(theirs, viewer.email, id);
+    await expect(status(theirs, 'In sync')).toBeVisible();
+    await expect(text(theirs)).toHaveAttribute('aria-readonly', 'true');
+    await expect(cell(theirs, 'a1')).toBeVisible();
+    // At the width at which a writer keeps the room: a reader has no row of controls to make it in, and the surface
+    // is not marked for it.
+    await expect(text(theirs).locator('.node-tableBlock [data-block-controls]')).toHaveCount(0);
+    await expect(theirs.locator('[data-table-room]')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a column’s drag that ends with nothing written leaves the table drawn as it was, whichever way it ends', async ({
   page,
 }) => {
@@ -1145,7 +1268,7 @@ test('a column’s width taken away is drawn away, by undo and by the emptied fi
   }
 });
 
-test('where the toolbar does not fit beside the Table menu, it stands under it, over no text, and the room goes with it', async ({
+test('where the toolbar does not fit beside the Table menu, it stands under it, over no text, in room the table keeps', async ({
   page,
 }) => {
   test.slow();
@@ -1160,7 +1283,11 @@ test('where the toolbar does not fit beside the Table menu, it stands under it, 
     await page.setViewportSize({ width, height: 800 });
     await place(doc.getByText('Before the table.'));
     await expect(toolbar(page)).toHaveCount(0);
-    const atRest = (await figure.locator('table').boundingBox())!.y;
+    // Below the line above it, which a scroll to the cursor does not change.
+    const below = async () =>
+      (await figure.locator('table').boundingBox())!.y -
+      (await doc.getByText('Before the table.').boundingBox())!.y;
+    const atRest = await below();
     await place(cell(page, 'b2'));
     await expect(toolbar(page)).toBeVisible();
     await toolbar(page).evaluate((element) =>
@@ -1175,11 +1302,12 @@ test('where the toolbar does not fit beside the Table menu, it stands under it, 
     expect(row!.y).toBeGreaterThanOrEqual(controls!.y + controls!.height);
     expect(row!.y).toBeGreaterThanOrEqual(above!.y + above!.height);
     expect(row!.y + row!.height).toBeLessThanOrEqual(grid!.y);
-    // The table stood lower by the room while it had the cursor, and is back where it was without it.
-    expect(grid!.y - atRest).toBeGreaterThan(row!.height);
+    // The table stands where it stood without the cursor, in the room it keeps whether or not it has it (the owner's
+    // choice of 20 December 2026), and stays there when the cursor leaves.
+    expect(grid!.y - above!.y).toBeCloseTo(atRest, 0);
     await place(doc.getByText('Before the table.'));
     await expect(toolbar(page)).toHaveCount(0);
-    await expect.poll(async () => (await figure.locator('table').boundingBox())!.y).toBeCloseTo(atRest, 0);
+    expect(await below()).toBeCloseTo(atRest, 0);
   }
 });
 

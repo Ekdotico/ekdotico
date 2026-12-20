@@ -440,6 +440,16 @@
   padding-block-end: var(--table-toolbar-room, 0px);
 }
 
+/* Where the toolbar stands under the menu, every table of a document that can be written in keeps that room above
+   it, the cursor in it or not, so that nothing moves when the cursor goes in or out (the owner's choice of
+   20 December 2026). table-toolbar.tsx measures it with a ruler and marks the surface. Not on paper. */
+@media not print {
+  .surface.writable[data-table-room] :global(.node-tableBlock) > .controls,
+  .surface.writable[data-table-room] :global(.node-tableBlock) > * > .controls {
+    padding-block-end: var(--table-toolbar-room, 0px);
+  }
+}
+
 /* The code of a code block is never what the browser holds the page to while
    the layout changes. Its colours are redrawn as it is scrolled (D193,
    code-colours.ts), which replaces the text the reader is looking at; a
