@@ -2217,6 +2217,9 @@ test('a letter, "/", a paste, a drop and a composed letter on a gap beside an en
         }),
     ],
   ];
+  // Text that comes with no key press, as an input method that commits without composing, dictation or a character
+  // picker sends it: it went nowhere in Chromium on main.
+  ways.push(['with no key press', 'λ', () => page.keyboard.insertText('λ')]);
   // A composition, as an input method makes one, can be driven only in Chromium.
   if (test.info().project.name === 'chromium') {
     ways.push([
@@ -2290,5 +2293,169 @@ test('a letter, "/", a paste, a drop and a composed letter on a gap beside an en
     await page.keyboard.type('E');
     await caretRead(page);
     expect(await landed(page, 'E'), `Enter ${gap}`).toEqual([`footnotes > footnote: ${made('E')}`]);
+  }
+});
+
+/** The document's blocks in short: a paragraph's words, "table", and the list as `{entry / entry}`, ⏎ a line break. */
+function blocksOf(json: string): string {
+  type Node = { type: string; text?: string; content?: Node[] };
+  const words = (node: Node): string =>
+    node.type === 'text'
+      ? node.text!
+      : node.type === 'hardBreak'
+        ? '⏎'
+        : (node.content ?? []).map(words).join('');
+  return ((JSON.parse(json) as Node).content ?? [])
+    .map((block) =>
+      block.type === 'footnotes'
+        ? `{${(block.content ?? []).map(words).join(' / ')}}`
+        : block.type === 'tableBlock'
+          ? 'table'
+          : words(block),
+    )
+    .join(' | ');
+}
+
+// Copied in the editor and pasted on a gap beside an entry, or inside an entry, a table and two paragraphs give the
+// entry their words, a line break between one block and the next, and nothing else (the owner's rule of 20 December
+// 2026). Pasted on the gap they split the entry, and the repair took its words or the text took them (the review of
+// #206, M-1); on main they split the list around them.
+test('a table or two paragraphs copied and pasted on a gap beside an entry, or inside one, give it only their words', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const paragraph = (said: string) => ({ type: 'paragraph', content: [words(said)] });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    paragraph('Para one'),
+    paragraph('Para two'),
+    {
+      type: 'tableBlock',
+      content: [
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableCell', content: [paragraph('c1')] },
+                { type: 'tableCell', content: [paragraph('c2')] },
+              ],
+            },
+          ],
+        },
+        { type: 'tableCaption', content: [words('Cap')] },
+      ],
+    },
+    paragraph('Line 1'),
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  const BODY = 'One  two  three | Para one | Para two | table | Line 1';
+  // What is copied, and the words it gives an entry.
+  const copied: [string, string][] = [
+    ['two paragraphs', 'Para one⏎Para two'],
+    ['a table', 'c1⏎c2⏎Cap'],
+  ];
+  // Each place: how the cursor gets there, and the entries' words once `put` has gone in.
+  const places: [string, () => Promise<void>, (put: string) => string][] = [
+    [
+      'the gap above the first entry',
+      async () => {
+        await cursorBefore(page, 'Aa');
+        await caretKey(page, 'ArrowUp');
+      },
+      (put) => `{${put}Aa / Bb}`,
+    ],
+    [
+      'the gap between the entries',
+      async () => {
+        await cursorBefore(page, 'Bb');
+        await caretKey(page, 'ArrowLeft');
+      },
+      (put) => `{Aa / ${put}Bb}`,
+    ],
+    [
+      'the gap below the last entry',
+      async () => {
+        await cursorAfter(page, 'Bb');
+        await caretKey(page, 'ArrowRight');
+      },
+      (put) => `{Aa / Bb${put}}`,
+    ],
+    [
+      'inside an entry',
+      async () => {
+        await cursorBefore(page, 'Bb');
+        await caretKey(page, 'ArrowRight');
+      },
+      (put) => `{Aa / B${put}b}`,
+    ],
+  ];
+  for (const [what, put] of copied) {
+    for (const [place, go, made] of places) {
+      await page.evaluate((content) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as {
+          editor: { commands: { setContent(content: unknown): boolean } };
+        };
+        view.editor.commands.setContent({ type: 'doc', content });
+      }, body);
+      // Copied by the editor's own copy, as the keys copy it: the editor writes what the selection holds.
+      const data = await page.evaluate((table) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as HTMLElement & {
+          editor: {
+            commands: {
+              setNodeSelection(at: number): boolean;
+              setTextSelection(range: { from: number; to: number }): boolean;
+            };
+            state: {
+              doc: {
+                descendants(
+                  visit: (node: { type: { name: string }; textContent: string }, pos: number) => void,
+                ): void;
+              };
+            };
+          };
+        };
+        const at: Record<string, number> = {};
+        view.editor.state.doc.descendants((node, pos) => {
+          at[node.type.name === 'tableBlock' ? 'table' : node.textContent] ??= pos;
+        });
+        if (table) view.editor.commands.setNodeSelection(at.table!);
+        else view.editor.commands.setTextSelection({ from: at['Para one']! + 1, to: at['Para two']! + 9 });
+        const clipboard = new DataTransfer();
+        view.dispatchEvent(
+          new ClipboardEvent('copy', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+        );
+        return { html: clipboard.getData('text/html'), plain: clipboard.getData('text/plain') };
+      }, what === 'a table');
+      expect(data.html, what).not.toBe('');
+      await go();
+      expect(await selectionKind(page), `${what}, ${place}`).toBe(
+        place === 'inside an entry' ? 'text' : 'gapcursor',
+      );
+      await page.evaluate(({ html, plain }) => {
+        const clipboard = new DataTransfer();
+        clipboard.setData('text/html', html);
+        clipboard.setData('text/plain', plain);
+        document
+          .querySelector('[role="textbox"]')!
+          .dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+          );
+      }, data);
+      await caretRead(page);
+      expect(blocksOf(await documentOf(page)), `${what}, ${place}`).toBe(`${BODY} | ${made(put)}`);
+    }
   }
 });

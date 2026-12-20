@@ -725,6 +725,21 @@ export function entryBesideGap(state: EditorState): number | null {
   return state.selection instanceof GapCursor ? entryBeside(state.selection.$head) : null;
 }
 
+/**
+ * Whether what is pasted now goes into an entry: the cursor is in one, or on a gap beside one (where the paste puts
+ * it in the entry first). What goes there is only what an entry holds (`inlineOnly`).
+ */
+const pastesIntoEntry = (state: EditorState) =>
+  state.selection.$from.parent.type.name === ENTRY || entryBesideGap(state) !== null;
+
+/**
+ * The place in an entry where what is dropped at a place goes: the place itself in an entry's words, or the entry
+ * beside a place between entries (`entryBeside`). Null anywhere else, where the drop is the editor's own.
+ */
+export function dropIntoEntry($place: ResolvedPos): number | null {
+  return $place.parent.type.name === ENTRY ? $place.pos : entryBeside($place);
+}
+
 /** Into the entry beside the gap, where the selection is such a gap. */
 function intoEntry(view: EditorView): boolean {
   const into = entryBesideGap(view.state);
@@ -775,23 +790,42 @@ export const Footnotes = Extension.create({
             return true;
           },
           // What is pasted goes there too: the cursor is put in the entry first, and the editor's own paste goes
-          // on from there. Pasted on the gap itself, it split the list in two around it. (What is composed, a dead
-          // key or an input method, went into the entry already in Chromium, tests/e2e/footnotes.spec.ts.)
+          // on from there, with only what an entry holds (`transformPasted`, which runs before this). Pasted on the
+          // gap itself, it split the list in two around it. (What is composed, a dead key or an input method, went
+          // into the entry already in Chromium, tests/e2e/footnotes.spec.ts.)
           handlePaste: (view) => {
             intoEntry(view);
             return false;
           },
-          // What is dropped between entries, wherever the cursor is: into the entry beside the place, as the editor
-          // drops it elsewhere, taking it from where it was dragged.
+          // Text that comes with no key press (an input method that commits without composing, dictation, a
+          // character picker) reaches no `handleTextInput` on a gap: the browser writes it into the page, where
+          // the list takes no text, and it went nowhere in Chromium. It goes as a letter does.
+          handleDOMEvents: {
+            beforeinput: (view, event) => {
+              if (event.inputType !== 'insertText' || !event.data || !intoEntry(view)) return false;
+              event.preventDefault();
+              view.dispatch(view.state.tr.insertText(event.data).scrollIntoView());
+              return true;
+            },
+          },
+          // What is dropped in an entry or between entries, wherever the cursor is: only what an entry holds,
+          // into the entry at the place or beside it, taken from where it was dragged, and selected, as the
+          // editor drops it elsewhere. Nothing of the entry or of its neighbours is taken or moved.
           handleDrop: (view, event, slice, moved) => {
             const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
-            const into = at ? entryBeside(view.state.doc.resolve(at.pos)) : null;
+            const into = at ? dropIntoEntry(view.state.doc.resolve(at.pos)) : null;
             if (into === null) return false;
-            const { tr } = view.state;
+            const { tr, selection } = view.state;
+            // Dropped on what is dragged, which may hold the entry: the editor's own way, which drops nothing.
+            if (moved && into >= selection.from && into <= selection.to) return false;
+            // Nothing an entry holds, such as an image: nothing is dropped, and nothing is taken from where it was.
+            const words = inlineOnly(slice);
+            if (words.size === 0) return true;
             if (moved) tr.deleteSelection();
             const place = tr.mapping.map(into);
-            tr.replaceRange(place, place, slice);
-            tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(place, 1)));
+            const size = tr.doc.content.size;
+            tr.replaceRange(place, place, words);
+            tr.setSelection(TextSelection.create(tr.doc, place, place + tr.doc.content.size - size));
             view.focus();
             view.dispatch(tr.setMeta('uiEvent', 'drop').scrollIntoView());
             return true;
@@ -829,8 +863,9 @@ export const Footnotes = Extension.create({
             if (!marker) return slice;
             // Into an entry, what is pasted is its words and line breaks and nothing else: a block that the
             // entry cannot hold would otherwise close the entry and the list and stand after it, where the
-            // schema now takes a block (S20-5).
-            if (view.state.selection.$from.parent.type.name === ENTRY) return inlineOnly(slice);
+            // schema now takes a block (S20-5). The same on a gap beside an entry, where the paste goes into the
+            // entry (`handlePaste`): there a block split the entry, and the repair took its second half.
+            if (pastesIntoEntry(view.state)) return inlineOnly(slice);
             try {
               // Most pastes hold no marker, and are handed back as they are, whatever their size.
               let holds = false;
