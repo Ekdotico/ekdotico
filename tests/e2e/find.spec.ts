@@ -190,17 +190,27 @@ test('takes its keys from the browser only while the text has the focus', async 
   expect(await away()).toBe(false);
   await expect(bar(page)).toHaveCount(0);
 
-  // And from the bar itself: also left alone.
+  // And from the bar itself: taken, so that the browser's own find never opens over it (the owner's decision of 20
+  // December): the key selects the field of the words looked for, and the key for replace opens the row and goes to it.
   await page.getByRole('button', { name: 'Find', exact: true }).click();
   await expect(field(page)).toBeFocused();
+  await field(page).fill('words');
   const inBar = await prevented();
   await page.keyboard.press(FIND);
-  expect(await inBar()).toBe(false);
+  expect(await inBar()).toBe(true);
+  await expect(field(page)).toBeFocused();
+  expect(
+    await field(page).evaluate((input: HTMLInputElement) => input.selectionEnd! - input.selectionStart!),
+  ).toBe(5);
+  const replaceInBar = await prevented();
+  await page.keyboard.press(REPLACE);
+  expect(await replaceInBar()).toBe(true);
+  await expect(replaceField(page)).toBeFocused();
 
-  // Escape returns the focus to the button that opened the bar.
+  // Escape goes to the text, however the bar was opened, and not back to the button.
   await page.keyboard.press('Escape');
   await expect(bar(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Find', exact: true })).toBeFocused();
+  await expect(text(page)).toBeFocused();
 });
 
 test('the options: match case, whole words, accents, a regular expression', async ({ page }) => {
@@ -610,6 +620,55 @@ test('another writer changes the result you are at: none is current, it is said,
   } finally {
     other.close();
   }
+});
+
+test('Replace with no result current goes to the nearest and writes nothing; the next press replaces it', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await opened(page, ['porch one', 'two porch', 'a porch, three', 'Nothing else here.']);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('porch');
+  await replaceField(page).fill('dog');
+  await expect(count(page)).toHaveText('1 of 3');
+  // The person's own letter in the result they are at: none is current, and nothing is said of anyone else.
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('X');
+  await expect(count(page)).toHaveText('2 results');
+  await replaceField(page).focus();
+  await replaceField(page).press('Enter');
+  // The press shows the result nearest where the person was, says which, and writes nothing.
+  await expect(count(page)).toHaveText('1 of 2');
+  await expect(heard(page)).toHaveText('1 of 2');
+  await expect(text(page).locator('[data-find="current"]')).toHaveCount(1);
+  await expect(text(page).getByText('dog')).toHaveCount(0);
+  await expect(bar(page).getByText('Someone else')).toHaveCount(0);
+  // The next press replaces the result that was shown.
+  await replaceField(page).press('Enter');
+  await expect(text(page)).toContainText('two dog');
+  await expect(text(page)).toContainText('a porch, three');
+});
+
+test('the count of a query typed within a second of a replacement is said, and the replacement’s own is not', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await opened(page, ['cat one', 'cat two', 'dog three']);
+  await text(page).click();
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('cat');
+  await replaceField(page).fill('dog');
+  await expect(count(page)).toHaveText(/of 2$/);
+  await bar(page).getByRole('button', { name: 'Replace all' }).click();
+  // The count of the new text is the replacement's own, and stays unsaid; a query typed within the second that
+  // follows is the person's, and its count is said (late, if need be), not dropped with the other.
+  await field(page).fill('dog');
+  await expect(heard(page)).toHaveText('3 results', { timeout: 5000 });
 });
 
 test('your own typing in the result you are at is never blamed on someone else, alone in the document', async ({

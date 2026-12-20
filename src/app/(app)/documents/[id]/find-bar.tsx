@@ -42,7 +42,7 @@ import {
   type Replaced,
 } from './find-plugin.ts';
 import { Heard } from './heard.tsx';
-import { OPEN_FIND, type FindKey } from './shortcuts.ts';
+import { findKeyOf, OPEN_FIND, type FindKey } from './shortcuts.ts';
 import { SCROLL_THRESHOLD } from './status-room.ts';
 import styles from './find.module.css';
 
@@ -88,10 +88,8 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   const bar = useRef<HTMLDivElement>(null);
   const findField = useRef<HTMLInputElement>(null);
   const replaceField = useRef<HTMLInputElement>(null);
-  // Where the focus was when the bar opened: the text, or the button that opened it.
-  const origin = useRef<HTMLElement | null>(null);
   // Until when the count is left unsaid: a replacement has said what it did, and the count only follows from it.
-  const quiet = useRef(0);
+  const quiet = useRef({ until: 0, query: '' });
   const id = useId();
   const [slot] = useState(() =>
     typeof document === 'undefined' ? null : document.getElementById(FIND_SLOT),
@@ -156,15 +154,12 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   };
 
   const show = useCallback(
-    (mode: FindKey) => {
+    (mode: FindKey, inside = false) => {
       if (editor.isDestroyed) return;
-      const active = document.activeElement;
-      origin.current =
-        active instanceof HTMLElement && !bar.current?.contains(active) ? active : origin.current;
       const replacing = mode === 'replace' && editor.isEditable;
       // The selected words, where they lie in one line, are what is looked for.
       const { from, to, empty } = editor.state.selection;
-      const picked = empty ? '' : editor.state.doc.textBetween(from, to, ' ', ' ');
+      const picked = empty || inside ? '' : editor.state.doc.textBetween(from, to, ' ', ' ');
       const query = picked && picked.length <= PICKED_MOST && !picked.includes('\n') ? picked : options.query;
       const next = { ...options, query };
       // Drawn at once, so that the field holds the focus before another key is typed and nothing reaches the text.
@@ -176,7 +171,8 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
         setNote('');
       });
       push(next);
-      const field = replacing && query ? replaceField.current : findField.current;
+      // From inside the bar the replace key goes to the words that replace; from the text, to them only where there is a query.
+      const field = replacing && (inside || query) ? replaceField.current : findField.current;
       focusIn(field);
       field?.select();
       reveal();
@@ -195,12 +191,10 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
     if (match && match.to <= view.state.doc.content.size) {
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, match.from, match.to)));
     }
-    const back = origin.current;
-    if (back && back !== view.dom && back.isConnected) back.focus();
-    // `view.focus()` does nothing for a view that cannot be edited, and a reader's text can hold the focus all the same.
-    else if (view.editable) view.focus();
+    // Escape always goes to the text, however the bar was opened (the owner's decision of 20 December): not back to the
+    // button. `view.focus()` does nothing for a view that cannot be edited, and a reader's text can hold the focus all the same.
+    if (view.editable) view.focus();
     else view.dom.focus();
-    origin.current = null;
   }, [editor]);
 
   useEffect(() => {
@@ -254,12 +248,13 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   useEffect(() => {
     if (!words) return;
     const timer = setTimeout(() => {
-      // The count that follows a replacement is not said after the replacement has been.
-      if (Date.now() < quiet.current) return;
+      // The count that follows a replacement is not said after the replacement has been; a count for a query the
+      // person has typed since is theirs, and is said.
+      if (Date.now() < quiet.current.until && options.query === quiet.current.query) return;
       say(words);
     }, SAID_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [words, say]);
+  }, [words, say, options.query]);
 
   // The bar grows when its options or its replace row are shown, and may then stand over the result the person is at.
   const shown = open === false ? '' : `${open}-${more}`;
@@ -304,6 +299,14 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   };
 
   const finish = (result: Replaced, all: boolean) => {
+    if ('moved' in result) {
+      // Nothing was current, and nothing is written: the press showed the result it is at, which the next press replaces.
+      const total = findKey.getState(editor.state)?.found.matches.length ?? 0;
+      setNote('');
+      say(FIND_WORDS.of(result.moved + 1, total));
+      reveal();
+      return;
+    }
     if ('done' in result) {
       const more = all && stopped !== null;
       const text =
@@ -314,7 +317,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
             : FIND_WORDS.replacedMany(result.done);
       setNote(text);
       say(text);
-      quiet.current = Date.now() + SAID_AFTER_MS + 500;
+      quiet.current = { until: Date.now() + SAID_AFTER_MS + 500, query: options.query };
       reveal();
       // The buttons go off when nothing is left to replace: the focus stays in the bar, in the field of the words.
       if (document.activeElement === document.body || bar.current?.contains(document.activeElement)) {
@@ -406,6 +409,18 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
         className={styles.bar}
         style={{ ['--find-top' as string]: `${top}px`, ['--find-foot' as string]: `${foot}px` }}
         onKeyDown={(event) => {
+          // The keys of the text hold inside the bar (the owner's decision of 20 December): the browser's own find
+          // never opens over it. Find selects the field of the words looked for; replace opens the row and goes to it.
+          const asked = event.nativeEvent.isComposing ? null : findKeyOf(event.nativeEvent);
+          if (asked) {
+            event.preventDefault();
+            if (asked === 'replace') show('replace', true);
+            else {
+              focusIn(findField.current);
+              findField.current?.select();
+            }
+            return;
+          }
           if (event.key === 'Escape') {
             event.preventDefault();
             close();

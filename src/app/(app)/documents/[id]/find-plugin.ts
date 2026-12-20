@@ -161,7 +161,7 @@ interface Moved {
  * `to`), how far it moved (`shift`), and the one edit within it (`start` to `a` in the old text became the text that
  * ends at `b` in the new), or none where the part is unchanged.
  *
- * The top-level blocks of the two texts are paired by what they say (`blocksAlike`): a block that stands unchanged
+ * The blocks of the two texts, at every depth (`partsIn`), are paired by what they say (`twinsOf`): a block that stands unchanged
  * on both sides is one part with no edit, wherever it moved to. Between two such blocks, one block that became one
  * block is an edit within it (a typed key, the common case), unless more than a quarter of it changed, which is not the
  * same block edited but another in its place. Any other stretch (blocks taken out, put in, or both) is one edit of
@@ -270,72 +270,153 @@ function blocksAlike(before: Fragment, after: Fragment): [number, number][] | nu
 
 /**
  * The whole text as one part, with its one edit from its first difference to its last, as `showText` in
- * ./extensions.tsx does for the reader. Where that edit runs across the edge of a block it is widened to the whole
- * blocks it touches (`b` moves with `a`, as what follows is the same on both sides), so that a word that the two
- * ends of a deleted paragraph share with its neighbour does not keep a result on the neighbour. An edit inside one
- * block, or one between two blocks, is as it is.
+ * ./extensions.tsx does for the reader. Where that edit runs across the edge of a text block, at any depth, it is
+ * widened to the whole text blocks it touches (`b` moves with `a`, as what follows is the same on both sides), so that
+ * a word that the two ends of a deleted paragraph share with its neighbour does not keep a result on the neighbour.
+ * An edit inside one text block, or one between blocks, is as it is.
  */
-function wholeEdit(before: Fragment, after: Fragment): Part {
-  const edit = editBetween(before, after, 0, 0);
+function wholeEdit(before: PMNode, after: PMNode): Part {
+  const edit = editBetween(before.content, after.content, 0, 0);
   if (edit) {
-    const at: number[] = [];
-    before.forEach((_, offset) => at.push(offset));
-    at.push(before.size);
-    const last = (ok: (pos: number) => boolean) => {
-      let lo = 0;
-      let hi = at.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (ok(at[mid]!)) lo = mid;
-        else hi = mid - 1;
+    const first = before.resolve(edit.start);
+    const last = before.resolve(edit.a);
+    const inFirst = first.parent.isTextblock;
+    const inLast = last.parent.isTextblock;
+    if (!(inFirst && inLast && first.start() === last.start())) {
+      if (inFirst) edit.start = first.before();
+      if (inLast) {
+        const stop = last.after();
+        edit.b += stop - edit.a;
+        edit.a = stop;
       }
-      return lo;
-    };
-    const first = edit.start >= before.size ? at.length - 1 : last((pos) => pos <= edit.start);
-    const end = edit.a <= 0 ? -1 : last((pos) => pos < edit.a);
-    if (end > first) {
-      const stop = at[end + 1]!;
-      edit.b += stop - edit.a;
-      edit.a = stop;
-      edit.start = at[first]!;
     }
   }
-  return { from: 0, to: before.size, shift: 0, edit };
+  return { from: 0, to: before.content.size, shift: 0, edit };
 }
 
-function partsOf(before: Fragment, after: Fragment): Part[] {
-  const pairs = before.childCount && after.childCount ? blocksAlike(before, after) : null;
-  if (!pairs) return [wholeEdit(before, after)];
+/**
+ * For each block of `before`, the index of its twin in `after`, or -1: a block that says the same, wherever it stands
+ * now. Those in the same order are found by `blocksAlike`. The binding makes every node of the text again for a change
+ * of another writer, so a node is told by what it says and not by its object. A block that another writer moved is
+ * found among the blocks left over, by what it says, each twin used once. Null where more blocks differ than the
+ * pairing looks for.
+ */
+function twinsOf(before: Fragment, after: Fragment): Int32Array | null {
+  const pairs = blocksAlike(before, after);
+  if (!pairs) return null;
+  const twin = new Int32Array(before.childCount).fill(-1);
+  const taken = new Uint8Array(after.childCount);
+  for (const [i, j] of pairs) {
+    twin[i] = j;
+    taken[j] = 1;
+  }
+  const spare = new Map<string, number[]>();
+  for (let j = 0; j < after.childCount; j++) {
+    if (taken[j]) continue;
+    const key = JSON.stringify(after.child(j).toJSON());
+    const at = spare.get(key);
+    if (at) at.push(j);
+    else spare.set(key, [j]);
+  }
+  if (spare.size) {
+    for (let i = 0; i < before.childCount; i++) {
+      if (twin[i]! >= 0) continue;
+      const at = spare.get(JSON.stringify(before.child(i).toJSON()));
+      if (at?.length) twin[i] = at.shift()!;
+    }
+  }
+  return twin;
+}
+
+/**
+ * The parts of the children of one node, written to `out` in order: `before` and `after` are its content before and
+ * after, and `oldAt` and `newAt` where that content starts in each text. A child with a twin (`twinsOf`) is one part
+ * with no edit, wherever its twin stands. A stretch of children with none is one edit of the whole stretch, and
+ * nothing in it is kept, so that a result is never carried to another paragraph because the two begin with the same
+ * words, with these two exceptions, which are changes inside what is left of a place: where one child with no twin
+ * lies between two with twins and one child without a twin lies between their twins, the two are a pair. A text
+ * block is then an edit inside it if no more than a quarter of it changed, and another node (a table, a list, a
+ * quote) is paired child by child, so that a row taken out of a table is not read as a change inside the row left.
+ */
+function partsIn(
+  before: Fragment,
+  after: Fragment,
+  oldAt: number,
+  newAt: number,
+  out: Part[],
+  top: boolean,
+): boolean {
   const n = before.childCount;
   const m = after.childCount;
-  const old = [0];
-  const now = [0];
+  const twin = n && m ? twinsOf(before, after) : new Int32Array(n).fill(-1);
+  if (!twin) {
+    if (top) return false;
+    out.push({
+      from: oldAt,
+      to: oldAt + before.size,
+      shift: newAt - oldAt,
+      edit: { start: oldAt, a: oldAt + before.size, b: newAt + after.size },
+    });
+    return true;
+  }
+  const old = [oldAt];
+  const now = [newAt];
   for (let i = 0; i < n; i++) old.push(old[i]! + before.child(i).nodeSize);
   for (let j = 0; j < m; j++) now.push(now[j]! + after.child(j).nodeSize);
-  const parts: Part[] = [];
-  let pi = 0;
-  let pj = 0;
-  for (const [i, j] of [...pairs, [n, m] as [number, number]]) {
-    if (i > pi) {
-      // Blocks taken out, or changed: one block that became one is an edit within it if three quarters of it stand.
-      const shift = now[pj]! - old[pi]!;
-      const whole = { start: old[pi]!, a: old[i]!, b: now[j]! };
-      let edit: Part['edit'] = whole;
-      if (i - pi === 1 && j - pj === 1) {
-        const was = before.child(pi);
-        const then = after.child(pj);
-        const within = was.sameMarkup(then)
-          ? editBetween(was.content, then.content, old[pi]! + 1, now[pj]! + 1)
-          : null;
+  const used = new Uint8Array(m);
+  for (const j of twin) if (j >= 0) used[j] = 1;
+  let i = 0;
+  while (i < n) {
+    if (twin[i]! >= 0) {
+      const j = twin[i]!;
+      out.push({ from: old[i]!, to: old[i + 1]!, shift: now[j]! - old[i]!, edit: null });
+      i += 1;
+      continue;
+    }
+    let end = i;
+    while (end < n && twin[end]! < 0) end += 1;
+    const from = old[i]!;
+    const to = old[end]!;
+    // The new blocks that have no twin between the twins of the blocks on either side of this stretch.
+    let free = -1;
+    if (end - i === 1) {
+      const lo = i > 0 ? twin[i - 1]! + 1 : 0;
+      const hi = end < n ? twin[end]! : m;
+      let count = 0;
+      for (let j = lo; j < hi; j++) {
+        if (!used[j]) {
+          free = j;
+          count += 1;
+        }
+      }
+      if (count !== 1) free = -1;
+    }
+    const was = before.child(i);
+    const then = free >= 0 ? after.child(free) : null;
+    if (then && was.sameMarkup(then) && !was.isLeaf && !was.isTextblock) {
+      const shift = now[free]! - old[i]!;
+      out.push({ from, to: from + 1, shift, edit: null });
+      partsIn(was.content, then.content, from + 1, now[free]! + 1, out, false);
+      out.push({ from: to - 1, to, shift: now[free]! + then.nodeSize - to, edit: null });
+    } else {
+      // Where the stretch lands: at its pair, or where the block before it now ends.
+      const landing = then ? now[free]! : i > 0 ? now[twin[i - 1]! + 1]! : newAt;
+      const shift = landing - from;
+      let edit: Part['edit'] = { start: from, a: to, b: then ? landing + then.nodeSize : landing };
+      if (then && was.isTextblock && was.sameMarkup(then)) {
+        const within = editBetween(was.content, then.content, from + 1, now[free]! + 1);
         if (within && (within.a - within.start) * 4 <= was.content.size) edit = within;
       }
-      parts.push({ from: old[pi]!, to: old[i]!, shift, edit });
+      out.push({ from, to, shift, edit });
     }
-    if (i < n) parts.push({ from: old[i]!, to: old[i + 1]!, shift: now[j]! - old[i]!, edit: null });
-    pi = i + 1;
-    pj = j + 1;
+    i = end;
   }
-  return parts;
+  return true;
+}
+
+function partsOf(before: PMNode, after: PMNode): Part[] {
+  const parts: Part[] = [];
+  return partsIn(before.content, after.content, 0, 0, parts, true) ? parts : [wholeEdit(before, after)];
 }
 
 /**
@@ -348,7 +429,7 @@ function partsOf(before: Fragment, after: Fragment): Part[] {
 function movedBy(tr: Transaction): Moved {
   const step = tr.steps.length === 1 ? tr.steps[0] : undefined;
   if (step instanceof ReplaceStep && step.from === 0 && step.to === tr.before.content.size) {
-    const parts = partsOf(tr.before.content, tr.doc.content);
+    const parts = partsOf(tr.before, tr.doc);
     // The last part that starts at `pos` or before it: the places between two blocks are those of the later.
     const partAt = (pos: number) => {
       let lo = 0;
@@ -431,9 +512,12 @@ export const findPlugin = () =>
           const kept = move.keep(m);
           if (kept) moved.push(kept);
         }
+        // A block that another writer moved takes its matches with it, so the places are put in order again.
+        moved.sort((x, y) => x.from - y.from);
         const wasAt = was ? move.place(was.from, 1) : -1;
         const at = was ? moved.findIndex((m) => m.text === was.text && m.from === wasAt) : -1;
-        const window: [number, number] = [move.place(value.window[0], -1), move.place(value.window[1], 1)];
+        const [lo, hi] = [move.place(value.window[0], -1), move.place(value.window[1], 1)];
+        const window: [number, number] = [Math.min(lo, hi), Math.max(lo, hi)];
         // Said only of ANOTHER WRITER's change: the binding's, and not an undo, which is the person's own.
         const binding = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: unknown } | undefined;
         const foreign = !!binding && binding.isUndoRedoOperation !== true;
@@ -560,6 +644,7 @@ export function closeFind(view: EditorView) {
  */
 export type Replaced =
   | { done: number }
+  | { moved: number }
   | { not: 'changed' | 'lost' | 'unavailable' | 'refused' | 'nothing' | 'unreadable' | 'slow' };
 
 /** The matches that are still what they were, or null: every one of them must be, or none is written. */
@@ -712,6 +797,11 @@ function writeShared(
   near: number,
 ): Replaced {
   const { state } = view;
+  // Nothing in this function waits (no await, no timer), and a change of another writer reaches the editor only as a
+  // task of its own, so the text that was asked about, found in and written to is the one that stands throughout.
+  // The undo manager merges a change into the person's last one when it is made within its capture time of it, as it
+  // does for the editor's own write; this write is no different, so a Replace all pressed within half a second of the
+  // person's own typing is one undo with it, today and now.
   if (state.applyTransaction(tr).state.doc === state.doc) return { not: 'refused' };
   const spots = locate(binding, state.doc, matches);
   if (!spots) return { not: 'changed' };
@@ -758,7 +848,16 @@ export function replaceOne(view: EditorView, replacement: string): Replaced {
   }
   const match = state.found.matches[state.current];
   // A result that the person was never shown, or was taken from under them, is not replaced.
-  if (!match) return { not: state.lost && state.found.matches.length > 0 ? 'lost' : 'nothing' };
+  if (!match) {
+    const { matches } = state.found;
+    if (matches.length === 0) return { not: 'nothing' };
+    if (state.lost) return { not: 'lost' };
+    // There are results and none is current (the person's own typing took it): the press goes to the one nearest where
+    // they stood, shows it, and writes nothing, so that what is replaced next is a result the person has seen.
+    const at = nearest(matches, view.state.selection.from);
+    setCurrent(view, at);
+    return { moved: at };
+  }
   if (!unchanged(view.state.doc, [match])) {
     recountNow(view);
     return { not: 'changed' };

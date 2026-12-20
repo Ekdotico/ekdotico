@@ -156,6 +156,92 @@ describe('the matches', () => {
     });
   });
 
+  describe('by the identity of the blocks, at every depth', () => {
+    const a = () => p(t('The end came.'));
+    const b = () => p(t('The dog ran.'));
+    const c = () => p(t('The cat sat.'));
+    const d = () => p(t('Far away.'));
+
+    it('keeps the result in a paragraph that another writer moved, above and below', () => {
+      for (const next of [
+        () => [b(), c(), a(), d()], // the person's paragraph (b) now first-but-one above
+        () => [c(), b(), a(), d()],
+        () => [a(), c(), d(), b()],
+      ]) {
+        const view = stand(doc(a(), b(), c(), d()));
+        look(view, 'The');
+        view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+        whole(view, doc(...next()));
+        const kept = held(view);
+        expect(kept.lost).toBe(false);
+        expect(kept.current).toBeGreaterThanOrEqual(0);
+        const m = kept.found.matches[kept.current]!;
+        expect(view.state.doc.textBetween(m.from, m.from + 12)).toBe('The dog ran.');
+      }
+    });
+
+    it('loses the result of a paragraph that became two, as it cannot be told which of the two it is', () => {
+      const view = stand(doc(p(t('Far.')), p(t('The dog ran far away today.')), p(t('Far too.'))));
+      look(view, 'The');
+      view.dispatch(view.state.tr.setMeta(findKey, { current: 0 }));
+      whole(
+        view,
+        doc(
+          p(t('Far.')),
+          p(t('The dog ran far away today?')),
+          p(t('The dog ran far away today!')),
+          p(t('Far too.')),
+        ),
+      );
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+    });
+
+    it('loses the result of a paragraph taken out where another is put in elsewhere in the same change', () => {
+      const view = stand(doc(a(), b(), c(), d()));
+      look(view, 'The');
+      // The first is taken out and one is added at the end: the count of blocks is the same, every block shifted.
+      whole(view, doc(b(), c(), d(), p(t('The fox hid.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toHaveLength(2);
+    });
+
+    const cell = (...words: string[]): Json => ({
+      type: 'tableRow',
+      content: words.map((w) => ({ type: 'tableCell', content: [p(t(w))] })),
+    });
+    const grid = (...rows: Json[]): Json => ({
+      type: 'tableBlock',
+      content: [{ type: 'table', content: rows }, { type: 'tableCaption' }],
+    });
+
+    it('loses the result in a table row that another writer took out, though the next row begins with the same word', () => {
+      const view = stand(doc(grid(cell('cat one', 'x'), cell('cat two', 'y'), cell('far', 'z'))));
+      look(view, 'cat');
+      expect(held(view).current).toBe(0);
+      whole(view, doc(grid(cell('cat two', 'y'), cell('far', 'z'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(held(view).found.matches).toHaveLength(1);
+    });
+
+    it('loses the result in a list item that another writer took out, though the next begins with the same word', () => {
+      const item = (words: string): Json => ({ type: 'listItem', content: [p(t(words))] });
+      const list = (...items: Json[]): Json => ({ type: 'bulletList', content: items });
+      const view = stand(doc(list(item('cat one'), item('cat two'), item('far'))));
+      look(view, 'cat');
+      whole(view, doc(list(item('cat two'), item('far'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+    });
+
+    it('keeps the result in a table where another writer typed in another cell', () => {
+      const view = stand(doc(grid(cell('cat one', 'x'), cell('cat two', 'y'))));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+      whole(view, doc(grid(cell('cat one', 'x'), cell('cat two', 'yy'))));
+      expect(held(view)).toMatchObject({ current: 1, lost: false });
+      expect(places(view)).toHaveLength(2);
+    });
+  });
+
   it('drops the result the person is at where a letter is put after it in whole words, and moves to no other', () => {
     const view = stand(doc(p(t('a cat b cat c'))));
     look(view, 'cat', { wholeWord: true });
@@ -256,7 +342,10 @@ describe('the matches', () => {
     recount(view);
     expect(held(view)).toMatchObject({ current: -1, lost: false });
     expect(held(view).found.matches).toHaveLength(1);
-    expect(replaceOne(view, 'dog')).toEqual({ not: 'nothing' });
+    // Nothing was current and nothing was taken: the press shows the one result, and writes nothing.
+    expect(replaceOne(view, 'dog')).toEqual({ moved: 0 });
+    expect(text(view)).toBe('far awaya porch');
+    expect(held(view).current).toBe(0);
   });
 
   describe('the person’s own typing is never blamed on another writer', () => {
@@ -274,7 +363,8 @@ describe('the matches', () => {
       recount(view);
       expect(held(view)).toMatchObject({ current: -1, lost: false });
       expect(held(view).found.matches).toHaveLength(3);
-      expect(replaceOne(view, 'dog')).toEqual({ not: 'nothing' });
+      expect(replaceOne(view, 'dog')).toEqual({ moved: 0 });
+      expect(held(view).current).toBe(0);
       // Stepping goes on from where the result stood.
       expect(held(view).lostAt).toBe(m.from);
     });
