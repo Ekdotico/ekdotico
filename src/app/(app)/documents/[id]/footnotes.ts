@@ -829,11 +829,14 @@ export const Footnotes = Extension.create({
           // editor drops it elsewhere. Nothing of the entry or of its neighbours is taken or moved.
           handleDrop: (view, event, slice, moved) => {
             const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
-            const into = at ? dropIntoEntry(view.state.doc.resolve(at.pos)) : null;
+            if (!at) return false;
+            const into = dropIntoEntry(view.state.doc.resolve(at.pos));
             if (into === null) return false;
             const { tr, selection } = view.state;
-            // Dropped on what is dragged, which may hold the entry: the editor's own way, which drops nothing.
-            if (moved && into >= selection.from && into <= selection.to) return false;
+            // Dropped on what is dragged, which may hold the entry: the editor's own way, which drops nothing. Asked of
+            // the place of the drop, not of the place in the entry it goes to: words dragged from the start of an entry
+            // onto the gap above it go to where they were taken from, and the editor's way lost them (B).
+            if (moved && at.pos >= selection.from && at.pos <= selection.to) return false;
             // Nothing an entry holds, such as an image: nothing is dropped, and nothing is taken from where it was.
             // Nor where what is dragged holds more than its words (a marker, a table): taking it from where it was
             // would delete what is not put down here, and a marker taken deletes its footnote (B, M-2).

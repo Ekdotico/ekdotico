@@ -1309,5 +1309,41 @@ describe('what is pasted or dropped into an entry, or on a gap beside one (FR-ED
         );
       });
     }
+
+    // (B, the last look): the check "dropped on what is dragged" asked of the place in the entry, which is where the
+    // words were taken from; the drop was left to the editor, and the words were lost.
+    const ofEntry = (id: string, at: (pos: number, size: number) => number) => (editor: Editor) => {
+      const { pos, node } = entryOf(editor.state.doc, id)!;
+      return at(pos, node.nodeSize);
+    };
+    it.each([
+      ['the start of the first entry, onto the gap above it', A, ofEntry(A, (pos) => pos)],
+      ['the start of the second entry, onto the gap between the entries', B, ofEntry(B, (pos) => pos)],
+      ['the end of the last entry, onto the gap below it', B, ofEntry(B, (pos, size) => pos + size)],
+    ] as [string, string, (e: Editor) => number][])(
+      'moved, words from %s: they stay where they were, and none is lost',
+      (_, id, gap) => {
+        const editor = made();
+        const { pos } = entryOf(editor.state.doc, id)!;
+        const slice = words(pos + 1, pos + 3)(editor);
+        drop(editor, gap(editor), slice, true);
+        expect(now(editor)).toBe(`${BODY} | {<a: Aa> <b: Bb>}`);
+        editor.state.doc.check();
+      },
+    );
+
+    it('moved, words that hold a line break: they go in with it', () => {
+      const editor = made();
+      // "Li", a line break, "ne 2": the second paragraph with a line break in it.
+      const line2 = editor.state.doc.firstChild!.nodeSize + 1;
+      dispatch(editor, (tr) => tr.insert(line2 + 2, editor.schema.nodes.hardBreak!.create()));
+      const before = held(editor);
+      drop(editor, entryOf(editor.state.doc, B)!.pos, words(line2, line2 + 7)(editor), true);
+      const entryB = entryOf(editor.state.doc, B)!.node;
+      expect(entryB.textBetween(0, entryB.content.size, '', '⏎')).toBe('Li⏎ne 2Bb');
+      expect(editor.state.doc.child(1).content.size).toBe(0);
+      expect(held(editor)).toEqual(before);
+      editor.state.doc.check();
+    });
   });
 });
