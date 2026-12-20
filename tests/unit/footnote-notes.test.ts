@@ -19,6 +19,7 @@ import {
   LIST,
   MARKER,
   applyNotes,
+  entryBeside,
   entryBesideGap,
   entryOf,
   insertingFootnote,
@@ -926,7 +927,7 @@ describe('what the margin view reads the footnotes again for (FR-ED-05)', () => 
 // A letter typed there went nowhere: the list takes no text but in an entry (N3 of the review of #202). It goes into
 // the entry beside the gap: the start of the entry after it, or the end of the last (the owner's decision of
 // 20 December 2026). The gap itself stays: taking it away brings back the fault of the way-back notice (#202).
-describe('a letter typed on a gap beside an entry (FR-ED-05)', () => {
+describe('a letter, and what is dropped, on a gap beside an entry (FR-ED-05)', () => {
   const three = () =>
     editorOf(
       p(text('One '), marker(A), text(' two '), marker(B)),
@@ -981,10 +982,23 @@ describe('a letter typed on a gap beside an entry (FR-ED-05)', () => {
     expect(entryBesideGap(editor.state)).toBeNull();
   });
 
-  it('is not the way of "/", which is left as it was until it is decided', () => {
+  it('takes "/" as a letter, as an entry does (the owner’s decision of 20 December 2026)', () => {
     const editor = three();
     typeOnGap(editor, list0(editor) + 1, '/');
-    expect(now(editor)).toBe('One [a] two [b] | {<a: Aa> <b: Bb>}');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: /Aa> <b: Bb>}');
+  });
+
+  it('finds the same place in an entry for what is dropped between entries, and none outside the list', () => {
+    const editor = three();
+    const { doc } = editor.state;
+    const first = entryOf(doc, A)!;
+    const last = entryOf(doc, B)!;
+    expect(entryBeside(doc.resolve(list0(editor) + 1))).toBe(first.pos + 1);
+    expect(entryBeside(doc.resolve(last.pos))).toBe(last.pos + 1);
+    expect(entryBeside(doc.resolve(last.pos + last.node.nodeSize))).toBe(last.pos + last.node.nodeSize - 1);
+    // In an entry's words, or in the text, the place is the editor's own.
+    expect(entryBeside(doc.resolve(first.pos + 2))).toBeNull();
+    expect(entryBeside(doc.resolve(2))).toBeNull();
   });
 
   it('is not the letter’s way anywhere else: a gap before a table takes it as it did', () => {

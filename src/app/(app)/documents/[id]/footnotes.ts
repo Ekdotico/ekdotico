@@ -41,7 +41,14 @@
 // and removing the attribute a moment later are made here (`markerView`, `followMarker`, `NUMBERS`).
 import { Extension, Node, type Editor } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { Fragment, Slice, type DOMOutputSpec, type Node as PMNode, type NodeType } from '@tiptap/pm/model';
+import {
+  Fragment,
+  Slice,
+  type DOMOutputSpec,
+  type Node as PMNode,
+  type NodeType,
+  type ResolvedPos,
+} from '@tiptap/pm/model';
 import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
@@ -702,16 +709,28 @@ export function lineBreakInEntry(editor: Editor): boolean {
 }
 
 /**
- * Where a letter typed on a gap beside an entry goes: the start of the entry after the gap, or, after the last,
- * the end of the entry before it. Null where the selection is no such gap.
+ * The place in an entry for what is put at a place between entries of the list: the start of the entry after
+ * it, or, after the last, the end of the entry before it. Null where the place is not in the list. Put at the place
+ * itself, what is not an entry split the list in two around it.
  */
-export function entryBesideGap(state: EditorState): number | null {
-  const { selection } = state;
-  if (!(selection instanceof GapCursor)) return null;
-  const { $head } = selection;
-  if ($head.nodeAfter?.type.name === ENTRY) return $head.pos + 1;
-  if ($head.nodeBefore?.type.name === ENTRY) return $head.pos - 1;
+export function entryBeside($place: ResolvedPos): number | null {
+  if ($place.parent.type.name !== LIST) return null;
+  if ($place.nodeAfter?.type.name === ENTRY) return $place.pos + 1;
+  if ($place.nodeBefore?.type.name === ENTRY) return $place.pos - 1;
   return null;
+}
+
+/** Where a letter typed on a gap beside an entry goes (`entryBeside`); null where the selection is no such gap. */
+export function entryBesideGap(state: EditorState): number | null {
+  return state.selection instanceof GapCursor ? entryBeside(state.selection.$head) : null;
+}
+
+/** Into the entry beside the gap, where the selection is such a gap. */
+function intoEntry(view: EditorView): boolean {
+  const into = entryBesideGap(view.state);
+  if (into === null) return false;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, into)).scrollIntoView());
+  return true;
 }
 
 /** Whether a transaction is a change that arrives from the binding: another client's, or an undo. */
@@ -733,7 +752,9 @@ export const Footnotes = Extension.create({
   },
   addKeyboardShortcuts() {
     return {
-      // In an entry: a line break, and never a second entry, which would hold the same identifier.
+      // In an entry: a line break, and never a second entry, which would hold the same identifier. (On a gap beside
+      // an entry, Enter goes into the entry and writes nothing, as decided on 20 December 2026, with no help from
+      // here: tests/e2e/footnotes.spec.ts.)
       Enter: () => this.editor.isEditable && lineBreakInEntry(this.editor),
       // The library's own key for a line break does nothing in an entry, which is isolating (its command
       // refuses an isolating block), and the entry takes a line break all the same.
@@ -743,26 +764,37 @@ export const Footnotes = Extension.create({
   addProseMirrorPlugins() {
     const { editor } = this;
     return [
-      // A letter typed on a gap beside an entry goes into the entry; nothing else in the list takes it.
+      // A letter typed on a gap beside an entry goes into the entry; nothing else in the list takes it. A "/" is a
+      // letter there, as in an entry, where the palette has nothing to offer (the owner's decision of 20 December
+      // 2026).
       new Plugin({
         props: {
           handleTextInput: (view, _from, _to, typed) => {
-            const into = entryBesideGap(view.state);
-            if (into === null || typed === '/') return false;
-            const { tr } = view.state;
-            view.dispatch(
-              tr.setSelection(TextSelection.create(tr.doc, into)).insertText(typed).scrollIntoView(),
-            );
+            if (!intoEntry(view)) return false;
+            view.dispatch(view.state.tr.insertText(typed).scrollIntoView());
             return true;
           },
           // What is pasted goes there too: the cursor is put in the entry first, and the editor's own paste goes
-          // on from there. Pasted on the gap itself, it took away the entries after the gap. (What is composed, a
-          // dead key or an input method, went into the entry already in Chromium, tests/e2e/footnotes.spec.ts.)
+          // on from there. Pasted on the gap itself, it split the list in two around it. (What is composed, a dead
+          // key or an input method, went into the entry already in Chromium, tests/e2e/footnotes.spec.ts.)
           handlePaste: (view) => {
-            const into = entryBesideGap(view.state);
-            if (into !== null)
-              view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, into)));
+            intoEntry(view);
             return false;
+          },
+          // What is dropped between entries, wherever the cursor is: into the entry beside the place, as the editor
+          // drops it elsewhere, taking it from where it was dragged.
+          handleDrop: (view, event, slice, moved) => {
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+            const into = at ? entryBeside(view.state.doc.resolve(at.pos)) : null;
+            if (into === null) return false;
+            const { tr } = view.state;
+            if (moved) tr.deleteSelection();
+            const place = tr.mapping.map(into);
+            tr.replaceRange(place, place, slice);
+            tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(place, 1)));
+            view.focus();
+            view.dispatch(tr.setMeta('uiEvent', 'drop').scrollIntoView());
+            return true;
           },
         },
       }),

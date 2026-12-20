@@ -2146,8 +2146,9 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
 
 // A gap beside an entry: above the first, between two, below the last. A letter typed there went nowhere (N3 of the
 // review of #202). It goes into the entry beside the gap, at its start, or at the end of the last entry where the gap
-// is below it (the owner's decision of 20 December 2026). What is pasted and what is composed go the same way.
-test('a letter, a paste and a composed letter on a gap beside an entry go into the entry beside it', async ({
+// is below it (the owner's decisions of 20 December 2026). What is pasted, dropped or composed, and "/", go the same
+// way; Enter goes into the entry and writes nothing. Pasted or dropped on the gap itself, text split the list in two.
+test('a letter, "/", a paste, a drop and a composed letter on a gap beside an entry go into the entry beside it, and Enter goes there too', async ({
   page,
 }) => {
   test.slow();
@@ -2181,6 +2182,26 @@ test('a letter, a paste and a composed letter on a gap beside an entry go into t
   ];
   const ways: [string, string, () => Promise<void>][] = [
     ['typed', 'Q', () => page.keyboard.type('Q')],
+    ['a slash', '/', () => page.keyboard.type('/')],
+    [
+      'dropped',
+      'D',
+      () =>
+        page.evaluate(() => {
+          // Dropped where the gap is drawn, as text dragged from another page is.
+          const box = document.querySelector('.ProseMirror-gapcursor')!.getBoundingClientRect();
+          const at = { clientX: box.left + 2, clientY: box.top + box.height / 2 };
+          const data = new DataTransfer();
+          data.setData('text/plain', 'D');
+          const target = document.elementFromPoint(at.clientX, at.clientY)!;
+          target.dispatchEvent(
+            new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+          );
+          target.dispatchEvent(
+            new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+          );
+        }),
+    ],
     [
       'pasted',
       'P',
@@ -2209,24 +2230,65 @@ test('a letter, a paste and a composed letter on a gap beside an entry go into t
       },
     ]);
   }
+  const setBody = () =>
+    page.evaluate((content) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content });
+    }, body);
+  const lists = text(page).locator(`section[aria-label="${FOOTNOTES}"]`);
   for (const [gap, go, from, key, made] of gaps) {
     for (const [way, put, act] of ways) {
-      await page.evaluate((content) => {
-        const view = document.querySelector('[role="textbox"]') as unknown as {
-          editor: { commands: { setContent(content: unknown): boolean } };
-        };
-        view.editor.commands.setContent({ type: 'doc', content });
-      }, body);
+      // Below the last entry the gap is drawn under the list, where a drop is outside it and goes nowhere, on main
+      // as here.
+      if (way === 'dropped' && gap === 'below the last') continue;
+      await setBody();
       await go(page, from);
       await caretKey(page, key);
       await expect.poll(() => selectionKind(page), gap).toBe('gapcursor');
       await act();
       await caretRead(page);
-      expect(await landed(page, put), `${way} ${gap}`).toEqual([`footnotes > footnote: ${made(put)}`]);
-      // A paste there took the entries after the gap away on main: both stand.
+      const went = await landed(page, put);
+      // A drop goes where the pointer is, which between two entries may be either: into an entry, all the same.
+      if (way === 'dropped')
+        expect(went, `${way} ${gap}`).toEqual([expect.stringMatching(/^footnotes > footnote: /)]);
+      else expect(went, `${way} ${gap}`).toEqual([`footnotes > footnote: ${made(put)}`]);
+      // A paste or a drop there split the list in two on main, around a paragraph of its own: one list, both entries.
+      await expect(lists, `${way} ${gap}`).toHaveCount(1);
       await expect(entries(page), `${way} ${gap}`).toHaveCount(2);
-      // The cursor is in the entry, after what went in.
+      // The cursor is in the entry, after what went in; the palette has nothing to offer there.
       expect(await selectionKind(page), `${way} ${gap}`).toBe('text');
+      await expect(palette(page), `${way} ${gap}`).toHaveCount(0);
     }
+    // Enter: into the entry, at the place a letter would go, and nothing written.
+    await setBody();
+    const before = await documentOf(page);
+    await go(page, from);
+    await caretKey(page, key);
+    await expect.poll(() => selectionKind(page), gap).toBe('gapcursor');
+    await page.keyboard.press('Enter');
+    await caretRead(page);
+    expect(await documentOf(page), `Enter ${gap}`).toBe(before);
+    expect(await selectionKind(page), `Enter ${gap}`).toBe('text');
+    // The cursor stands in the entry, where a letter goes: before its words, or after the last entry's.
+    const stands = await page.evaluate(() => {
+      const { $head } = (
+        document.querySelector('[role="textbox"]') as unknown as {
+          editor: {
+            state: {
+              selection: {
+                $head: { parent: { type: { name: string }; textContent: string }; parentOffset: number };
+              };
+            };
+          };
+        }
+      ).editor.state.selection;
+      return `${$head.parent.type.name}: ${$head.parent.textContent.slice(0, $head.parentOffset)}|${$head.parent.textContent.slice($head.parentOffset)}`;
+    });
+    expect(stands, `Enter ${gap}`).toBe(`footnote: ${made('|')}`);
+    await page.keyboard.type('E');
+    await caretRead(page);
+    expect(await landed(page, 'E'), `Enter ${gap}`).toEqual([`footnotes > footnote: ${made('E')}`]);
   }
 });
