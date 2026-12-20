@@ -808,6 +808,75 @@ test('a middle or a right press on a column’s edge writes nothing at all, and 
   await widen(page, 'a1');
 });
 
+/** Linux's paste at a middle button's release, made as Chromium makes it there: a `paste` event to the cursor's element. */
+function pasteAtCursor(page: Page, words: string) {
+  return page.evaluate((words) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', words);
+    const at = window.getSelection()!.anchorNode ?? document.activeElement ?? document.body;
+    const target = at instanceof Element ? at : at.parentElement!;
+    return target.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, words);
+}
+
+/** A middle press on a2's edge whose release is never sent, as under a window manager's or a pen's grab. */
+async function middleHeld(page: Page) {
+  const column = (await cell(page, 'a2').boundingBox())!;
+  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
+  await expect(text(page).locator('.column-resize-handle')).toHaveCount(3);
+  await page.mouse.down({ button: 'middle' });
+}
+
+test('a middle press on an edge whose release never comes refuses no paste after the next press', async ({
+  page,
+}) => {
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'a1'));
+  await middleHeld(page);
+  // Armed, a paste is refused (reviewer A of slice A4)...
+  expect(await pasteAtCursor(page, 'refused')).toBe(false);
+  await expect(cell(page, 'a1')).not.toContainText('refused');
+  // ...until the next press of any button: a left press elsewhere, then a paste with no key and no blur, is written.
+  await place(cell(page, 'b2'));
+  await pasteAtCursor(page, 'written');
+  await expect(cell(page, 'b2')).toContainText('written');
+});
+
+test('a middle press on an edge whose release never comes refuses no paste on the next page', async ({
+  page,
+}) => {
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'a1'));
+  await middleHeld(page);
+  // The page left by the app's own link, with no press and no key (a click by the page's script): the editor goes.
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Documents' })
+    .evaluate((link) => (link as HTMLElement).click());
+  await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await expect(text(page)).toHaveCount(0);
+  // A field on that page, given a paste: it arrives.
+  const arrived = await page.evaluate(() => {
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    let got = false;
+    field.addEventListener('paste', () => (got = true));
+    const data = new DataTransfer();
+    data.setData('text/plain', 'next page');
+    field.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+    field.remove();
+    return got;
+  });
+  expect(arrived).toBe(true);
+});
+
 test('a column’s drag that ends with nothing written leaves the table drawn as it was, whichever way it ends', async ({
   page,
 }) => {

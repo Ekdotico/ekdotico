@@ -1117,9 +1117,14 @@ function bordersDragged(): Plugin {
   // event to the element that holds the cursor, after the release. The platform's press moves the cursor to itself
   // first; a press cancelled here leaves it where it was, so the paste would go where nobody pressed (CI pasted
   // "Before " into a cell). That one paste is refused, and the release cancelled: armed by the press, and taken away
-  // a task after the release, at the next key (so that a paste by the keyboard is never refused), or when the window
-  // loses the focus. A middle press anywhere else pastes as the platform has it.
+  // a task after the release, at the next key (so that a paste by the keyboard is never refused), at the next press
+  // of any button, when the window loses the focus, or when the editor goes. A release that never reaches the page
+  // (a window manager's or a pen's grab) would otherwise leave every later paste refused, on this page and the next
+  // (reviewer A of slice A4). One set at a time: a press that arms finds none, since the next press takes it away.
+  // The press that arms has passed the window by then, so its own listener for the next press is not run for it.
+  let pasteArmed: (() => void) | null = null;
   const pasteNothing = (view: EditorView) => {
+    if (pasteArmed) return;
     const win = view.dom.ownerDocument.defaultView ?? window;
     const refuse = (event: Event) => {
       event.preventDefault();
@@ -1133,13 +1138,17 @@ function bordersDragged(): Plugin {
     const disarm = () => {
       win.removeEventListener('paste', refuse, true);
       win.removeEventListener('mouseup', released, true);
-      win.removeEventListener('blur', disarm);
+      win.removeEventListener('mousedown', disarm, true);
       win.removeEventListener('keydown', disarm, true);
+      win.removeEventListener('blur', disarm);
+      if (pasteArmed === disarm) pasteArmed = null;
     };
     win.addEventListener('paste', refuse, true);
     win.addEventListener('mouseup', released, true);
-    win.addEventListener('blur', disarm);
+    win.addEventListener('mousedown', disarm, true);
     win.addEventListener('keydown', disarm, true);
+    win.addEventListener('blur', disarm);
+    pasteArmed = disarm;
   };
   // The row whose lower border is under the pointer: its element and its place in the document.
   const rowAt = (view: EditorView, event: MouseEvent) => {
@@ -1386,9 +1395,10 @@ function bordersDragged(): Plugin {
           if (drag === under && !view.isDestroyed) under.refresh();
         });
       },
-      // A view destroyed during a drag lets go of the window, and is sent nothing.
+      // A view destroyed during a drag, or with a paste refused, lets go of the window, and is sent nothing.
       destroy() {
         drag?.stop(false, true);
+        pasteArmed?.();
         showHint(null);
       },
     }),
