@@ -845,6 +845,33 @@ test('a middle press on an edge whose release never comes refuses no paste after
   await expect(cell(page, 'b2')).toContainText('written');
 });
 
+test('a middle press on an edge refuses no paste after its release, a key, or the window losing the focus', async ({
+  page,
+}) => {
+  await enter(page);
+  await withTable(page);
+  await place(cell(page, 'a1'));
+  // Each a paste with no key and no press after it (reviewer B of slice A4): written.
+  // Let go, then a paste a task later.
+  await middleHeld(page);
+  await page.mouse.up({ button: 'middle' });
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+  await pasteAtCursor(page, 'after release');
+  await expect(cell(page, 'a1')).toContainText('after release');
+  // Held, then any key.
+  await middleHeld(page);
+  await page.keyboard.press('Shift');
+  await pasteAtCursor(page, 'after key');
+  await expect(cell(page, 'a1')).toContainText('after key');
+  await page.mouse.up({ button: 'middle' });
+  // Held, then the window loses the focus.
+  await middleHeld(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await pasteAtCursor(page, 'after blur');
+  await expect(cell(page, 'a1')).toContainText('after blur');
+  await page.mouse.up({ button: 'middle' });
+});
+
 test('a middle press on an edge whose release never comes refuses no paste on the next page', async ({
   page,
 }) => {
@@ -865,7 +892,8 @@ test('a middle press on an edge whose release never comes refuses no paste on th
     document.body.append(field);
     field.focus();
     let got = false;
-    field.addEventListener('paste', () => (got = true));
+    // Arrives: reaches the field, and is not cancelled on its way (what a field's own paste needs).
+    field.addEventListener('paste', (event) => (got = !event.defaultPrevented));
     const data = new DataTransfer();
     data.setData('text/plain', 'next page');
     field.dispatchEvent(
