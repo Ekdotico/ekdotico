@@ -80,6 +80,7 @@ export default defineConfig({
         '**/export.spec.ts',
         '**/insert-button.spec.ts',
         '**/accessibility.spec.ts',
+        '**/tables.spec.ts',
       ],
     },
     { name: 'editor', use: { ...devices['Desktop Chrome'] }, testMatch: '**/editor.spec.ts' },
@@ -113,6 +114,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/accessibility.spec.ts',
       dependencies: ['insert'],
+    },
+    {
+      // The table's toolbar (slice A4). Starts the collaboration server of its own too, so it waits for the last.
+      name: 'tables',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/tables.spec.ts',
+      dependencies: ['accessibility'],
     },
   ],
   webServer: [

@@ -1,0 +1,502 @@
+// The table's toolbar and its settings (FR-ED-09; register D647; slice A4 of the /4 adoption, row v4-table-lines):
+// each control by the pointer and by the keyboard, the drag of a row's and a column's edge, two writers in one table,
+// a table that is only read, and the row at 320 CSS pixels with text at 200%. Against the real collaboration server,
+// which this file starts and stops, so it waits for the last of the files that start one (playwright.config.ts).
+import type { Browser } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './fixtures.ts';
+import { newPerson, signIn, signUp, type Person } from './account.ts';
+import { startCollab, stopCollab } from './collab.ts';
+
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(() => startCollab());
+test.afterAll(stopCollab);
+
+// The words of the toolbar, written out here and not taken from the code under test.
+const BUTTONS = [
+  'Add row above',
+  'Add row below',
+  'Add column left',
+  'Add column right',
+  'Delete row',
+  'Delete column',
+  'Merge cells',
+  'Split cell',
+  'Header row',
+  'All borders',
+  'Outside borders',
+  'No borders',
+  'Table’s own borders',
+  'Size',
+];
+
+const text = (page: Page) => page.getByRole('textbox', { name: 'Document text' });
+const status = (page: Page, words: string | RegExp) => page.getByRole('button', { name: words });
+const toolbar = (page: Page) => page.getByRole('toolbar', { name: /^Table/ });
+const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true });
+const cell = (page: Page, words: string) => text(page).locator('td, th', { hasText: words });
+const formatting = (page: Page) => page.getByRole('toolbar', { name: 'Formatting' });
+const sizeDialog = (page: Page) => page.getByRole('dialog', { name: 'Row height and column width' });
+
+async function enter(page: Page, person: Person = newPerson()) {
+  await signUp(page, person);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  return person;
+}
+
+/** A new document that holds one table of three rows and three columns, its cells named a1 to c3. */
+async function withTable(page: Page) {
+  await page.getByRole('button', { name: 'New document' }).click();
+  await page.waitForURL(/\/documents\/[0-9a-f-]{36}$/);
+  await expect(status(page, 'In sync')).toBeVisible();
+  await text(page).click();
+  await page.keyboard.type('Before the table.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  for (const row of [1, 2, 3]) {
+    for (const column of ['a', 'b', 'c']) {
+      await page.keyboard.type(`${column}${row}`);
+      if (!(row === 3 && column === 'c')) await page.keyboard.press('Tab');
+    }
+  }
+  await expect(text(page).locator('td')).toHaveCount(9);
+}
+
+/** The editor holds the cursor in the block, where the browser draws it (as editor.spec.ts waits for it). */
+function held(block: Locator) {
+  return block.evaluate((element) => {
+    const { editor } = element.closest('.ekd-editor') as unknown as {
+      editor: {
+        state: { selection: { head: number } };
+        view: { domAtPos(pos: number): { node: Node } };
+      };
+    };
+    return element.contains(editor.view.domAtPos(editor.state.selection.head).node);
+  });
+}
+/** Moves along the toolbar by Right until the control has the focus (the row wraps at its end). */
+async function along(page: Page, control: Locator) {
+  await expect(async () => {
+    if (!(await control.evaluate((element) => element === document.activeElement)))
+      await page.keyboard.press('ArrowRight');
+    await expect(control).toBeFocused({ timeout: 100 });
+  }).toPass({ intervals: [20, 50] });
+}
+async function place(block: Locator) {
+  await block.click();
+  await expect.poll(() => held(block)).toBe(true);
+}
+
+/** The settings of the first table as the editor holds them: its lines, each row's height, each cell's. */
+function settings(page: Page) {
+  return text(page).evaluate((element) => {
+    const { editor } = element as unknown as { editor: { getJSON(): JsonNode } };
+    type JsonNode = { type: string; attrs?: Record<string, unknown>; content?: JsonNode[] };
+    const block = editor.getJSON().content!.find((node) => node.type === 'tableBlock')!;
+    const table = block.content![0]!;
+    const words = (node: JsonNode): string =>
+      (node as { text?: string }).text ?? (node.content ?? []).map(words).join('');
+    return {
+      frame: block.attrs!.frame,
+      lineStyle: block.attrs!.lineStyle,
+      heights: table.content!.map((row) => row.attrs!.height),
+      cells: Object.fromEntries(
+        table.content!.flatMap((row) =>
+          row.content!.map((each) => [
+            words(each),
+            { borders: each.attrs!.borders, colwidth: each.attrs!.colwidth },
+          ]),
+        ),
+      ),
+    };
+  });
+}
+
+/** A second browser of the same person, on the same document. */
+async function secondBrowser(browser: Browser, page: Page, person: Person) {
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto('/sign-in');
+  await signIn(other, person);
+  await expect(other.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await other.goto(page.url());
+  await expect(status(other, 'In sync')).toBeVisible();
+  return { context, other };
+}
+
+test('the toolbar stands over the table that holds the cursor, and each of its controls acts on that table', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  const figure = doc.locator('figure').first();
+
+  // Shown for a cursor in a cell, named by the table, with every control /4 has, in its order.
+  await place(cell(page, 'b2'));
+  await expect(toolbar(page)).toBeVisible();
+  await expect(toolbar(page)).toHaveAccessibleName('Table');
+  for (const name of BUTTONS) await expect(tool(page, name)).toBeVisible();
+  await expect(toolbar(page).getByRole('combobox', { name: 'Top and bottom rules' })).toBeVisible();
+  await expect(toolbar(page).getByRole('combobox', { name: 'Line style' })).toBeVisible();
+  // Above the block, over neither the table nor the row of its own controls, whose menu a press still reaches.
+  const menu = figure.locator(':scope > [data-block-controls]').getByRole('button', { name: 'Table' });
+  const [row, controls] = await Promise.all([toolbar(page).boundingBox(), menu.boundingBox()]);
+  expect(row!.y + row!.height).toBeLessThanOrEqual(controls!.y + 1);
+  await menu.click({ timeout: 5000 });
+  await expect(page.getByRole('menuitem', { name: 'Add row above' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await place(cell(page, 'b2'));
+  // The states the design package keys on: the current table, and an empty caption it shows only there.
+  await expect(doc.locator('[data-table-current]')).toHaveCount(1);
+  await expect(doc.locator('figcaption[data-caption-empty]')).toHaveCount(1);
+  // A choice of one cell, no more: merge and split are off.
+  await expect(tool(page, 'Merge cells')).toBeDisabled();
+  await expect(tool(page, 'Split cell')).toBeDisabled();
+
+  // Rows and columns.
+  await tool(page, 'Add row above').click();
+  await expect(doc.locator('tr')).toHaveCount(4);
+  await expect(doc).toBeFocused();
+  await tool(page, 'Add row below').click();
+  await expect(doc.locator('tr')).toHaveCount(5);
+  await tool(page, 'Add column left').click();
+  await expect(doc.locator('tr').first().locator('td')).toHaveCount(4);
+  await tool(page, 'Add column right').click();
+  await expect(doc.locator('tr').first().locator('td')).toHaveCount(5);
+  // The new row above b2 and the new column left of it are the ones deleted: the cursor's own.
+  await place(doc.locator('tr').nth(1).locator('td').first());
+  await tool(page, 'Delete row').click();
+  await expect(doc.locator('tr')).toHaveCount(4);
+  await place(doc.locator('tr').first().locator('td').nth(1));
+  await tool(page, 'Delete column').click();
+  await expect(doc.locator('tr').first().locator('td')).toHaveCount(4);
+  await expect(doc.locator('tr').nth(1).locator('td')).toHaveText(['a2', 'b2', '', 'c2']);
+  // The header row: a button that is pressed while the table has one.
+  await place(cell(page, 'a2'));
+  await expect(tool(page, 'Header row')).toHaveAttribute('aria-pressed', 'false');
+  await tool(page, 'Header row').click();
+  await expect(doc.locator('tr').first().locator('th')).toHaveCount(4);
+  await expect(tool(page, 'Header row')).toHaveAttribute('aria-pressed', 'true');
+  await tool(page, 'Header row').click();
+  await expect(doc.locator('th')).toHaveCount(0);
+  await expect(tool(page, 'Header row')).toHaveAttribute('aria-pressed', 'false');
+
+  // A choice of cells: the formatting toolbar gives way, merge and split, and the outline of the choice.
+  await cell(page, 'a1').click();
+  await cell(page, 'b1').click({ modifiers: ['Shift'] });
+  await expect(doc.locator('td.selectedCell')).toHaveCount(2);
+  await expect(toolbar(page)).toBeVisible();
+  await expect(formatting(page)).toHaveCount(0);
+  await tool(page, 'Outside borders').click();
+  expect((await settings(page)).cells).toMatchObject({
+    a1: { borders: 'tbl' },
+    b1: { borders: 'trb' },
+  });
+  await expect(doc.locator('td[data-borders="tbl"]')).toHaveCount(1);
+  await tool(page, 'Merge cells').click();
+  await expect(doc.locator('td[colspan="2"]')).toHaveCount(1);
+  await place(doc.locator('td[colspan="2"]'));
+  await tool(page, 'Split cell').click();
+  await expect(doc.locator('td[colspan]')).toHaveCount(0);
+  await place(cell(page, 'a2'));
+  await tool(page, 'All borders').click();
+  await expect(cell(page, 'a2')).toHaveAttribute('data-borders', 'trbl');
+  await tool(page, 'No borders').click();
+  await expect(cell(page, 'a2')).toHaveAttribute('data-borders', '');
+  await tool(page, 'Table’s own borders').click();
+  await expect(cell(page, 'a2')).not.toHaveAttribute('data-borders');
+
+  // Text chosen in a cell: the formatting toolbar's, and this one goes.
+  // A press in the cell's empty space puts the cursor after its text; two keys choose the text.
+  await place(cell(page, 'a2'));
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(formatting(page)).toBeVisible();
+  await expect(toolbar(page)).toHaveCount(0);
+  await place(cell(page, 'a2'));
+
+  // The frame and the line style, from their lists, on the table itself.
+  await toolbar(page).getByRole('combobox', { name: 'Top and bottom rules' }).click();
+  await page.getByRole('option', { name: 'Top' }).click();
+  await expect(doc.locator('.ekd-table')).toHaveAttribute('data-frame', 'top');
+  await toolbar(page).getByRole('combobox', { name: 'Line style' }).click();
+  await page.getByRole('option', { name: 'Dashed' }).click();
+  await expect(doc.locator('.ekd-table')).toHaveAttribute('data-line-style', 'dashed');
+  await toolbar(page).getByRole('combobox', { name: 'Top and bottom rules' }).click();
+  await page.getByRole('option', { name: 'Both' }).click();
+  await expect(doc.locator('.ekd-table')).not.toHaveAttribute('data-frame');
+  expect(await settings(page)).toMatchObject({ frame: null, lineStyle: 'dashed' });
+
+  // The size, by a field (WCAG 2.5.7): the row and the column of the cursor; a value outside the rule changes nothing.
+  await tool(page, 'Size').click();
+  await expect(sizeDialog(page)).toBeVisible();
+  await sizeDialog(page).getByLabel('Row height').fill('5');
+  await sizeDialog(page).getByLabel('Column width').fill('120');
+  await sizeDialog(page).getByRole('button', { name: 'Save' }).click();
+  await expect(sizeDialog(page).getByLabel('Row height')).toHaveAccessibleDescription(
+    /Enter a whole number from 20 to 2000, or leave the field empty\./,
+  );
+  await expect(
+    sizeDialog(page).getByText('The size was not set, because a value does not meet the rule.'),
+  ).toBeVisible();
+  expect((await settings(page)).cells.a2!.colwidth).toBeNull();
+  await sizeDialog(page).getByLabel('Row height').fill('64');
+  await sizeDialog(page).getByRole('button', { name: 'Save' }).click();
+  await expect(sizeDialog(page)).toHaveCount(0);
+  await expect(doc).toBeFocused();
+  const sized = await settings(page);
+  expect(sized.heights[1]).toBe(64);
+  expect(sized.cells.a2!.colwidth).toEqual([120]);
+  expect(sized.cells.a3!.colwidth).toEqual([120]);
+  await expect(doc.locator('tr').nth(1)).toHaveAttribute('data-height', '64');
+  // Opened again it holds what is set, and emptied it gives the row back its own height.
+  await tool(page, 'Size').click();
+  await expect(sizeDialog(page).getByLabel('Row height')).toHaveValue('64');
+  await sizeDialog(page).getByLabel('Row height').fill('');
+  await sizeDialog(page).getByRole('button', { name: 'Save' }).click();
+  expect((await settings(page)).heights[1]).toBeNull();
+
+  // The caption counts as in its table: the toolbar stays, named by it, and the empty-caption state goes.
+  await place(doc.locator('figcaption'));
+  await page.keyboard.type('Results');
+  await expect(toolbar(page)).toHaveAccessibleName('Table: Results');
+  await expect(doc.locator('[data-table-current]')).toHaveCount(1);
+  await expect(doc.locator('figcaption[data-caption-empty]')).toHaveCount(0);
+  // Out of the table: no toolbar, no current table.
+  // Not by a press: the toolbar stands over the line above the table, as /4's does. (Not by Control+Home either,
+  // which a Mac's Chromium does not move by: the editor's own command, to the start of the document.)
+  await doc.evaluate((element) =>
+    (element as unknown as { editor: { commands: { focus(at: string): void } } }).editor.commands.focus(
+      'start',
+    ),
+  );
+  await expect.poll(() => held(doc.getByText('Before the table.'))).toBe(true);
+  await expect(toolbar(page)).toHaveCount(0);
+  await expect(doc.locator('[data-table-current]')).toHaveCount(0);
+});
+
+test('by the keyboard alone: Alt+F10 to the toolbar, the arrows along it, its lists and its field, Escape back', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  await place(cell(page, 'b2'));
+
+  // Alt+F10 reaches the toolbar's first control; Escape returns to the text, where the cursor was.
+  await page.keyboard.press('Alt+F10');
+  await expect(tool(page, 'Add row above')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(doc).toBeFocused();
+  await expect.poll(() => held(cell(page, 'b2'))).toBe(true);
+
+  // The arrows move along it, skipping what is off; Enter acts, and the focus goes back to the text.
+  await page.keyboard.press('Alt+F10');
+  await page.keyboard.press('ArrowRight');
+  await expect(tool(page, 'Add row below')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(doc.locator('tr')).toHaveCount(4);
+  await expect(doc).toBeFocused();
+
+  // The toolbar comes back at the control last used. Alt+F10 once more from it: the table's own menu.
+  await page.keyboard.press('Alt+F10');
+  await expect(tool(page, 'Add row below')).toBeFocused();
+  await page.keyboard.press('Alt+F10');
+  await expect(doc.locator('[data-block-controls]').getByRole('button', { name: 'Table' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(doc).toBeFocused();
+
+  // A list by its keys: Down opens it, Down moves, Enter chooses.
+  await page.keyboard.press('Alt+F10');
+  const frame = toolbar(page).getByRole('combobox', { name: 'Top and bottom rules' });
+  await along(page, frame);
+  await page.keyboard.press('ArrowDown');
+  await expect(frame).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(doc.locator('.ekd-table')).toHaveAttribute('data-frame', 'top');
+
+  // The field: the arrows reach Size (Home and End are a list's own while it has the focus), Enter opens it, the
+  // keys fill it, Enter saves it.
+  await page.keyboard.press('Escape');
+  await expect(doc).toBeFocused();
+  await page.keyboard.press('Alt+F10');
+  await along(page, tool(page, 'Size'));
+  await page.keyboard.press('Enter');
+  await expect(sizeDialog(page).getByLabel('Row height')).toBeFocused();
+  await page.keyboard.type('40');
+  await page.keyboard.press('Tab');
+  await expect(sizeDialog(page).getByLabel('Column width')).toBeFocused();
+  await page.keyboard.type('150');
+  await page.keyboard.press('Enter');
+  await expect(sizeDialog(page)).toHaveCount(0);
+  await expect(doc).toBeFocused();
+  const sized = await settings(page);
+  expect(sized.cells.b2).toEqual({ borders: null, colwidth: [150] });
+  expect(sized.heights).toEqual([null, 40, null, null]);
+  // Escape in the dialog closes it and changes nothing.
+  await page.keyboard.press('Alt+F10');
+  await along(page, tool(page, 'Size'));
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('9');
+  await page.keyboard.press('Escape');
+  await expect(sizeDialog(page)).toHaveCount(0);
+  expect((await settings(page)).heights).toEqual([null, 40, null, null]);
+});
+
+test('the edge of a row and of a column can be dragged, and say so beside the pointer', async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  await place(cell(page, 'a1'));
+
+  // A row: near its lower edge the row is marked and the hint says what a drag does; while dragging it gives the
+  // size, and the row is written once, at the end.
+  const first = (await cell(page, 'a1').boundingBox())!;
+  await page.mouse.move(first.x + first.width / 2, first.y + first.height - 2);
+  await expect(doc.locator('tr[data-row-resize]')).toHaveCount(1);
+  await expect(page.getByText('Drag to resize row', { exact: true })).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.move(first.x + first.width / 2, first.y + first.height + 40, { steps: 5 });
+  await expect(doc).toHaveAttribute('data-row-resizing');
+  await expect(page.getByText(/^\d+ px$/)).toBeVisible();
+  await page.mouse.up();
+  await expect(doc).not.toHaveAttribute('data-row-resizing');
+  const height = (await settings(page)).heights[0] as number;
+  expect(height).toBeGreaterThanOrEqual(Math.round(first.height) + 35);
+  expect(height).toBeLessThanOrEqual(Math.round(first.height) + 45);
+
+  // A column: by the library's handle at its right edge.
+  const column = (await cell(page, 'a2').boundingBox())!;
+  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
+  await expect(doc.locator('.column-resize-handle')).toHaveCount(3); // one on each cell of the column
+  await page.mouse.down();
+  await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const width = (await settings(page)).cells.a2!.colwidth as number[];
+  expect(width[0]).toBeGreaterThanOrEqual(Math.round(column.width) + 50);
+});
+
+test('two writers set the same table at once, and each one’s undo takes back only its own', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await withTable(page);
+  const { context, other } = await secondBrowser(browser, page, person);
+  try {
+    await place(cell(page, 'a1'));
+    await place(cell(other, 'c3'));
+    await tool(page, 'All borders').click();
+    await toolbar(other).getByRole('combobox', { name: 'Line style' }).click();
+    await other.getByRole('option', { name: 'Double' }).click();
+    for (const each of [page, other]) {
+      await expect(cell(each, 'a1')).toHaveAttribute('data-borders', 'trbl');
+      await expect(text(each).locator('.ekd-table')).toHaveAttribute('data-line-style', 'double');
+    }
+    // The second writer adds a row while the first's borders stand: both are kept.
+    await tool(other, 'Add row below').click();
+    for (const each of [page, other]) await expect(text(each).locator('tr')).toHaveCount(4);
+    // The first writer's undo takes back its borders, and not the other's line style or row.
+    await page.keyboard.press('ControlOrMeta+z');
+    for (const each of [page, other]) {
+      await expect(cell(each, 'a1')).not.toHaveAttribute('data-borders');
+      await expect(text(each).locator('.ekd-table')).toHaveAttribute('data-line-style', 'double');
+      await expect(text(each).locator('tr')).toHaveCount(4);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('a table that is only read is shown as set, offers no control, and is a named region the keyboard reaches', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  await place(cell(page, 'a1'));
+  await tool(page, 'All borders').click();
+  await place(doc.locator('figcaption'));
+  await page.keyboard.type('Results');
+  await place(cell(page, 'b2'));
+  await expect(toolbar(page)).toBeVisible();
+  // While it can be edited, the table's scroller is no region of its own: the text is.
+  await expect(doc.locator('[role="region"]')).toHaveCount(0);
+
+  await stopCollab();
+  try {
+    // FR-ED-18: read-only in the error state.
+    await expect(status(page, /^Not connected\./)).toBeVisible({ timeout: 15_000 });
+    await expect(toolbar(page)).toHaveCount(0);
+    await expect(doc.locator('[data-table-current]')).toHaveCount(0);
+    await expect(cell(page, 'a1')).toHaveAttribute('data-borders', 'trbl');
+    // The edges no longer offer a drag.
+    const box = (await cell(page, 'a1').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 2);
+    await page.waitForTimeout(200);
+    await expect(doc.locator('tr[data-row-resize]')).toHaveCount(0);
+    await expect(page.getByText('Drag to resize row', { exact: true })).toHaveCount(0);
+    // The design package's README: the scroller is in the Tab order, a region, and named by the caption.
+    const region = doc.getByRole('region', { name: 'Results' });
+    await expect(region).toHaveCount(1);
+    await expect(region).toHaveAttribute('tabindex', '0');
+    const caption = await doc.locator('figcaption').getAttribute('id');
+    expect(caption).toBeTruthy();
+    await expect(region).toHaveAttribute('aria-labelledby', caption!);
+  } finally {
+    await startCollab();
+  }
+  await expect(status(page, 'In sync')).toBeVisible({ timeout: 60_000 });
+  await place(cell(page, 'b2'));
+  await expect(toolbar(page)).toBeVisible();
+  await expect(doc.locator('[role="region"]')).toHaveCount(0);
+});
+
+test('at 320 CSS pixels with text at 200% the toolbar shows a category at a time, inside the window', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  // Text at 200%, as a person sets it: the root's size, by a sheet the page's policy allows.
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('html { font-size: 200%; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  await place(cell(page, 'a1'));
+  await expect(toolbar(page)).toBeVisible();
+  for (const name of ['Rows and columns', 'Cells', 'Borders'])
+    await expect(toolbar(page).getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(tool(page, 'Add row above')).toBeHidden();
+  const inside = async () => {
+    const box = (await toolbar(page).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  };
+  await inside();
+  // A category opens in the row and its tools act; Back returns.
+  await toolbar(page).getByRole('button', { name: 'Rows and columns', exact: true }).click();
+  await expect(tool(page, 'Add row below')).toBeVisible();
+  await inside();
+  await tool(page, 'Add row below').click();
+  await expect(text(page).locator('tr')).toHaveCount(4);
+  await toolbar(page).getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(toolbar(page).getByRole('button', { name: 'Rows and columns', exact: true })).toBeVisible();
+  // The field fits too.
+  await tool(page, 'Size').click();
+  const dialog = (await sizeDialog(page).boundingBox())!;
+  expect(dialog.x).toBeGreaterThanOrEqual(0);
+  expect(dialog.x + dialog.width).toBeLessThanOrEqual(320);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});

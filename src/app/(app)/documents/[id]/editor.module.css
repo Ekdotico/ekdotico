@@ -394,6 +394,34 @@
   }
 }
 
+/* Beside the pointer over a border of a table that can be dragged, and while a row is dragged (./extensions.tsx,
+   `rowResizing`): /4's hint, in the colours of Domico's tooltip. The script places it; it takes no pointer and is
+   hidden from a screen reader. */
+.resizeHint {
+  position: fixed;
+  z-index: 1000;
+  padding: calc(var(--sp-1) / 2) calc(var(--sp-1) * 1.5);
+  border-radius: var(--radius-sm);
+  background: var(--fg-1);
+  color: var(--bg-surface);
+  box-shadow: var(--shadow-2);
+  font: var(--fw-medium) var(--fs-2xs) / 1.3 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .resizeHint {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* A picture of a value in the table's toolbar (./table-toolbar.tsx): the size of Domico's icons, at the scale. */
+.glyph {
+  inline-size: calc(16px * var(--scale));
+  block-size: calc(16px * var(--scale));
+}
+
 /* The controls of a block, inside the block and clear of its text. */
 .controls {
   margin-block: var(--sp-2);

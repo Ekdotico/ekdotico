@@ -441,6 +441,11 @@ test('every block and every mark, the controls inside each block, and the toolba
     'Merge cells',
     'Split cell',
     'Remove header row',
+    // Slice A4: the borders of the chosen cells, as in /4's menu.
+    'All borders',
+    'Outside borders',
+    'No borders',
+    'Table’s own borders',
   ]);
   await page.getByRole('menuitem', { name: 'Add column right' }).click();
   await expect(doc.locator('tr').first().locator('th')).toHaveCount(3);
@@ -448,9 +453,9 @@ test('every block and every mark, the controls inside each block, and the toolba
   await page.keyboard.type('Table 1: a caption');
   await expect(doc.locator('figcaption')).toHaveText('Table 1: a caption');
 
-  // NFR-IC-19: from a cell, the keyboard reaches the block's controls and returns.
+  // NFR-IC-19: from a cell, the keyboard reaches the block's controls (its toolbar, then its menu) and returns.
   await place(doc.locator('td', { hasText: 'Two' }));
-  await page.keyboard.press('Alt+F10');
+  await toTableMenu(page);
   await expect(doc.getByRole('button', { name: 'Table' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(doc).toBeFocused();
@@ -3324,6 +3329,35 @@ const menuOf = (figure: Locator) =>
   figure
     .locator(':scope > [data-block-controls] [role="menuitem"]')
     .evaluateAll((items) => items.map((item) => item.getAttribute('aria-disabled') === 'true'));
+/** A menu of the thirteen items (nine actions, four of borders) that offers none of them. */
+const NOTHING_OFFERED = Array(13).fill(true);
+/** A menu in a cell of one row and one column: all but Merge cells and Split cell, and the four of borders. */
+const ROWS_AND_COLUMNS = [
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  true,
+  true,
+  false,
+  false,
+  false,
+  false,
+  false,
+];
+/** The table's toolbar (slice A4), which Alt+F10 reaches from a cell before the table's menu. */
+const tableToolbar = (page: Page) => page.getByRole('toolbar', { name: /^Table/ });
+/**
+ * Alt+F10 from a cell: the table's toolbar, at the control it last held (the package's roving focus); once more,
+ * the table's own menu.
+ */
+async function toTableMenu(page: Page) {
+  await page.keyboard.press('Alt+F10');
+  await expect(tableToolbar(page).locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Alt+F10');
+}
 /** Chooses an item of the menu that has the focus, by the keyboard alone. */
 async function chooseItem(page: Page, name: string) {
   await page.keyboard.press('Enter');
@@ -3395,11 +3429,11 @@ test('a table is put in a cell of a table from the palette, by keyboard alone: i
   await page.keyboard.type('inner C1');
   await expect(inner.locator('td').nth(2)).toHaveText('inner C1');
 
-  // Alt+F10 reaches the menu of the innermost table, which acts on that table alone.
+  // Alt+F10 reaches the toolbar and then the menu of the innermost table, which act on that table alone.
   // The menu of the table round it offers nothing while the cursor is in the inner one.
-  expect(await menuOf(outer)).toEqual(Array(9).fill(true));
-  expect(await menuOf(inner)).toEqual([false, false, false, false, false, false, true, true, false]);
-  await page.keyboard.press('Alt+F10');
+  expect(await menuOf(outer)).toEqual(NOTHING_OFFERED);
+  expect(await menuOf(inner)).toEqual(ROWS_AND_COLUMNS);
+  await toTableMenu(page);
   await expect(inner.getByRole('button', { name: 'Table' })).toBeFocused();
   await chooseItem(page, 'Add row below');
   await expect(inner.locator('tr')).toHaveCount(4);
@@ -3414,8 +3448,8 @@ test('a table is put in a cell of a table from the palette, by keyboard alone: i
     if ((await held(inner)).inside) await page.keyboard.press('ArrowDown');
     expect((await held(cell.locator(':scope > p'))).inside).toBe(true);
   }).toPass({ intervals: [20, 50] });
-  expect(await menuOf(inner)).toEqual(Array(9).fill(true));
-  await page.keyboard.press('Alt+F10');
+  expect(await menuOf(inner)).toEqual(NOTHING_OFFERED);
+  await toTableMenu(page);
   await expect(
     outer.locator(':scope > [data-block-controls]').getByRole('button', { name: 'Table' }),
   ).toBeFocused();
@@ -3432,10 +3466,13 @@ test('a table is put in a cell of a table from the palette, by keyboard alone: i
   // outer one. So the inner menu offers nothing there, the outer menu acts on
   // the row and the column of that cell, and Alt+F10 goes to the menu that
   // offers something, and not to the one that offers nothing.
+  // An empty caption is shown only while its table is the current one (slice A4: `data-caption-empty`, which the
+  // design package hides elsewhere), so the cursor goes into the inner table first.
+  await place(inner.locator('td').first());
   await place(inner.locator('figcaption'));
   await page.keyboard.type('Inner caption');
-  expect(await menuOf(inner)).toEqual(Array(9).fill(true));
-  expect(await menuOf(outer)).toEqual([false, false, false, false, false, false, true, true, false]);
+  expect(await menuOf(inner)).toEqual(NOTHING_OFFERED);
+  expect(await menuOf(outer)).toEqual(ROWS_AND_COLUMNS);
   await page.keyboard.press('Alt+F10');
   await expect(
     outer.locator(':scope > [data-block-controls]').getByRole('button', { name: 'Table' }),
@@ -3446,8 +3483,10 @@ test('a table is put in a cell of a table from the palette, by keyboard alone: i
   await expect(doc).toBeFocused();
   // From the caption of a table that stands in no cell the key goes to that
   // table's own menu, which offers nothing there: as before the decision.
+  // Its caption is empty, so it is shown once that table is the current one (slice A4).
+  await place(doc.getByText('outer A1', { exact: true }));
   await place(doc.locator('figcaption').last());
-  expect(await menuOf(outer)).toEqual(Array(9).fill(true));
+  expect(await menuOf(outer)).toEqual(NOTHING_OFFERED);
   await page.keyboard.press('Alt+F10');
   await expect(
     outer.locator(':scope > [data-block-controls]').getByRole('button', { name: 'Table' }),
@@ -3985,8 +4024,8 @@ test('from a table that is all a cell holds, the arrow keys reach the place besi
   await expect.poll(cursor).toBe('gapcursor in tableCell at 1, 1 deep');
   // A selection and no content: the shared document holds what it held.
   expect(shared()).toBe(before);
-  // From there the menu of the table round the cell is reached, and acts on it.
-  await page.keyboard.press('Alt+F10');
+  // From there the toolbar and the menu of the table round the cell are reached, and act on it.
+  await toTableMenu(page);
   await expect(
     doc
       .locator('figure')

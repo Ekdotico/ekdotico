@@ -44,6 +44,7 @@ import { HEARD_AFTER_MS, Heard } from './heard.tsx';
 import { HISTORY_DONE, SYNC_HELP } from './spoken.ts';
 import { signInAgainHref } from './sign-in-return.ts';
 import { SelectionToolbar } from './selection-toolbar.tsx';
+import { TableToolbar } from './table-toolbar.tsx';
 import { SlashPaletteList } from './slash-palette.tsx';
 import { StatusCounts } from './status-counts.tsx';
 import { WayBack } from './way-back.tsx';
@@ -232,6 +233,8 @@ function Text({
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLDivElement>(null);
+  // The table's toolbar, which Alt+F10 reaches where no text is chosen and the cursor is in a table.
+  const tableRow = useRef<HTMLDivElement>(null);
   const keys = useId();
   // What the region says of itself, which follows `editable` (below).
   const readOnly = useRef(!editable);
@@ -310,7 +313,9 @@ function Text({
       }),
       handleKeyDown(view, event) {
         if (!event.altKey || event.key !== 'F10') return false;
-        const controls = row.current ?? blockControls(view);
+        // The table's own menu is one more Alt+F10 from its toolbar (./table-toolbar.tsx).
+        const table = tableRow.current?.hasAttribute('data-from-cell') ? tableRow.current : null;
+        const controls = row.current ?? table ?? blockControls(view);
         const first =
           controls?.querySelector<HTMLElement>('input:checked') ?? (controls && tabbableWithin(controls)[0]);
         if (!first) return false;
@@ -442,6 +447,7 @@ function Text({
           }}
         >
           {editor ? <SelectionToolbar editor={editor} surface={surface} rowRef={row} /> : null}
+          {editor ? <TableToolbar editor={editor} surface={surface} rowRef={tableRow} /> : null}
           <EditorContent editor={editor} />
           {/* D651: the footnotes once more, in the sheet's end margin; hidden from a screen reader. */}
           {editor ? <MarginView editor={editor} surface={surface} /> : null}

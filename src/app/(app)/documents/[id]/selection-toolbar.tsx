@@ -9,6 +9,7 @@
 
 import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { useEditorState, type Editor } from '@tiptap/react';
+import { CellSelection } from '@tiptap/pm/tables';
 import {
   Button,
   Cluster,
@@ -175,7 +176,12 @@ export function SelectionToolbar({
       return {
         from,
         to,
-        shown: marks && !current.isActive('codeBlock') && !current.isActive('tableCaption'),
+        // A choice of cells is the table's toolbar's, which stands over the table (./table-toolbar.tsx).
+        shown:
+          marks &&
+          !current.isActive('codeBlock') &&
+          !current.isActive('tableCaption') &&
+          !(current.state.selection instanceof CellSelection),
         active: MARK_NAMES.filter((name) => current.isActive(name)),
       };
     },
