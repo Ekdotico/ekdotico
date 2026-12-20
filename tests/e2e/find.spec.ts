@@ -153,31 +153,36 @@ for (const [where, paragraph, expected] of [
   });
 }
 
-test('takes its keys from the browser only while the text has the focus', async ({ page }) => {
-  test.slow();
+/**
+ * The keys of find and of replace, on the platform the page takes itself to be on (`navigator.platform`, which is
+ * what the application and Domico read): taken from the text, left to the browser from the page's other controls, and
+ * taken again from inside the bar, where find selects its field and replace goes to "Replace with"; and Escape goes to
+ * the text. `code` is the physical key of each chord: F for find, and F (Cmd and Alt) or H (Ctrl) for replace.
+ */
+async function keysOf(page: Page, keys: { find: string; replace: string; replaceCode: string }) {
   await enter(page);
   await opened(page, ['Some words']);
-  // Whether the page's own handler took the letter's keydown, as the window sees it after the text has had it.
+  // Whether the page's own handler took the keydown of `code`, as the window sees it after the text has had it.
   // The listener is in place before the key is pressed (the page's script and the browser's input do not keep an order
   // between them), and the answer is read after.
-  const prevented = async () => {
-    await page.evaluate(() => {
+  const prevented = async (code: string) => {
+    await page.evaluate((wanted) => {
       const w = window as unknown as { taken: Promise<boolean> };
       w.taken = new Promise<boolean>((resolve) => {
         const heard = (event: KeyboardEvent) => {
-          if (event.code !== 'KeyF') return;
+          if (event.code !== wanted) return;
           window.removeEventListener('keydown', heard);
           resolve(event.defaultPrevented);
         };
         window.addEventListener('keydown', heard);
       });
-    });
+    }, code);
     return () => page.evaluate(() => (window as unknown as { taken: Promise<boolean> }).taken);
   };
   // From the text: taken.
   await text(page).click();
-  const inText = await prevented();
-  await page.keyboard.press(FIND);
+  const inText = await prevented('KeyF');
+  await page.keyboard.press(keys.find);
   expect(await inText()).toBe(true);
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -185,8 +190,8 @@ test('takes its keys from the browser only while the text has the focus', async 
 
   // From the page, away from the text: the browser's own find is left alone.
   await page.getByRole('button', { name: 'Find', exact: true }).focus();
-  const away = await prevented();
-  await page.keyboard.press(FIND);
+  const away = await prevented('KeyF');
+  await page.keyboard.press(keys.find);
   expect(await away()).toBe(false);
   await expect(bar(page)).toHaveCount(0);
 
@@ -195,15 +200,15 @@ test('takes its keys from the browser only while the text has the focus', async 
   await page.getByRole('button', { name: 'Find', exact: true }).click();
   await expect(field(page)).toBeFocused();
   await field(page).fill('words');
-  const inBar = await prevented();
-  await page.keyboard.press(FIND);
+  const inBar = await prevented('KeyF');
+  await page.keyboard.press(keys.find);
   expect(await inBar()).toBe(true);
   await expect(field(page)).toBeFocused();
   expect(
     await field(page).evaluate((input: HTMLInputElement) => input.selectionEnd! - input.selectionStart!),
   ).toBe(5);
-  const replaceInBar = await prevented();
-  await page.keyboard.press(REPLACE);
+  const replaceInBar = await prevented(keys.replaceCode);
+  await page.keyboard.press(keys.replace);
   expect(await replaceInBar()).toBe(true);
   await expect(replaceField(page)).toBeFocused();
 
@@ -211,6 +216,32 @@ test('takes its keys from the browser only while the text has the focus', async 
   await page.keyboard.press('Escape');
   await expect(bar(page)).toHaveCount(0);
   await expect(text(page)).toBeFocused();
+}
+
+test('takes its keys from the browser from the text and from the bar, and not from the page', async ({
+  page,
+}) => {
+  test.slow();
+  await keysOf(page, { find: FIND, replace: REPLACE, replaceCode: apple ? 'KeyF' : 'KeyH' });
+});
+
+// The other platform's keys, on this machine: the page is made to take itself for a Windows or a Linux one, which is
+// what it reads (`navigator.platform`), so that a Mac catches a key of the other platform that the test or the
+// application has wrong (Ctrl and H: the physical key is H, not F).
+test('takes its keys, as Ctrl and F and Ctrl and H, where the platform is Windows or Linux', async ({
+  browser,
+}) => {
+  test.slow();
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64' });
+  });
+  const page = await context.newPage();
+  try {
+    await keysOf(page, { find: 'Control+f', replace: 'Control+h', replaceCode: 'KeyH' });
+  } finally {
+    await context.close();
+  }
 });
 
 test('the options: match case, whole words, accents, a regular expression', async ({ page }) => {
