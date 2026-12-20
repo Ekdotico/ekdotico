@@ -5640,17 +5640,21 @@ test('each of two people sees the other’s cursor under the other’s name, in 
       },
       [name, property],
     );
-  /** The caret of a person's cursor in this page's text: the label above it is its `::after`, from `data-name`. */
+  /**
+   * The caret of a person's cursor in this page's text: the hairline is its `::before`, and the label above it is
+   * its `::after`, from `data-name`.
+   */
   const label = (on: Page, name: string) => text(on).locator(`[aria-hidden="true"][data-name="${name}"]`);
   const drawnWith = (on: Page, name: string) =>
     label(on, name).evaluate((element) => {
       const above = getComputedStyle(element, '::after');
+      const line = getComputedStyle(element, '::before');
       return {
         shown: above.content,
         ground: above.backgroundColor,
         ink: above.color,
-        caret: getComputedStyle(element).borderInlineStartColor,
-        caretWidth: getComputedStyle(element).borderInlineStartWidth,
+        caret: line.borderInlineStartColor,
+        caretWidth: line.borderInlineStartWidth,
       };
     });
 

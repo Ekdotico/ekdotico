@@ -1963,6 +1963,74 @@ test('a link of the contents list leads to its section, and the notice stays whi
   await context.close();
 });
 
+// A writer types in an entry, and another writer deletes that footnote. The binding cannot put the cursor back in
+// an entry that is gone, and its guess took it to the end of the entry before, where the next letter went into a
+// footnote that was not the writer's. It goes where the marker stood (the owner's decision of 20 December 2026).
+test('a writer typing in an entry whose footnote another writer deletes: the next letter goes where the marker stood', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  await page.evaluate(
+    (body) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content: body });
+    },
+    [
+      { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+      { type: 'paragraph', content: [words('Line 1')] },
+      {
+        type: 'footnotes',
+        content: [
+          { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+          { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+        ],
+      },
+    ],
+  );
+  await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
+  await cursorAfter(page, 'Bb');
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.type('x');
+  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+  await other.evaluate((id) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (
+                node: { type: { name: string }; attrs: { id?: string }; nodeSize: number },
+                pos: number,
+              ) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    let at = -1;
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'footnoteReference' && node.attrs.id === id) at = pos;
+    });
+    view.editor.commands.deleteRange({ from: at, to: at + 1 });
+  }, b);
+  await expect(entries(page)).toHaveCount(1);
+  await page.keyboard.type('Q');
+  await caretRead(page);
+  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+  expect(await landed(page, 'Q')).toEqual(['doc > paragraph: One  two Q three']);
+  await context.close();
+});
+
 /** The whole document as the editor holds it: the same in both writers once a change has reached the other. */
 const documentOf = (page: Page) =>
   page.evaluate(() =>
@@ -2537,4 +2605,151 @@ test('a drag into an entry: words that hold a marker take nothing, plain words m
     .poll(async () => blocksOf(await documentOf(page)))
     .toBe('One  two  | Line 1 | {Aa / B threeb}');
   expect(await markers()).toBe(2);
+});
+
+// A writer on a gap: the other writer saw that writer's caret and name on a line of their own, and their page sat
+// 32 to 50px lower until the writer left the gap (N1 of the review of #202). The caret and the name are drawn at
+// the gap and take no room: nothing on the other writer's page moves (the owner's decision of 20 December 2026).
+test('another writer on a gap: their caret and name are drawn at it, and nothing on the page moves', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const paragraph = (...content: unknown[]) => ({ type: 'paragraph', content });
+  const lines = ['Line 1', 'Line 2', 'Line 3'].map((line) => paragraph(words(line)));
+  const cell = (said: string) => ({ type: 'tableCell', content: [paragraph(words(said))] });
+  const table = {
+    type: 'tableBlock',
+    content: [
+      { type: 'table', content: [{ type: 'tableRow', content: [cell('c1'), cell('c2')] }] },
+      { type: 'tableCaption' },
+    ],
+  };
+  const image = { type: 'image', attrs: { id: null, alt: 'A picture', caption: '' } };
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const notes = [
+    paragraph(words('One '), { type: 'footnoteReference', attrs: { id: a } }, words(' two ')),
+    paragraph(words('Line 1 '), { type: 'footnoteReference', attrs: { id: b } }),
+    ...lines.slice(1),
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  // Each place, its document, the text the gap is made from, and the keys.
+  const places: [string, unknown[], 'before' | 'after', string, string[]][] = [
+    ['before-table', [table, ...lines], 'before', 'c1', ['ArrowUp']],
+    ['before-image', [image, ...lines], 'before', 'Line 1', ['ArrowUp', 'ArrowLeft']],
+    ['above-entry', notes, 'before', 'Aa', ['ArrowUp']],
+    ['below-entry', notes, 'after', 'Bb', ['ArrowRight']],
+  ];
+  /** Where each block of the other writer's text stands on the page, and how far the page is scrolled. */
+  const layout = () =>
+    other.evaluate(() => {
+      const blocks = [
+        ...document.querySelectorAll('[role="textbox"] p, [role="textbox"] li, [role="textbox"] table'),
+      ];
+      return {
+        scrollY: window.scrollY,
+        firstLine: blocks[0]!.getBoundingClientRect().top + window.scrollY,
+        tops: blocks.map((each) => Math.round(each.getBoundingClientRect().top + window.scrollY)),
+      };
+    });
+  const caret = other.locator('[role="textbox"] [data-name]');
+  const measured: Record<string, unknown> = {};
+  // From 1100px the entries stand beside their markers; below, the list is at the end of the text. In a window 500px
+  // tall, scrolled to the end, the gap is above what the other writer sees: a browser that holds the page to what is
+  // in sight moves it by scrolling, and one that does not moves what is in sight.
+  const views = [
+    { width: 1280, height: 2400, scrolled: false },
+    { width: 1000, height: 2400, scrolled: false },
+    { width: 1280, height: 500, scrolled: true },
+  ];
+  for (const [{ width, height, scrolled }, [name, content, side, from, keys]] of views.flatMap((each) =>
+    places.map((one) => [each, one] as const),
+  )) {
+    const place = `${name}-${width}${scrolled ? '-scrolled' : ''}`;
+    await page.setViewportSize({ width, height: 2400 });
+    await other.setViewportSize({ width, height });
+    await page.evaluate((body) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content: body });
+    }, content);
+    await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
+    await cursorAfter(page, 'Line 3');
+    await expect(caret).toHaveCount(1);
+    await expect.poll(() => caret.evaluate((element) => element.parentElement!.textContent)).toBe('Line 3');
+    if (scrolled) await other.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await other.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const away = await layout();
+    if (scrolled) expect(away.scrollY, place).toBeGreaterThan(0);
+    // The caret in a line of text stands within the line and is as tall as its letters, as it was: it does not
+    // fill the line.
+    const inText = (await caret.boundingBox())!;
+    const line = (await other.getByText('Line 3', { exact: true }).boundingBox())!;
+    expect(inText.y, place).toBeGreaterThanOrEqual(line.y - 1);
+    expect(inText.y + inText.height, place).toBeLessThanOrEqual(line.y + line.height + 1);
+    expect(inText.height, place).toBeLessThan(line.height - 4);
+    if (test.info().project.name === 'chromium' && name === places[0]![0] && !scrolled) {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await other.emulateMedia({ colorScheme });
+        await other.screenshot({
+          path: test.info().outputPath(`in-text-${width}-${colorScheme}.png`),
+          clip: { x: 0, y: Math.max(inText.y - 120, 0), width, height: 220 },
+          caret: 'initial',
+        });
+      }
+      await other.emulateMedia({ colorScheme: null });
+    }
+    await (side === 'before' ? cursorBefore : cursorAfter)(page, from);
+    for (const key of keys) await caretKey(page, key);
+    await expect.poll(() => selectionKind(page), place).toBe('gapcursor');
+    // The other writer's page draws the caret at the gap: between two blocks, not in a line of text. A caret
+    // caught while it is drawn again has no parent yet, and counts as not there.
+    await expect
+      .poll(() => caret.evaluate((element) => element.parentElement?.tagName ?? 'P'), place)
+      .not.toMatch(/^(P|LI|TD|H[1-6]|FIGCAPTION|CAPTION)$/);
+    await other.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const there = await layout();
+    // Soft, so that the pictures of each place are taken where the page does move.
+    expect.soft(there, place).toEqual(away);
+    const box = (await caret.boundingBox())!;
+    // The hairline drawn: the element's border on main, its ::before with the fix.
+    const drawn = Math.max(
+      box.height,
+      await caret.evaluate((element) => parseFloat(getComputedStyle(element, '::before').height) || 0),
+    );
+    measured[place] = { away, there, caret: box, drawn, inText, line };
+    expect(drawn, place).toBeGreaterThan(0);
+    // Pictures for a reviewer, in light and dark, from Chromium: WebKit puts a style in the page to take one,
+    // which its policy refuses.
+    if (test.info().project.name !== 'chromium') continue;
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await other.emulateMedia({ colorScheme });
+      await other.screenshot({
+        path: test.info().outputPath(`${place}-${colorScheme}.png`),
+        clip: { x: 0, y: Math.max(box.y - 120, 0), width: 1280, height: 280 },
+        // Hiding the text caret, as a picture does by default, also puts a style in the page.
+        caret: 'initial',
+      });
+    }
+    await other.emulateMedia({ colorScheme: null });
+  }
+  await test
+    .info()
+    .attach('measured', { body: JSON.stringify(measured, null, 2), contentType: 'application/json' });
+  await context.close();
 });
