@@ -1112,9 +1112,10 @@ function bordersDragged(): Plugin {
   };
   const ROW = ['tableRow'];
   const CELL = ['tableCell', 'tableHeader'];
-  // A middle press taken on a column's edge writes nothing, its release included. On Linux, Chromium pastes the
-  // primary selection (whatever was last chosen, anywhere) when the middle button is let go: as a `paste` event to
-  // the element that holds the cursor, after the release, which cancelling the press does not stop (CI pasted
+  // A middle press taken on a column's or a row's edge writes nothing, its release included. On Linux, Chromium
+  // pastes the primary selection (whatever was last chosen, anywhere) when the middle button is let go: as a `paste`
+  // event to the element that holds the cursor, after the release. The platform's press moves the cursor to itself
+  // first; a press cancelled here leaves it where it was, so the paste would go where nobody pressed (CI pasted
   // "Before " into a cell). That one paste is refused, and the release cancelled: armed by the press, and taken away
   // a task after the release, at the next key (so that a paste by the keyboard is never refused), or when the window
   // loses the focus. A middle press anywhere else pastes as the platform has it.
@@ -1358,13 +1359,19 @@ function bordersDragged(): Plugin {
             if (event.button === 1) pasteNothing(view);
             return true;
           }
-          if (event.button !== 0) return false;
+          if (event.button !== 0 && event.button !== 1) return false;
           const over = rowAt(view, event);
           if (!over) {
             showHint(null);
             return false;
           }
           event.preventDefault();
+          // A middle press on a row's edge writes nothing either: cancelled, it leaves the cursor where it was, and
+          // Linux's paste at its release would put words there, where nobody pressed.
+          if (event.button === 1) {
+            pasteNothing(view);
+            return true;
+          }
           dragRow(view, event, over.row, over.pos);
           return true;
         },

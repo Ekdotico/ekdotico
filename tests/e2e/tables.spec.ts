@@ -765,7 +765,8 @@ test('a middle or a right press on a column’s edge writes nothing at all, and 
     (window as unknown as { seen: typeof seen }).seen = seen;
     window.addEventListener('contextmenu', (event) => seen.menus.push(event.defaultPrevented));
     // Linux's paste at a middle button's release, made on every platform as Chromium makes it there: a `paste` event
-    // to the element that holds the cursor, after the release (where Linux also pastes, the paste is made twice).
+    // to the element that holds the cursor, after the release (where Linux also pastes, the paste is made twice). A
+    // Mac has no primary selection; made here, the paste lets the case fail without the refusal on a Mac as well.
     window.addEventListener('mouseup', (event) => {
       if (event.button !== 1) return;
       const data = new DataTransfer();
@@ -785,6 +786,14 @@ test('a middle or a right press on a column’s edge writes nothing at all, and 
     expect(await written(), button).toBe(before.written);
     await page.keyboard.press('Escape');
   }
+  // A middle press on a row's edge, let go where it was pressed: nothing written either.
+  const row = (await cell(page, 'a1').boundingBox())!;
+  await page.mouse.move(row.x + row.width / 2, row.y + row.height - 2);
+  await expect(doc.locator('tr[data-row-resize]')).toHaveCount(1);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(async () => drawnTable(page), { message: 'a row' }).toEqual(before.drawn);
+  expect(await written(), 'a row').toBe(before.written);
   // Off an edge, in the middle of a cell, a right press opens the browser's menu as anywhere else.
   const seen = (await menus()).length;
   const inside = (await cell(page, 'b2').boundingBox())!;
