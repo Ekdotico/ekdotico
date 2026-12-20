@@ -240,6 +240,49 @@ describe('the matches', () => {
       expect(held(view)).toMatchObject({ current: 1, lost: false });
       expect(places(view)).toHaveLength(2);
     });
+
+    // Where the kept match stands in the new text, and what stands there.
+    const atNow = (view: ReturnType<typeof stand>) =>
+      held(view).found.matches.map((m) => view.state.doc.textBetween(m.from, m.to));
+
+    it('moves a kept match by the length of what another writer put before it in its own paragraph', () => {
+      const view = stand(doc(p(t('aa cat')), p(t('far'))));
+      look(view, 'cat');
+      whole(view, doc(p(t('bbbbbbbb aa cat')), p(t('far'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toEqual([13]);
+      expect(atNow(view)).toEqual(['cat']);
+      // And shortened by a letter before it: the place moves back by that.
+      whole(view, doc(p(t('bbbbbbbb a cat')), p(t('far'))));
+      expect(places(view)).toEqual([12]);
+      expect(atNow(view)).toEqual(['cat']);
+    });
+
+    it('keeps the matches either side of more than three hundred changed blocks, and drops those in them', () => {
+      const lines = (change: (n: number) => string) => Array.from({ length: 400 }, (_, n) => p(t(change(n))));
+      const view = stand(doc(...lines((n) => `line ${n} cat`)));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current: 399 }));
+      whole(view, doc(...lines((n) => (n >= 20 && n < 320 ? `line ${n} cat, and more` : `line ${n} cat`))));
+      // The first twenty and the last eighty blocks did not change: their results stay, the current one with them.
+      expect(held(view)).toMatchObject({ current: 99, lost: false });
+      const kept = held(view).found.matches;
+      expect(kept).toHaveLength(100);
+      expect(atNow(view).every((word) => word === 'cat')).toBe(true);
+      const now = kept[99]!;
+      expect(view.state.doc.textBetween(now.from - 9, now.to)).toBe('line 399 cat');
+    });
+
+    it('moves a match with the text where another writer moved a block past it', () => {
+      const view = stand(doc(a(), b(), c(), d()));
+      look(view, 'cat');
+      expect(places(view)).toHaveLength(1);
+      // The first paragraph moves to after the one with the match.
+      whole(view, doc(b(), c(), a(), d()));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(atNow(view)).toEqual(['cat']);
+      expect(view.state.doc.textBetween(places(view)[0]! - 4, places(view)[0]!)).toBe('The ');
+    });
   });
 
   it('drops the result the person is at where a letter is put after it in whole words, and moves to no other', () => {
@@ -367,6 +410,64 @@ describe('the matches', () => {
       expect(held(view).current).toBe(0);
       // Stepping goes on from where the result stood.
       expect(held(view).lostAt).toBe(m.from);
+    });
+
+    // Replace with none current goes to the result NEAREST the caret, by distance, and not to the next one in the text.
+    const caretAt = (view: ReturnType<typeof stand>, at: number) =>
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+
+    it('Replace with none current goes to the result the caret is in after it is mended, not the next', () => {
+      const view = stand(doc(...porches()));
+      look(view, 'porch');
+      const m = held(view).found.matches[0]!;
+      view.dispatch(view.state.tr.insertText('X', m.from + 2));
+      recount(view);
+      view.dispatch(view.state.tr.delete(m.from + 2, m.from + 3));
+      recount(view);
+      expect(held(view).current).toBe(-1);
+      // The caret is inside the first result, two letters in: the first starts before it, the second after it.
+      caretAt(view, m.from + 2);
+      expect(replaceOne(view, 'dog')).toEqual({ moved: 0 });
+      expect(held(view).current).toBe(0);
+      expect(text(view)).toBe('porch oneporch twoporch threefar away');
+    });
+
+    it('and to the one that ends at the caret, where it has just been typed, not to one far away', () => {
+      const view = stand(doc(p(t('far away')), p(t('quartz one')), p(t('and quartz'))));
+      look(view, 'quartz');
+      // A letter of the person's own in the result they are at drops it; then they type the word where there was none.
+      const m = held(view).found.matches[0]!;
+      view.dispatch(view.state.tr.insertText('X', m.from + 2));
+      recount(view);
+      view.dispatch(view.state.tr.insertText(' quartz', 9));
+      recount(view);
+      expect(held(view)).toMatchObject({ current: -1, lost: false });
+      expect(held(view).found.matches).toHaveLength(2);
+      // The caret is after the word just typed in the first paragraph: it is the one by distance, and not the one
+      // that comes next in the text.
+      caretAt(view, 16);
+      const typed = held(view).found.matches.findIndex((x) => x.to === 16);
+      expect(typed).toBe(0);
+      expect(replaceOne(view, 'dog')).toEqual({ moved: typed });
+      expect(held(view).current).toBe(typed);
+    });
+
+    it('and to the nearer by distance of two, the one before the caret as well as the one after', () => {
+      const view = stand(doc(p(t('cat 0123456789 cat 012 cat'))));
+      look(view, 'cat');
+      // The person's own letter in the first result drops it; the two that are left are five characters apart.
+      view.dispatch(view.state.tr.insertText('Z', 2));
+      recount(view);
+      expect(held(view)).toMatchObject({ current: -1 });
+      const [one, two] = held(view).found.matches;
+      expect(two!.from - one!.to).toBe(5);
+      // One character after the end of the first: the first, though the second is the first to start after the caret.
+      caretAt(view, one!.to + 1);
+      expect(replaceOne(view, 'dog')).toEqual({ moved: 0 });
+      // One character before the start of the second: the second.
+      view.dispatch(view.state.tr.setMeta(findKey, { current: -1 }));
+      caretAt(view, two!.from - 1);
+      expect(replaceOne(view, 'dog')).toEqual({ moved: 1 });
     });
 
     it('where the word is typed into the text, a result appears and none is current', () => {

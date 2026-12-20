@@ -65,6 +65,12 @@
   font: inherit;
 }
 
+/* The empty field says what it is for, in the colour of the count (a browser's own is too faint in the dark). */
+.field::placeholder {
+  color: var(--fg-2);
+  opacity: 1;
+}
+
 .field[aria-invalid='true'] {
   border-color: var(--danger);
 }

@@ -35,7 +35,7 @@
 // where the browser's engine finds "", `aa`, "" and "", and replaces it with `-` to `b-b` where the browser makes `-b-b-`.
 
 /** What is wrong with a pattern that cannot be run. The words are ./find-words.ts's. */
-export type PatternFault = 'brackets' | 'repeat' | 'escape' | 'unsupported' | 'large';
+export type PatternFault = 'brackets' | 'repeat' | 'escape' | 'unsupported' | 'large' | 'range';
 
 /** The most instructions a pattern may compile to: `(a{100}){100}` is refused, `\d{1,4}` is not. */
 export const PROGRAM_MOST = 1500;
@@ -372,7 +372,7 @@ class Parser {
         this.at += 1;
         const hi = this.classAtom(tests);
         if (hi === null) throw new Fault('repeat'); // a class as the end of a range
-        if (hi < lo) throw new Fault('repeat');
+        if (hi < lo) throw new Fault('range'); // [z-a]
         ranges.push([lo, hi]);
       } else ranges.push([lo, lo]);
     }

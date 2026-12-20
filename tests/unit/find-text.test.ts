@@ -213,7 +213,7 @@ describe('regular expressions', () => {
     ['a**', 'repeat'],
     ['a{3,1}', 'repeat'],
     ['a{', 'repeat'],
-    ['[z-a]', 'repeat'],
+    ['[z-a]', 'range'],
     ['ab\\', 'escape'],
     ['\\p{Nonsense}', 'escape'],
     ['\\q', 'escape'],

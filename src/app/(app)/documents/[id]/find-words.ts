@@ -7,6 +7,8 @@ export const FIND_WORDS = {
   /** The name of the region. */
   region: 'Find in document',
   find: 'Find',
+  /** Shown in the empty field of the words looked for. */
+  placeholder: 'Find',
   replaceWith: 'Replace with',
   /** The names of the controls, which are also their tooltips. */
   matchCase: 'Match case',
@@ -53,12 +55,15 @@ export const FIND_WORDS = {
   changed:
     'The text changed while you were looking at it, so nothing was replaced. The results have been counted again. Press Replace again to continue.',
   /** Another writer changed the result the person was at, so nothing is replaced until the person has chosen one. */
-  lost: 'Someone else changed the result you were on. Press Next or Previous to choose a result before you replace.',
+  lost: 'Someone else changed the result you were on. Go to the next or previous result, then replace.',
   unreadable:
     'Nothing was replaced, because the groups of the pattern could not be read from the text as it is now. The results have been counted again. Press Replace again to continue.',
   /** The groups of the pattern took more steps to read than a replacement may take. */
   slow: 'Nothing was replaced, because the groups of the pattern take too long to read from the text. Shorten the pattern or make it more exact.',
   refused: 'Nothing was replaced. The reason is stated above the text.',
+  /** Replace was pressed with results and none current: it shows the nearest, and the next press replaces it. */
+  shown: (current: number, total: number) =>
+    `${current.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')}. Nothing was replaced. Press Replace again to replace this result.`,
 } as const;
 
 /** What is wrong with a pattern that cannot be run, and what to do next. */
@@ -73,4 +78,6 @@ export const PATTERN_FAULT: Record<PatternFault, string> = {
     'This search cannot run a reference to an earlier group, or a look-ahead or look-behind. Write the pattern without them, or turn off Regular expression to search for the words as typed.',
   large:
     'The pattern is too long or repeats too much for this search. Shorten it, or search for one part of it at a time.',
+  range:
+    'A range in square brackets runs backwards, such as [z-a]. Put the first character of the range before the last, as in [a-z].',
 };

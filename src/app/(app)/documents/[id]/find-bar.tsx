@@ -28,6 +28,8 @@ import {
   WholeWordIcon,
   XIcon,
 } from '@ekdotico/domico/icons';
+import type { Transaction } from '@tiptap/pm/state';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { FIND_SLOT } from './people-slot.ts';
 import { PATTERN_FAULT, FIND_WORDS } from './find-words.ts';
 import { MOST_MATCHES, NO_OPTIONS, type FindOptions } from './find-text.ts';
@@ -262,6 +264,42 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
     if (shown) reveal();
   }, [shown, reveal]);
 
+  // A change of another writer that takes the result the person is at out of sight (their paragraph moved far down):
+  // it is brought back as stepping does, so that the next Replace is not written where nobody is looking. The focus
+  // does not move and nothing is said. Only a result that was in sight before the change: a person who has scrolled
+  // away from it is not pulled back by each key another writer types.
+  useEffect(() => {
+    if (open === false) return;
+    const inSight = () => {
+      const element = editor.view.dom.querySelector('[data-find="current"]');
+      if (!element) return false;
+      const r = element.getBoundingClientRect();
+      const b = bar.current?.getBoundingClientRect();
+      let cover = SCROLL_THRESHOLD.top;
+      if (b && r.right > b.left && r.left < b.right) cover = Math.max(cover, b.bottom);
+      return r.bottom > cover && r.top < window.innerHeight - SCROLL_THRESHOLD.bottom;
+    };
+    let was = false;
+    const before = ({ transaction }: { transaction: Transaction }) => {
+      const sync = transaction.getMeta(ySyncPluginKey) as
+        { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean } | undefined;
+      was = Boolean(sync?.isChangeOrigin && !sync.isUndoRedoOperation && transaction.docChanged) && inSight();
+    };
+    const after = () => {
+      if (!was) return;
+      was = false;
+      requestAnimationFrame(() => {
+        if (!editor.isDestroyed && !inSight()) reveal();
+      });
+    };
+    editor.on('beforeTransaction', before);
+    editor.on('transaction', after);
+    return () => {
+      editor.off('beforeTransaction', before);
+      editor.off('transaction', after);
+    };
+  }, [editor, open, reveal]);
+
   if (open === false) {
     return slot ? createPortal(<FindButton />, slot) : null;
   }
@@ -301,10 +339,15 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   const finish = (result: Replaced, all: boolean) => {
     if ('moved' in result) {
       // Nothing was current, and nothing is written: the press showed the result it is at, which the next press replaces.
+      // Said once, in this one sentence, and shown under the field until the person does something else.
       const total = findKey.getState(editor.state)?.found.matches.length ?? 0;
-      setNote('');
-      say(FIND_WORDS.of(result.moved + 1, total));
+      const text = FIND_WORDS.shown(result.moved + 1, total);
+      setNote(text);
+      say(text);
       reveal();
+      // A press with the pointer leaves the focus on the page in Safari, which does not focus a button it clicks: it
+      // goes back to the field of the words that replace. A press with the keyboard, or in Chromium, leaves it where it is.
+      if (document.activeElement === document.body) focusIn(replaceField.current);
       return;
     }
     if ('done' in result) {
@@ -435,6 +478,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
             ref={findField}
             id={`${id}-find`}
             className={styles.field}
+            placeholder={FIND_WORDS.placeholder}
             value={options.query}
             spellCheck={false}
             autoComplete="off"

@@ -13,6 +13,14 @@
 // ANOTHER WRITER. When the text changes, the matches are moved with it at once (a match whose text was taken out
 // is dropped) and counted again after a short quiet (`RECOUNT_AFTER_MS`). A replacement never trusts the moved
 // places: it reads the text that stands in each and writes only where it is still the text that was found.
+//
+// WHAT REPLACE ALL COSTS, IN PLAIN WORDS. Written through the shared document so that it undoes none of another
+// writer's work, it takes ROOM IN THE DOCUMENT: one Replace all of 10,000 dense results leaves the stored document
+// about 500 kB larger (about 100 kB the old way), so about ten such would fill the 5 MB bound. And a replacement of
+// about 520 characters or more for 10,000 results makes a message over the limit and is refused (the old way was no
+// smaller). Two more limits: a writer's bold that another writer made offline beside a result can reach the
+// replacement, which takes the marks of the first character of what it replaces; and a lone block of text that another
+// writer rewrites, keeping three quarters of its text between blocks that did not change, is read as the same block.
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
@@ -99,6 +107,24 @@ function nearest(matches: readonly Match[], near: number): number {
   if (matches.length === 0) return -1;
   const at = matches.findIndex((m) => m.from >= near);
   return at < 0 ? 0 : at;
+}
+
+/**
+ * The match nearest `near` by distance, not the first after it: one that holds the caret, or ends at it, is at none.
+ * Of two as near, the earlier. Where a result the person was at has just been mended or undone, it is that one, and a
+ * match the person has just typed is the one they are at, not one far away that comes next in the text.
+ */
+function closest(matches: readonly Match[], near: number): number {
+  let best = -1;
+  let least = Infinity;
+  matches.forEach((m, i) => {
+    const gap = near < m.from ? m.from - near : near > m.to ? near - m.to : 0;
+    if (gap < least) {
+      least = gap;
+      best = i;
+    }
+  });
+  return best;
 }
 
 function search(doc: PMNode, options: FindOptions, near: number, window: [number, number]): FindState {
@@ -854,7 +880,7 @@ export function replaceOne(view: EditorView, replacement: string): Replaced {
     if (state.lost) return { not: 'lost' };
     // There are results and none is current (the person's own typing took it): the press goes to the one nearest where
     // they stood, shows it, and writes nothing, so that what is replaced next is a result the person has seen.
-    const at = nearest(matches, view.state.selection.from);
+    const at = closest(matches, view.state.selection.from);
     setCurrent(view, at);
     return { moved: at };
   }

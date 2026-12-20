@@ -530,8 +530,7 @@ const tailOf = (other: Awaited<ReturnType<typeof connectAs>>) => {
   return (fragment.get(fragment.length - 1) as Y.XmlElement).get(0) as Y.XmlText;
 };
 
-const LOST =
-  'Someone else changed the result you were on. Press Next or Previous to choose a result before you replace.';
+const LOST = 'Someone else changed the result you were on. Go to the next or previous result, then replace.';
 
 test('another writer typing far away: the results and the count stay, and Replace writes at every press', async ({
   page,
@@ -670,11 +669,30 @@ test('Replace with no result current goes to the nearest and writes nothing; the
   await page.keyboard.press('ArrowRight');
   await page.keyboard.type('X');
   await expect(count(page)).toHaveText('2 results');
-  await replaceField(page).focus();
-  await replaceField(page).press('Enter');
+  // What the live region is made to say, as it changes: the sentence must come once.
+  await page.evaluate(() => {
+    const region = document.querySelector('[role="search"] [data-heard="find"]')!;
+    const log: string[] = [];
+    (window as unknown as { said: string[] }).said = log;
+    let last = region.textContent ?? '';
+    new MutationObserver(() => {
+      const now = region.textContent ?? '';
+      if (now !== last) log.push(now);
+      last = now;
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  // Pressed with the pointer: in Safari that leaves the focus on the page, so it goes back into the bar.
+  await bar(page).getByRole('button', { name: 'Replace', exact: true }).click();
   // The press shows the result nearest where the person was, says which, and writes nothing.
+  const SHOWN = '1 of 2. Nothing was replaced. Press Replace again to replace this result.';
   await expect(count(page)).toHaveText('1 of 2');
-  await expect(heard(page)).toHaveText('1 of 2');
+  await expect(heard(page)).toHaveText(SHOWN);
+  await expect(bar(page).locator('p', { hasText: SHOWN })).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+  await page.waitForTimeout(1000);
+  expect(
+    (await page.evaluate(() => (window as unknown as { said: string[] }).said)).filter((x) => x === SHOWN),
+  ).toHaveLength(1);
   await expect(text(page).locator('[data-find="current"]')).toHaveCount(1);
   await expect(text(page).getByText('dog')).toHaveCount(0);
   await expect(bar(page).getByText('Someone else')).toHaveCount(0);
@@ -682,6 +700,52 @@ test('Replace with no result current goes to the nearest and writes nothing; the
   await replaceField(page).press('Enter');
   await expect(text(page)).toContainText('two dog');
   await expect(text(page)).toContainText('a porch, three');
+});
+
+test('another writer moves the result you are at far down: it is brought back into sight, with no focus change and nothing said; typing elsewhere does not pull you back', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const lines = [
+    'The porch one.',
+    ...Array.from({ length: 40 }, () => 'Nothing to find in this long line of the house, and no more.'),
+    'The far end.',
+  ];
+  const id = await opened(page, lines);
+  await caretAt(page, 0, 'start');
+  await page.keyboard.press(FIND);
+  await expect(field(page)).toHaveAttribute('placeholder', 'Find');
+  await field(page).fill('porch');
+  await expect(count(page)).toHaveText('1 of 1');
+  await expect(text(page).locator('[data-find="current"]')).toBeInViewport();
+  const said = await heard(page).textContent();
+  const other = await connectAs(page.context(), id);
+  try {
+    const fragment = other.provider.document.getXmlFragment(FRAGMENT_NAME);
+    // The first paragraph is moved to the end: the result is the same words, far below what is on the screen.
+    other.provider.document.transact(() => {
+      const first = fragment.get(0) as Y.XmlElement;
+      const copy = first.clone();
+      fragment.delete(0, 1);
+      fragment.insert(fragment.length, [copy]);
+    });
+    await expect(text(page).locator('p').last()).toHaveText('The porch one.');
+    await expect(count(page)).toHaveText('1 of 1');
+    await expect(text(page).locator('[data-find="current"]')).toBeInViewport();
+    await expect(field(page)).toBeFocused();
+    expect(await heard(page).textContent()).toBe(said);
+    // The person scrolls away from it: one more key of the other writer does not bring them back.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(text(page).locator('[data-find="current"]')).not.toBeInViewport();
+    const tail = tailOf(other);
+    other.provider.document.transact(() => tail.insert(tail.length, 'x'));
+    await page.waitForTimeout(600);
+    await expect(text(page).locator('[data-find="current"]')).not.toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  } finally {
+    other.close();
+  }
 });
 
 test('the count of a query typed within a second of a replacement is said, and the replacement’s own is not', async ({
