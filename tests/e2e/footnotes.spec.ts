@@ -2065,7 +2065,7 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
   ];
   // Each place, the text the keys that make the gap are pressed from, the keys (above a line, ArrowUp selects the
   // image itself, and ArrowLeft goes on to the gap before it), and where the letter goes with no other writer: a
-  // paragraph of its own at the gap, or, beside the entry, nowhere.
+  // paragraph of its own at the gap, or, beside the entry, the entry's start (N3 of the review of #202).
   const places: [string, unknown[], string, string[], string[]][] = [
     ['before a table that opens the document', [table, ...lines], 'c1', ['ArrowUp'], ['doc > paragraph: Q']],
     [
@@ -2075,7 +2075,7 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
       ['ArrowUp', 'ArrowLeft'],
       ['doc > paragraph: Q'],
     ],
-    ['beside the one-line entry of a footnote', note, 'Aa', ['ArrowUp'], []],
+    ['beside the one-line entry of a footnote', note, 'Aa', ['ArrowUp'], ['footnotes > footnote: QAa']],
   ];
   const setDocument = (content: unknown[]) =>
     page.evaluate((body) => {
@@ -2099,8 +2099,8 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
         await expect(text(page).getByText('Line 3 zz', { exact: true })).toHaveCount(1);
         expect(await selectionKind(page), place).toBe('gapcursor');
       }
-      // Alone, a letter typed beside the entry goes nowhere: the key is waited for by the caret the editor reads
-      // after it, and by the other writer holding the same document.
+      // The key is waited for by the caret the editor reads after it, and by the other writer holding the same
+      // document.
       await page.keyboard.type('Q');
       await caretRead(page);
       await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
@@ -2142,4 +2142,91 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
   await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
   expect(await landed(page, 'Q')).toEqual(['doc > paragraph: Line 3Q']);
   await context.close();
+});
+
+// A gap beside an entry: above the first, between two, below the last. A letter typed there went nowhere (N3 of the
+// review of #202). It goes into the entry beside the gap, at its start, or at the end of the last entry where the gap
+// is below it (the owner's decision of 20 December 2026). What is pasted and what is composed go the same way.
+test('a letter, a paste and a composed letter on a gap beside an entry go into the entry beside it', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    { type: 'paragraph', content: [words('Line 1')] },
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  // Each gap: the text the key that makes it is pressed from, the key, and the entry the letter goes into.
+  const gaps: [
+    string,
+    (page: Page, words: string) => Promise<void>,
+    string,
+    string,
+    (put: string) => string,
+  ][] = [
+    ['above the first entry', cursorBefore, 'Aa', 'ArrowUp', (put) => `${put}Aa`],
+    ['between the two', cursorBefore, 'Bb', 'ArrowLeft', (put) => `${put}Bb`],
+    ['below the last', cursorAfter, 'Bb', 'ArrowRight', (put) => `Bb${put}`],
+  ];
+  const ways: [string, string, () => Promise<void>][] = [
+    ['typed', 'Q', () => page.keyboard.type('Q')],
+    [
+      'pasted',
+      'P',
+      () =>
+        page.evaluate(() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', 'P');
+          document
+            .querySelector('[role="textbox"]')!
+            .dispatchEvent(
+              new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+            );
+        }),
+    ],
+  ];
+  // A composition, as an input method makes one, can be driven only in Chromium.
+  if (test.info().project.name === 'chromium') {
+    ways.push([
+      'composed',
+      'é',
+      async () => {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.imeSetComposition', { text: 'é', selectionStart: 1, selectionEnd: 1 });
+        await cdp.send('Input.insertText', { text: 'é' });
+        await cdp.detach();
+      },
+    ]);
+  }
+  for (const [gap, go, from, key, made] of gaps) {
+    for (const [way, put, act] of ways) {
+      await page.evaluate((content) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as {
+          editor: { commands: { setContent(content: unknown): boolean } };
+        };
+        view.editor.commands.setContent({ type: 'doc', content });
+      }, body);
+      await go(page, from);
+      await caretKey(page, key);
+      await expect.poll(() => selectionKind(page), gap).toBe('gapcursor');
+      await act();
+      await caretRead(page);
+      expect(await landed(page, put), `${way} ${gap}`).toEqual([`footnotes > footnote: ${made(put)}`]);
+      // A paste there took the entries after the gap away on main: both stand.
+      await expect(entries(page), `${way} ${gap}`).toHaveCount(2);
+      // The cursor is in the entry, after what went in.
+      expect(await selectionKind(page), `${way} ${gap}`).toBe('text');
+    }
+  }
 });

@@ -40,6 +40,7 @@
 // jumped to. The package owes nothing else: the identifiers and addresses, the names, moving the reader
 // and removing the attribute a moment later are made here (`markerView`, `followMarker`, `NUMBERS`).
 import { Extension, Node, type Editor } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Fragment, Slice, type DOMOutputSpec, type Node as PMNode, type NodeType } from '@tiptap/pm/model';
 import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
@@ -700,6 +701,19 @@ export function lineBreakInEntry(editor: Editor): boolean {
   return true;
 }
 
+/**
+ * Where a letter typed on a gap beside an entry goes: the start of the entry after the gap, or, after the last,
+ * the end of the entry before it. Null where the selection is no such gap.
+ */
+export function entryBesideGap(state: EditorState): number | null {
+  const { selection } = state;
+  if (!(selection instanceof GapCursor)) return null;
+  const { $head } = selection;
+  if ($head.nodeAfter?.type.name === ENTRY) return $head.pos + 1;
+  if ($head.nodeBefore?.type.name === ENTRY) return $head.pos - 1;
+  return null;
+}
+
 /** Whether a transaction is a change that arrives from the binding: another client's, or an undo. */
 const arrived = (transactions: readonly Transaction[]) =>
   transactions.some((each) => each.docChanged && each.getMeta(ySyncPluginKey));
@@ -729,6 +743,29 @@ export const Footnotes = Extension.create({
   addProseMirrorPlugins() {
     const { editor } = this;
     return [
+      // A letter typed on a gap beside an entry goes into the entry; nothing else in the list takes it.
+      new Plugin({
+        props: {
+          handleTextInput: (view, _from, _to, typed) => {
+            const into = entryBesideGap(view.state);
+            if (into === null || typed === '/') return false;
+            const { tr } = view.state;
+            view.dispatch(
+              tr.setSelection(TextSelection.create(tr.doc, into)).insertText(typed).scrollIntoView(),
+            );
+            return true;
+          },
+          // What is pasted goes there too: the cursor is put in the entry first, and the editor's own paste goes
+          // on from there. Pasted on the gap itself, it took away the entries after the gap. (What is composed, a
+          // dead key or an input method, went into the entry already in Chromium, tests/e2e/footnotes.spec.ts.)
+          handlePaste: (view) => {
+            const into = entryBesideGap(view.state);
+            if (into !== null)
+              view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, into)));
+            return false;
+          },
+        },
+      }),
       new Plugin({
         key: NUMBERS,
         // The entry a reader has just jumped to (`markTarget`), or null.

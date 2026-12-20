@@ -5,8 +5,10 @@
 // tests/unit/footnote-collab.test.ts, and the keys and the view are
 // tests/e2e/footnotes.spec.ts, where there is a browser.
 import { Editor, type JSONContent } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Slice, type Node as PMNode } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
+import { NodeSelection, type Transaction } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -17,6 +19,7 @@ import {
   LIST,
   MARKER,
   applyNotes,
+  entryBesideGap,
   entryOf,
   insertingFootnote,
   numbering,
@@ -916,5 +919,90 @@ describe('what the margin view reads the footnotes again for (FR-ED-05)', () => 
     expect(typing((e) => e.state.tr.split(2))).toBe(false);
     expect(typing((e) => e.state.tr.delete(3, 13))).toBe(false);
     expect(typing((e) => e.state.tr.replace(0, e.state.doc.content.size, e.state.doc.slice(0)))).toBe(false);
+  });
+});
+
+// A gap beside an entry is where the arrows leave the writer above the first entry, below the last, or between two.
+// A letter typed there went nowhere: the list takes no text but in an entry (N3 of the review of #202). It goes into
+// the entry beside the gap: the start of the entry after it, or the end of the last (the owner's decision of
+// 20 December 2026). The gap itself stays: taking it away brings back the fault of the way-back notice (#202).
+describe('a letter typed on a gap beside an entry (FR-ED-05)', () => {
+  const three = () =>
+    editorOf(
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Aa')), entry(B, text('Bb'))),
+    );
+  /** Puts a gap at a position and types there, as the editor's own key does. */
+  const typeOnGap = (editor: Editor, pos: number, typed: string) => {
+    dispatch(editor, (tr) => tr.setSelection(new GapCursor(tr.doc.resolve(pos))));
+    expect(editor.state.selection).toBeInstanceOf(GapCursor);
+    // No view is mounted here: the plugins are asked in their order, as the view asks them (`someProp`).
+    const view = {
+      get state() {
+        return editor.state;
+      },
+      dispatch: (tr: Transaction) => editor.view.dispatch(tr),
+    } as unknown as EditorView;
+    const deflt = () => editor.state.tr.insertText(typed);
+    const { from, to } = editor.state.selection;
+    const handled = editor.state.plugins.some((each) =>
+      each.props.handleTextInput?.call(each, view, from, to, typed, deflt),
+    );
+    if (!handled) editor.view.dispatch(deflt());
+  };
+  const list0 = (editor: Editor) => at(editor, LIST);
+
+  it('before the first entry: at its start, and the cursor after it', () => {
+    const editor = three();
+    typeOnGap(editor, list0(editor) + 1, 'Q');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: QAa> <b: Bb>}');
+    expect(editor.state.selection.$head.parent.textContent).toBe('QAa');
+    expect(editor.state.selection.$head.parentOffset).toBe(1);
+  });
+
+  it('between two entries: at the start of the one after', () => {
+    const editor = three();
+    const second = entryOf(editor.state.doc, B)!.pos;
+    typeOnGap(editor, second, 'Q');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Aa> <b: QBb>}');
+  });
+
+  it('after the last entry: at its end', () => {
+    const editor = three();
+    const last = entryOf(editor.state.doc, B)!;
+    typeOnGap(editor, last.pos + last.node.nodeSize, 'Q');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Aa> <b: BbQ>}');
+  });
+
+  it('is not the way of a selection that is no gap, such as a whole entry selected', () => {
+    const editor = three();
+    const { pos } = entryOf(editor.state.doc, B)!;
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, pos)));
+    expect(entryBesideGap(editor.state)).toBeNull();
+  });
+
+  it('is not the way of "/", which is left as it was until it is decided', () => {
+    const editor = three();
+    typeOnGap(editor, list0(editor) + 1, '/');
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Aa> <b: Bb>}');
+  });
+
+  it('is not the letter’s way anywhere else: a gap before a table takes it as it did', () => {
+    const editor = editorOf(
+      {
+        type: 'tableBlock',
+        content: [
+          {
+            type: 'table',
+            content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [p(text('c1'))] }] }],
+          },
+          { type: 'tableCaption' },
+        ],
+      },
+      p(text('Line 1')),
+    );
+    expect(entryBesideGap(editor.state)).toBeNull();
+    typeOnGap(editor, 0, 'Q');
+    expect(editor.state.doc.firstChild!.textContent).toBe('Q');
   });
 });
