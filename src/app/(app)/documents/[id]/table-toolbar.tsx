@@ -12,7 +12,7 @@
 // (WCAG 2.5.7; register D647).
 'use client';
 
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useState } from 'react';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { TextSelection } from '@tiptap/pm/state';
 import { tabbableWithin } from '@ekdotico/domico/a11y';
@@ -269,7 +269,9 @@ function SizeForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
  * `surface` is the positioned element the editor stands in. The row never takes the focus by itself: a press on a
  * button is kept from moving it, and an action gives it back to the text.
  */
-export function TableToolbar({
+// Memoised: the page round the text renders again as each change is sent, and this toolbar, whose props never change,
+// has nothing to draw again then (a key in a table of 10,000 cells would pay for every control twice).
+export const TableToolbar = memo(function TableToolbar({
   editor,
   surface,
   rowRef,
@@ -330,8 +332,8 @@ export function TableToolbar({
   if (!table && open) setSizing(0);
 
   // On the block's top edge, over the row of its own controls (the Table menu), which it must not cover, at the
-  // table's start, and inside the surface at any width; again when the table, the surface or the row changes size,
-  // when the document changes (a block above may move it) and when the window does.
+  // table's start, and inside the surface at any width; again when the table, the surface (a block above may move
+  // it) or the row changes size, when the table moves in the document, and when the window changes size.
   useLayoutEffect(() => {
     if (!shown || !table) return;
     const own = editor.view.nodeDOM(table.pos);
@@ -343,17 +345,19 @@ export function TableToolbar({
       const drawn = own.getBoundingClientRect();
       const start = (element.parentElement ?? element).getBoundingClientRect().left;
       const room = box.width - row.offsetWidth;
-      setPlace({ top: drawn.top - box.top, left: Math.max(0, Math.min(start - box.left, room)) });
+      const next = { top: drawn.top - box.top, left: Math.max(0, Math.min(start - box.left, room)) };
+      setPlace((last) => (last?.top === next.top && last.left === next.left ? last : next));
     };
     put();
+    // The surface's size stands for the blocks above: one that grows or shrinks resizes it, and a change that moves
+    // the table in the document places it again by the effect's own run. Watched, not read at each change of the
+    // document, which would make a key in a table of 10,000 cells lay the page out twice.
     const watcher = new ResizeObserver(put);
     for (const watched of [element, surface.current, rowRef.current]) if (watched) watcher.observe(watched);
     window.addEventListener('resize', put);
-    editor.on('update', put);
     return () => {
       watcher.disconnect();
       window.removeEventListener('resize', put);
-      editor.off('update', put);
     };
   }, [shown, table, editor, surface, rowRef]);
 
@@ -540,4 +544,4 @@ export function TableToolbar({
       </Dialog>
     </>
   );
-}
+});

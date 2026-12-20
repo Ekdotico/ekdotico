@@ -3712,7 +3712,8 @@ test('a key typed in a table whose cells hold tables, ten thousand cells in all,
   expect(times.toSorted((a, b) => a - b)[2]).toBeLessThan(150);
 
   // At the bound the menu offers no row and no column (the review of pull
-  // request 28, S2), and what would take one away is still offered.
+  // request 28, S2), and what would take one away is still offered; so are the
+  // four of borders, which add no cell (slice A4).
   expect(await menuOf(doc.locator('figure figure').last())).toEqual([
     true,
     true,
@@ -3722,6 +3723,10 @@ test('a key typed in a table whose cells hold tables, ten thousand cells in all,
     false,
     true,
     true,
+    false,
+    false,
+    false,
+    false,
     false,
   ]);
   // Tab in the last cell would add a row: it adds none, and the page says so.

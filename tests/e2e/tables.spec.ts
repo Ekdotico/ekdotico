@@ -149,6 +149,33 @@ test('the toolbar stands over the table that holds the cursor, and each of its c
   await expect(page.getByRole('menuitem', { name: 'Add row above' })).toBeVisible();
   await page.keyboard.press('Escape');
   await place(cell(page, 'b2'));
+  // The line above the table made a heading by another hand (another writer's change): the table moves down the text
+  // though no position in the document changes, and the toolbar with it. It is placed again when the text changes
+  // size, not read at every key. Measured from the top of the text, since the browser keeps what has the cursor
+  // still on the screen.
+  const inText = async (locator: Locator) => (await locator.boundingBox())!.y - (await doc.boundingBox())!.y;
+  // After the toolbar's entry, which rises 4px (Domico's `ekd-toolbar-in`), so that it is measured where it rests.
+  await toolbar(page).evaluate((element) =>
+    Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+  );
+  const [menuAt, rowAt] = [await inText(menu), await inText(toolbar(page))];
+  await doc.evaluate((element) => {
+    type View = {
+      state: {
+        tr: { setNodeMarkup(pos: number, type: unknown, attrs: object): unknown };
+        schema: { nodes: { heading: unknown } };
+      };
+      dispatch(tr: unknown): void;
+    };
+    const { view } = (element as unknown as { editor: { view: View } }).editor;
+    // The cursor stays where it was, in the table.
+    view.dispatch(view.state.tr.setNodeMarkup(0, view.state.schema.nodes.heading, { level: 1 }));
+  });
+  await expect.poll(() => inText(menu)).toBeGreaterThan(menuAt + 10);
+  // The toolbar has moved as far as the menu under it, both read afresh at each look.
+  await expect
+    .poll(async () => Math.abs((await inText(toolbar(page))) - rowAt - ((await inText(menu)) - menuAt)))
+    .toBeLessThan(1);
   // The states the design package keys on: the current table, and an empty caption it shows only there.
   await expect(doc.locator('[data-table-current]')).toHaveCount(1);
   await expect(doc.locator('figcaption[data-caption-empty]')).toHaveCount(1);

@@ -467,8 +467,19 @@ export const hasHeaderRow = (block: PMNode) =>
  * table is the one round that cell, and it is that table's controls that answer, for the row and the column of the
  * cell; the controls of the caption's own table offer none of the nine, as they do from the caption of a table that
  * stands in no cell.
+ *
+ * Worked out once for each state of the editor and each table: the table's menu and the table's toolbar both ask at
+ * every change, and the nine trials of the commands are what a key in a large table would otherwise pay twice for.
  */
 export function tableActionsAllowed(current: Editor, pos: number | undefined): boolean[] | null {
+  let known = allowedIn.get(current.state);
+  if (!known) allowedIn.set(current.state, (known = new Map()));
+  if (!known.has(pos)) known.set(pos, actionsAllowed(current, pos));
+  return known.get(pos)!;
+}
+const allowedIn = new WeakMap<EditorState, Map<number | undefined, boolean[] | null>>();
+
+function actionsAllowed(current: Editor, pos: number | undefined): boolean[] | null {
   const { $from } = current.state.selection;
   let depth = $from.depth;
   while (depth > 0 && $from.node(depth).type.spec.tableRole !== 'table') depth -= 1;
@@ -839,14 +850,26 @@ const TABLE_REGION = 'Table';
 
 /**
  * The states of a table that Domico draws and only the editor knows (`@ekdotico/domico`, "The states of a table").
- * The marks of the captions and of the scrollers are made again only when the document or its editing changes; the
- * table that holds the cursor at every change of the selection.
+ * Kept with the document, so that a key costs nothing in a table of 10,000 cells: a change marks again only the
+ * captions it touches, and the table that holds the cursor is marked again only when it is another table. A document
+ * that is only read is marked whole at each change, since its captions name its scrollers by their place.
  */
-function tableStates(editable: () => boolean): Plugin {
-  let made: { doc: PMNode; editable: boolean; set: DecorationSet } | null = null;
-  const marks = (doc: PMNode, writing: boolean) => {
+export function tableStates(editable: () => boolean): Plugin {
+  // `writing` is null until the editor first says whether it is written in (the view does not stand at the start).
+  type Marks = { set: DecorationSet; writing: boolean | null; current: number | null };
+  const key = new PluginKey<Marks>('tableStates');
+  const captionMark = (pos: number, caption: PMNode, id?: string) =>
+    Decoration.node(
+      pos,
+      pos + caption.nodeSize,
+      { ...(caption.content.size === 0 ? { 'data-caption-empty': '' } : {}), ...(id ? { id } : {}) },
+      { caption: true },
+    );
+  const currentMark = ({ pos, node }: { pos: number; node: PMNode }) =>
+    Decoration.node(pos, pos + node.nodeSize, { 'data-table-current': '' }, { current: true });
+  const whole = (state: EditorState, writing: boolean): Marks => {
     const found: Decoration[] = [];
-    doc.descendants((node, pos) => {
+    state.doc.descendants((node, pos) => {
       if (node.type.name !== 'tableBlock') return node.isBlock && !node.isTextblock;
       const table = node.firstChild;
       const caption = node.lastChild;
@@ -854,12 +877,7 @@ function tableStates(editable: () => boolean): Plugin {
       const captionAt = pos + node.nodeSize - 1 - caption.nodeSize;
       const empty = caption.content.size === 0;
       const id = `table-caption-${captionAt}`;
-      found.push(
-        Decoration.node(captionAt, captionAt + caption.nodeSize, {
-          ...(empty ? { 'data-caption-empty': '' } : {}),
-          ...(writing || empty ? {} : { id }),
-        }),
-      );
+      if (empty || !writing) found.push(captionMark(captionAt, caption, writing || empty ? undefined : id));
       // A table that is only read is scrolled by the keyboard as well as the pointer: its scroller is a stop of the
       // Tab order, a region, and named by the caption (D4's review B9; the README of Domico, "What the editor owes a
       // table that is only read"). In a document being written the caret moves through the cells and scrolls it.
@@ -875,22 +893,57 @@ function tableStates(editable: () => boolean): Plugin {
       // Tables in its cells.
       return true;
     });
-    return DecorationSet.create(doc, found);
+    const around = writing ? tableBlockAround(state) : null;
+    if (around) found.push(currentMark(around));
+    return { set: DecorationSet.create(state.doc, found), writing, current: around?.pos ?? null };
   };
-  return new Plugin({
-    key: new PluginKey('tableStates'),
+  // For a change of editing that came with no transaction (Tiptap's `setEditable`), until the next one.
+  let fallback: { state: EditorState; writing: boolean; set: DecorationSet } | null = null;
+  return new Plugin<Marks>({
+    key,
+    state: {
+      init: () => ({ set: DecorationSet.empty, writing: null, current: null }),
+      apply(tr, last, _before, state) {
+        const writing = editable();
+        if (writing !== last.writing || (!writing && tr.docChanged)) return whole(state, writing);
+        if (!writing) return last;
+        let { set } = last;
+        if (tr.docChanged) {
+          set = set.map(tr.mapping, state.doc);
+          // The captions in what each step changed, where it stands in the document now.
+          tr.mapping.maps.forEach((map, index) => {
+            const later = tr.mapping.slice(index + 1);
+            map.forEach((_oldStart, _oldEnd, start, end) => {
+              state.doc.nodesBetween(later.map(start, -1), later.map(end, 1), (node, pos) => {
+                if (node.type.name !== 'tableCaption') return !node.isTextblock;
+                set = set.remove(set.find(pos, pos + node.nodeSize, (spec) => spec.caption === true));
+                if (node.content.size === 0) set = set.add(state.doc, [captionMark(pos, node)]);
+                return false;
+              });
+            });
+          });
+        }
+        const around = tableBlockAround(state);
+        const now = around?.pos ?? null;
+        const was = last.current === null ? null : tr.mapping.mapResult(last.current, 1);
+        const kept = was && !was.deleted ? was.pos : null;
+        const marked = now !== null && set.find(now, now, (spec) => spec.current === true).length > 0;
+        if (now !== kept || (now !== null && !marked)) {
+          set = set.remove(set.find(undefined, undefined, (spec) => spec.current === true));
+          if (around) set = set.add(state.doc, [currentMark(around)]);
+        }
+        return { set, writing, current: now };
+      },
+    },
     props: {
       decorations(state) {
+        const marks = key.getState(state);
         const writing = editable();
-        if (made?.doc !== state.doc || made.editable !== writing) {
-          made = { doc: state.doc, editable: writing, set: marks(state.doc, writing) };
+        if (marks && marks.writing === writing) return marks.set;
+        if (fallback?.state !== state || fallback.writing !== writing) {
+          fallback = { state, writing, set: whole(state, writing).set };
         }
-        const current = writing ? tableBlockAround(state) : null;
-        return current
-          ? made.set.add(state.doc, [
-              Decoration.node(current.pos, current.pos + current.node.nodeSize, { 'data-table-current': '' }),
-            ])
-          : made.set;
+        return fallback.set;
       },
     },
   });

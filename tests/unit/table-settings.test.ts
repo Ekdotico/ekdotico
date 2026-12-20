@@ -3,8 +3,9 @@
 // toolbar. tests/e2e/tables.spec.ts presses the controls, drags the borders, and writes with two writers.
 import { Editor, type JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { EditorState, TextSelection, type Plugin, type Transaction } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
+import type { DecorationSet } from '@tiptap/pm/view';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -15,6 +16,7 @@ import {
   resizeHintOf,
   tableActionsAllowed,
   tableBlockAround,
+  tableStates,
 } from '../../src/app/(app)/documents/[id]/extensions.tsx';
 import {
   FRAME_OPTIONS,
@@ -249,6 +251,93 @@ describe('which table the controls act on', () => {
     expect(tableActionsAllowed(t.editor, pos)).toHaveLength(TABLE_ACTIONS.length);
     t.put('Results');
     expect(tableActionsAllowed(t.editor, pos)).toBeNull();
+  });
+});
+
+// The states Domico draws (the current table, an empty caption, a scroller that is read) are kept with the document,
+// changed by a change only where it touched (a key in a table of 10,000 cells walks none of them): after every kind
+// of change they are what marking the whole document anew gives.
+describe('the states of a table, kept with the document', () => {
+  const drawn = (state: EditorState, plugin: Plugin) =>
+    (plugin.props.decorations!.call(plugin, state) as DecorationSet)
+      .find()
+      .map(
+        (mark) =>
+          `${mark.from}-${mark.to} ${JSON.stringify((mark as unknown as { type: { attrs: object } }).type.attrs)}`,
+      )
+      .sort();
+  const settled = (state: EditorState, writing: boolean) => {
+    const plugin = tableStates(() => writing);
+    const fresh = EditorState.create({ doc: state.doc, selection: state.selection, plugins: [plugin] });
+    return drawn(fresh.apply(fresh.tr), plugin);
+  };
+
+  it.each([true, false])('match a whole marking after each change (written in: %s)', (writing) => {
+    const t = made(grid(), grid('Named'), block([tr(td('outer'), td(''))]));
+    const plugin = tableStates(() => writing);
+    let state = EditorState.create({ doc: t.editor.state.doc, plugins: [plugin] });
+    state = state.apply(state.tr);
+    const find = (words: string) => {
+      let at = -1;
+      state.doc.descendants((node, pos) => {
+        if (at < 0 && node.isText && node.text === words) at = pos;
+      });
+      return at;
+    };
+    const captionOf = (nth: number) => {
+      const found: number[] = [];
+      state.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableCaption') found.push(pos);
+      });
+      return found[nth]!;
+    };
+    const steps: [string, () => Transaction][] = [
+      [
+        'the cursor into a cell',
+        () => state.tr.setSelection(TextSelection.create(state.doc, find('a1') + 1)),
+      ],
+      ['a key in the cell', () => state.tr.insertText('x')],
+      ['words in an empty caption', () => state.tr.insertText('Now named', captionOf(0) + 1)],
+      ['the caption emptied', () => state.tr.delete(captionOf(0) + 1, captionOf(0) + 1 + 'Now named'.length)],
+      [
+        'the cursor into another table',
+        () => state.tr.setSelection(TextSelection.create(state.doc, find('Named') + 1)),
+      ],
+      ['a named caption emptied', () => state.tr.delete(captionOf(1) + 1, captionOf(1) + 1 + 'Named'.length)],
+      [
+        'the cursor out of every table',
+        () => state.tr.setSelection(TextSelection.create(state.doc, find('before') + 1)),
+      ],
+      [
+        'a table put in a cell',
+        () =>
+          state.tr.insert(
+            find('outer') - 1 + 'outer'.length + 2,
+            state.schema.nodeFromJSON(block([tr(td('inner'))])),
+          ),
+      ],
+      [
+        'the cursor into the inner table',
+        () => state.tr.setSelection(TextSelection.create(state.doc, find('inner') + 1)),
+      ],
+      [
+        'the first table deleted',
+        () => {
+          const $caption = state.doc.resolve(captionOf(0));
+          return state.tr.delete($caption.before(), $caption.after());
+        },
+      ],
+      [
+        'the whole document replaced, as another writer’s change comes',
+        () => state.tr.replaceWith(0, state.doc.content.size, state.doc.content),
+      ],
+    ];
+    for (const [name, step] of steps) {
+      state = state.apply(step());
+      expect(drawn(state, plugin), name).toEqual(settled(state, writing));
+    }
+    // Something was marked at each kind: an empty caption, the current table (when written in), the scrollers (when read).
+    expect(drawn(state, plugin).length).toBeGreaterThan(0);
   });
 });
 
