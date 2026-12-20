@@ -406,34 +406,53 @@ export const TableToolbar = memo(function TableToolbar({
     };
   }, [shown, table, editor, surface, rowRef]);
 
-  // Where the toolbar would stand under the Table menu (under 480px of window, and from 760px to where the whole
-  // toolbar first fits beside the menu), every table of the document keeps its room above it, the cursor in it or
-  // not (`data-table-room`, editor.module.css): nothing moves when the cursor goes in or out, and a second tap lands
-  // where the first did (the owner's choice of 20 December 2026, for slice A4). The ruler is measured against the
-  // first table's row of controls, as the toolbar itself is above. A reader's view has neither ruler nor room.
+  // Each table whose toolbar would stand under its Table menu (under 480px of window, from 760px to where the whole
+  // toolbar first fits beside the menu, and wider where a list or a quote makes the table narrower) keeps the room
+  // above it, the cursor in it or not (`data-table-room` on its row of controls, editor.module.css): nothing moves
+  // when the cursor goes in or out, and a second tap lands where the first did (the owner's choice of 20 December
+  // 2026, for slice A4). Each row is measured with the ruler by the toolbar's own test, so a table that fits keeps no
+  // room (reviewers A and B: measured against the first table alone, a narrower one in a list or a quote still moved
+  // 48px). The mark is outside the document's own content, where ProseMirror leaves it. A reader's view has neither.
   useLayoutEffect(() => {
     const host = surface.current;
     const measured = ruler.current;
     if (!editable || !host || !measured) return;
+    const rows = () =>
+      host.querySelectorAll(
+        `.node-tableBlock > [${BLOCK_CONTROLS}], .node-tableBlock > * > [${BLOCK_CONTROLS}]`,
+      );
     const size = () => {
-      const controls = host.querySelector(`.node-tableBlock [${BLOCK_CONTROLS}]`);
       const gap = parseFloat(getComputedStyle(measured).marginBlockEnd) || 0;
-      const under = !!controls && !besideMenu(controls, measured.offsetWidth, measured.offsetHeight, gap);
-      if (under) host.style.setProperty('--table-toolbar-room', `${measured.offsetHeight + gap}px`);
-      host.toggleAttribute('data-table-room', under);
+      host.style.setProperty('--table-toolbar-room', `${measured.offsetHeight + gap}px`);
+      for (const controls of rows()) {
+        controls.toggleAttribute(
+          'data-table-room',
+          !besideMenu(controls, measured.offsetWidth, measured.offsetHeight, gap),
+        );
+      }
     };
     size();
-    // The surface's size stands for a table put in or taken out, and for the window's width.
+    // The surface's size stands for the window's width and for most changes to the document; a change that moves a
+    // table without changing the surface's size (into a list, out of a quote) is a change of the document, measured
+    // once in the frame after it is drawn.
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(size);
+    };
     const watcher = new ResizeObserver(size);
     watcher.observe(host);
     watcher.observe(measured);
     window.addEventListener('resize', size);
+    editor.on('update', later);
     return () => {
+      cancelAnimationFrame(frame);
       watcher.disconnect();
       window.removeEventListener('resize', size);
-      host.removeAttribute('data-table-room');
+      editor.off('update', later);
+      for (const controls of rows()) controls.removeAttribute('data-table-room');
     };
-  }, [editable, surface]);
+  }, [editable, editor, surface]);
 
   const keep = (event: React.MouseEvent) => event.preventDefault();
   const action = (name: Exclude<Action, 'toggleHeaderRow'>) => {

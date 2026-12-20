@@ -440,12 +440,12 @@
   padding-block-end: var(--table-toolbar-room, 0px);
 }
 
-/* Where the toolbar stands under the menu, every table of a document that can be written in keeps that room above
-   it, the cursor in it or not, so that nothing moves when the cursor goes in or out (the owner's choice of
-   20 December 2026). table-toolbar.tsx measures it with a ruler and marks the surface. Not on paper. */
+/* Each table of a document that can be written in whose toolbar stands under its menu keeps that room above it,
+   the cursor in it or not, so that nothing moves when the cursor goes in or out (the owner's choice of 20 December
+   2026). table-toolbar.tsx measures each table's row with a ruler and marks it. Not on paper. */
 @media not print {
-  .surface.writable[data-table-room] :global(.node-tableBlock) > .controls,
-  .surface.writable[data-table-room] :global(.node-tableBlock) > * > .controls {
+  .surface.writable :global(.node-tableBlock) > .controls[data-table-room],
+  .surface.writable :global(.node-tableBlock) > * > .controls[data-table-room] {
     padding-block-end: var(--table-toolbar-room, 0px);
   }
 }

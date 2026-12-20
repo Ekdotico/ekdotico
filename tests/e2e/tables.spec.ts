@@ -1035,6 +1035,98 @@ test('where the toolbar stands under the Table menu, a table keeps its room whet
   await page.emulateMedia({ media: null });
 });
 
+/**
+ * A copy of the first table put at the end of the document inside a quote or a list item, after a line of its own;
+ * its cells read `<mark><row><column>` (q1a), so that no cell of the first table's names (a1) is found in it.
+ */
+function nest(page: Page, kind: 'blockquote' | 'bulletList', mark: string) {
+  return text(page).evaluate(
+    (element, [kind, mark]) => {
+      type JsonNode = { type: string; text?: string; attrs?: Record<string, unknown>; content?: JsonNode[] };
+      const { editor } = element as unknown as {
+        editor: {
+          getJSON(): JsonNode;
+          state: { doc: { content: { size: number } } };
+          commands: { insertContentAt(at: number, content: JsonNode[]): boolean };
+        };
+      };
+      const first = editor.getJSON().content!.find((node) => node.type === 'tableBlock')!;
+      const table = JSON.parse(
+        JSON.stringify(first).replace(/"text":"([abc])([123])"/g, `"text":"${mark}$2$1"`),
+      ) as JsonNode;
+      const line = (words: string): JsonNode => ({
+        type: 'paragraph',
+        content: [{ type: 'text', text: words }],
+      });
+      const block: JsonNode =
+        kind === 'blockquote'
+          ? { type: 'blockquote', content: [line('In the quote.'), table] }
+          : { type: 'bulletList', content: [{ type: 'listItem', content: [line('In the list.'), table] }] };
+      editor.commands.insertContentAt(editor.state.doc.content.size, [block, line(`After the ${mark}.`)]);
+    },
+    [kind, mark] as const,
+  );
+}
+
+test('a table narrower than the first, in a quote or a list, keeps its own room, and a table that fits keeps none', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  // A caption, which the copies keep: an empty one shows only while its table has the cursor (Domico), and moves
+  // what lies below by its line, which is not the toolbar's room.
+  await doc.locator('.ekd-table-caption').first().click();
+  await page.keyboard.type('Novels.');
+  await nest(page, 'blockquote', 'q');
+  const tables = { first: cell(page, 'a1'), quote: cell(page, 'q1a'), list: cell(page, 'l1a') };
+  type Name = keyof typeof tables;
+  const room = (name: Name) =>
+    tables[name]
+      .locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " node-tableBlock ")][1]')
+      .locator(':scope > [data-block-controls], :scope > * > [data-block-controls]')
+      .evaluate((controls) => getComputedStyle(controls).paddingBlockEnd);
+  // Each table's top below the top of the text, which a scroll to the cursor does not change.
+  const tops = async (names: Name[]) => {
+    const origin = (await doc.boundingBox())!.y;
+    return Promise.all(names.map(async (name) => (await tables[name].boundingBox())!.y - origin));
+  };
+  // The cursor out of every table, then in each and out again: no table moves.
+  const steady = async (width: number, names: Name[], under: Name[]) => {
+    await page.setViewportSize({ width, height: 900 });
+    await place(doc.getByText('Before the table.', { exact: true }));
+    await expect(toolbar(page)).toBeHidden();
+    // The first table's toolbar fits beside its menu here, so it keeps no room (both reviewers' widths).
+    await expect.poll(() => room('first'), { message: `${width}` }).toBe('0px');
+    for (const name of under)
+      await expect.poll(() => room(name), { message: `${width} ${name}` }).not.toBe('0px');
+    const rest = await tops(names);
+    for (const name of names) {
+      await place(tables[name]);
+      await expect(toolbar(page), `${width} ${name}`).toBeVisible();
+      await expect(page.locator('[data-under]'), `${width} ${name}`).toHaveCount(
+        under.includes(name) ? 1 : 0,
+      );
+      (await tops(names)).forEach((top, index) =>
+        expect(top, `${width}, in ${name}: ${names[index]}`).toBeCloseTo(rest[index]!, 0),
+      );
+      await place(doc.getByText('Before the table.', { exact: true }));
+      await expect(toolbar(page)).toBeHidden();
+      (await tops(names)).forEach((top, index) =>
+        expect(top, `${width}, out of ${name}: ${names[index]}`).toBeCloseTo(rest[index]!, 0),
+      );
+    }
+  };
+  // Reviewer B: a quote's table stands under its menu at 900, 1000 and 1100px, where the first table's does not.
+  await steady(880, ['first', 'quote'], ['quote']);
+  // Reviewer A: a list's table, from 840 to 900px; this one is put in after the page was drawn.
+  await nest(page, 'bulletList', 'l');
+  await expect(tables.list).toBeVisible();
+  await steady(880, ['first', 'quote', 'list'], ['quote', 'list']);
+  await steady(1000, ['first', 'quote', 'list'], ['quote']);
+});
+
 test('a Viewer’s view of a table keeps no room for a toolbar', async ({ page, browser }) => {
   test.slow();
   await enter(page);
