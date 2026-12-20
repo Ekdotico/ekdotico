@@ -32,7 +32,19 @@
 // change of the view, which writes it again; a change that arrives in that moment is put back from it by the
 // binding. This plugin follows it only where `like` holds against the cursor the undo left; otherwise the
 // binding's answer stands.
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+//
+// A gap cursor (beside a table, an image or an entry of the footnotes, where no text is) the binding reads as
+// one position, the start of the document or the place before the block after it, but puts back only as text: the
+// next text after it, or the image itself where the document has none. What the writer types then goes into a
+// table's first cell or another entry (tests/e2e/footnotes.spec.ts, "a writer on a gap cursor while another
+// writer types"). So the gap is put back where that position is now, through what other plugins have appended
+// since, if the editor still takes a gap there (a gap cursor, mapped, is another selection where it does not:
+// `GapCursor.valid` is not exported). That holds only for the gap the writer stood on as the change came: a gap
+// the undo saved is read with the change after the undo, wherever the writer has gone since, and is left to the
+// binding.
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import { Plugin, PluginKey, TextSelection, type Selection } from '@tiptap/pm/state';
+import { Mapping } from '@tiptap/pm/transform';
 import {
   relativePositionToAbsolutePosition,
   ySyncPluginKey,
@@ -52,11 +64,23 @@ function standing(doc: Y.Doc, root: Y.XmlFragment, position: Y.RelativePosition)
   return type === root;
 }
 
+/** A gap in a node that holds nothing, such as a list of footnotes emptied and kept: nothing is drawn there. */
+const holdsNothing = (selection: Selection) =>
+  selection instanceof GapCursor && selection.$head.parent.childCount === 0;
+
 export const KEPT_CURSOR = new PluginKey('keptCursor');
 
-export const keptCursor = () =>
-  new Plugin({
+export const keptCursor = () => {
+  // The gap this editor's plugin put back in the dispatch under way, and the binding's answer it took the place
+  // of: read in the plugin's later round of the same dispatch, and forgotten once the dispatch is done.
+  let held: { gap: Selection; answer: Selection } | null = null;
+  return new Plugin({
     key: KEPT_CURSOR,
+    view: () => ({
+      update: () => {
+        held = null;
+      },
+    }),
     appendTransaction: (transactions, before, state) => {
       // The binding's change for what arrived or an undo (`_typeChanged`), which alone says whether it is an undo:
       // its whole making again on its own (`_forceRerender`) puts no cursor back from the shared document.
@@ -64,11 +88,45 @@ export const keptCursor = () =>
         const meta = each.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: unknown } | undefined;
         return each.docChanged && typeof meta?.isUndoRedoOperation === 'boolean';
       });
-      if (at < 0 || !(state.selection instanceof TextSelection)) return null;
+      if (at < 0) {
+        // A later round of the same change: what the plugins after this one appended to it, the repair of the
+        // footnotes among them, can empty the place of a gap put back, which the gap, mapped, keeps. Then the
+        // binding's answer stands, mapped through them as well.
+        const kept = held;
+        held = null;
+        if (kept?.gap !== before.selection || !holdsNothing(state.selection)) return null;
+        const appended = new Mapping(transactions.flatMap((each) => each.mapping.maps));
+        return state.tr.setSelection(kept.answer.map(state.doc, appended));
+      }
       const { binding } = ySyncPluginKey.getState(state) as { binding: ProsemirrorBinding | null };
       // Still the positions the binding put the cursor back from: it forgets them once the change is done.
       const read = binding?.beforeTransactionSelection;
-      if (!binding || !read || read.type !== 'text' || !read.anchor || !read.head) return null;
+      if (!binding || !read?.anchor) return null;
+      if (read.type === 'gapcursor') {
+        // Only the gap the writer stood on as the change came, and not one an undo saved, read one change late.
+        if (!(before.selection instanceof GapCursor) || before.selection.head !== read.absAnchor) return null;
+        // A gap's position names the block after it, or the end of its parent. Where that block is deleted it can
+        // still resolve, to where the block stood in its parent, while the undo manager keeps the block or until
+        // it is collected. What keeps that safe is the gap's own check below: in this schema the document takes a
+        // gap only at its start, and a parent that holds nothing is refused.
+        const placed = relativePositionToAbsolutePosition(
+          binding.doc,
+          binding.type,
+          read.anchor,
+          binding.mapping,
+        );
+        const made = transactions[at]!.doc;
+        if (placed === null || placed > made.content.size) return null;
+        // A gap cursor asks of its own place, when it is mapped, whether that is still a gap, and is another
+        // selection where it is not: then the binding's answer stands. The mapping through transactions appended
+        // after the binding's is for a plugin that appends and is ordered before this one; none is today.
+        const later = new Mapping(transactions.slice(at + 1).flatMap((each) => each.mapping.maps));
+        const gap = new GapCursor(made.resolve(placed)).map(state.doc, later);
+        if (!(gap instanceof GapCursor) || holdsNothing(gap) || gap.eq(state.selection)) return null;
+        held = { gap, answer: state.selection };
+        return state.tr.setSelection(gap);
+      }
+      if (!(state.selection instanceof TextSelection) || read.type !== 'text' || !read.head) return null;
       if (![read.anchor, read.head].every((each) => standing(binding.doc, binding.type, each))) return null;
       // Places in the text the binding made, and then through what other plugins have appended to it since.
       const placed = [read.anchor, read.head].map((each) =>
@@ -91,3 +149,4 @@ export const keptCursor = () =>
       return state.tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head)));
     },
   });
+};
