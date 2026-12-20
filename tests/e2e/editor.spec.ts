@@ -1585,6 +1585,9 @@ test('the Markdown input of the requirement converts as it is typed, and nothing
   // A caption is plain text (FR-ED-09, Build phases): it takes no mark, and keeps its signs.
   await placeAtEnd(plain.last());
   await paste(page, '<table><tbody><tr><td>Cell</td></tr></tbody></table>');
+  // The paste leaves the cursor below the table, and an empty caption is drawn only while its table holds the
+  // cursor (slice A4, `data-caption-empty`; /4 hides it alike): a writer goes into the table, and there it is.
+  await place(doc.getByRole('cell', { name: 'Cell', exact: true }));
   await place(doc.locator('figcaption'));
   await page.keyboard.type('**kept** *as* ~~it~~ `was`');
   await expect(doc.locator('figcaption')).toHaveText('**kept** *as* ~~it~~ `was`');
