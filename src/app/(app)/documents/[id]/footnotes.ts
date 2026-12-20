@@ -673,6 +673,21 @@ function inlineOnly(slice: Slice): Slice {
   return new Slice(Fragment.fromArray(out), 0, 0);
 }
 
+/**
+ * Whether `inlineOnly` leaves out more of a slice than the blocks around its words: a marker, an entry, a table,
+ * an image, a list. Such a slice dragged into an entry cannot be put down whole, so nothing of it may be taken.
+ */
+function strips(slice: Slice): boolean {
+  let left = false;
+  slice.content.descendants((node) => {
+    if (left || node.isText || node.type.name === 'hardBreak') return false;
+    if (node.isTextblock && node.type.name !== ENTRY) return true;
+    left = true;
+    return false;
+  });
+  return left;
+}
+
 /** The entries' words in what a slice holds a marker of, by the identifier the marker holds. */
 function wordsFor(slice: { content: Fragment }, view: EditorView, from: Map<string, Fragment>) {
   slice.content.descendants((node) => {
@@ -802,7 +817,8 @@ export const Footnotes = Extension.create({
           // the list takes no text, and it went nowhere in Chromium. It goes as a letter does.
           handleDOMEvents: {
             beforeinput: (view, event) => {
-              if (event.inputType !== 'insertText' || !event.data || !intoEntry(view)) return false;
+              if (!view.editable || event.inputType !== 'insertText' || !event.data || !intoEntry(view))
+                return false;
               event.preventDefault();
               view.dispatch(view.state.tr.insertText(event.data).scrollIntoView());
               return true;
@@ -819,8 +835,10 @@ export const Footnotes = Extension.create({
             // Dropped on what is dragged, which may hold the entry: the editor's own way, which drops nothing.
             if (moved && into >= selection.from && into <= selection.to) return false;
             // Nothing an entry holds, such as an image: nothing is dropped, and nothing is taken from where it was.
+            // Nor where what is dragged holds more than its words (a marker, a table): taking it from where it was
+            // would delete what is not put down here, and a marker taken deletes its footnote (B, M-2).
             const words = inlineOnly(slice);
-            if (words.size === 0) return true;
+            if (words.size === 0 || (moved && strips(slice))) return true;
             if (moved) tr.deleteSelection();
             const place = tr.mapping.map(into);
             const size = tr.doc.content.size;

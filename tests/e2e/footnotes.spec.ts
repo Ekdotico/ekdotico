@@ -2459,3 +2459,82 @@ test('a table or two paragraphs copied and pasted on a gap beside an entry, or i
     }
   }
 });
+
+// Dragged into an entry, words that hold a marker cannot go in whole: nothing is dropped and nothing is taken. Taking
+// them deleted the marker, and the repair its footnote (the review of #206, M-2). Plain words move.
+test('a drag into an entry: words that hold a marker take nothing, plain words move', async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    { type: 'paragraph', content: [words('Line 1')] },
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  const markers = async () => (await documentOf(page)).split('"footnoteReference"').length - 1;
+  /**
+   * Selects from..to by the editor and drags it, from its first letters to between "B" and "b", by the browser's drag
+   * events: the editor takes the dragged selection at `dragstart` and moves it at `drop`. A drag by the pointer does
+   * not start in either browser under Playwright, for plain words as for any.
+   */
+  const drag = (from: number, to: number) =>
+    page.evaluate(
+      ({ from, to }) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as {
+          editor: {
+            commands: { setTextSelection(range: { from: number; to: number }): boolean };
+            state: { doc: { descendants(visit: (node: { text?: string }, pos: number) => void): void } };
+            view: { focus(): void; coordsAtPos(pos: number): { left: number; top: number; bottom: number } };
+          };
+        };
+        view.editor.view.focus();
+        view.editor.commands.setTextSelection({ from, to });
+        let bb = 0;
+        view.editor.state.doc.descendants((node, pos) => {
+          if (node.text === 'Bb') bb = pos + 1;
+        });
+        const point = (pos: number, x = 0) => {
+          const at = view.editor.view.coordsAtPos(pos);
+          return { clientX: at.left + x, clientY: (at.top + at.bottom) / 2 };
+        };
+        const [start, end] = [point(from + 1, 2), point(bb)];
+        const data = new DataTransfer();
+        const fire = (type: string, at: { clientX: number; clientY: number }) =>
+          document
+            .elementFromPoint(at.clientX, at.clientY)!
+            .dispatchEvent(
+              new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+            );
+        fire('dragstart', start);
+        fire('dragover', end);
+        fire('drop', end);
+        fire('dragend', end);
+      },
+      { from, to },
+    );
+  await page.evaluate((content) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { setContent(content: unknown): boolean } };
+    };
+    view.editor.commands.setContent({ type: 'doc', content });
+  }, body);
+  // "One [a] t": the words before marker A, A itself, and the first letter after it.
+  await drag(1, 8);
+  expect(blocksOf(await documentOf(page))).toBe('One  two  three | Line 1 | {Aa / Bb}');
+  expect(await markers()).toBe(2);
+  // " three", plain words: they leave the paragraph and go into the entry, and both footnotes stand.
+  await drag(12, 18);
+  await expect
+    .poll(async () => blocksOf(await documentOf(page)))
+    .toBe('One  two  | Line 1 | {Aa / B threeb}');
+  expect(await markers()).toBe(2);
+});
