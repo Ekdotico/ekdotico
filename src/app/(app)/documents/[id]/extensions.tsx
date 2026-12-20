@@ -683,9 +683,13 @@ export const COLUMN_WIDTH_LEAST = 48;
  * ponytail: 3em is read from the table's font size when the table changes or enters the page, so a text size changed
  * later is caught at the table's next change; a watch on the font size if that ever matters.
  */
+/** Each table's view by its wrapper, for a drag that draws the table itself to give it back its least width. */
+const TABLE_VIEWS = new WeakMap<HTMLElement, FlooredTableView>();
+
 export class FlooredTableView extends TableView {
   constructor(...args: ConstructorParameters<typeof TableView>) {
     super(...args);
+    TABLE_VIEWS.set(this.dom, this);
     this.floor();
   }
 
@@ -695,19 +699,25 @@ export class FlooredTableView extends TableView {
     return true;
   }
 
-  private floor() {
-    if (!this.table.style.minWidth) return;
+  floor() {
     let given = 0;
     let open = 0;
+    let col = this.colgroup.firstElementChild as HTMLElement | null;
     this.node.firstChild?.forEach((cell) => {
       const widths = cell.attrs.colwidth as (number | null)[] | null;
       for (let j = 0; j < (cell.attrs.colspan as number); j += 1) {
         const width = widths?.[j];
         if (width) given += width;
-        else open += 1;
+        else {
+          open += 1;
+          // The library gives a column that loses its width a least width and leaves the width it had: an undo, an
+          // emptied Size field or another writer's change took it away and it was still drawn (reviewer A, C1).
+          col?.style.removeProperty('width');
+        }
+        col = col?.nextElementSibling as HTMLElement | null;
       }
     });
-    if (!given || !open) return;
+    if (!this.table.style.minWidth || !given || !open) return;
     // Not yet in the page, the table has no font size: again once it is.
     if (!this.table.isConnected) {
       requestAnimationFrame(() => this.table.isConnected && this.floor());
@@ -1234,7 +1244,12 @@ function bordersDragged(): Plugin {
         const tr = view.state.tr.setMeta(columnResizingPluginKey, { setHandle: pos ?? -1 });
         if (write && pos !== null && view.editable) columnDragged(tr, pos, startWidth, width);
         view.dispatch(tr);
-        if (pos !== null) draw(pos);
+        if (pos === null) return;
+        // As the document has it; then the table's least width as its view writes it, which the library's drawing
+        // replaces with its own.
+        draw(pos);
+        const wrap = (element.closest('table') as HTMLElement | null)?.parentElement;
+        if (wrap) TABLE_VIEWS.get(wrap)?.floor();
       },
     });
     return true;

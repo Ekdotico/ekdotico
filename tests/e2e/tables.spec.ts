@@ -83,6 +83,15 @@ async function along(page: Page, control: Locator) {
     await expect(control).toBeFocused({ timeout: 100 });
   }).toPass({ intervals: [20, 50] });
 }
+/** Some words of a line chosen by a press and a drag over them: a double press does not choose a word in WebKit here. */
+async function pressOver(page: Page, line: Locator) {
+  const box = (await line.boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + Math.min(60, box.width - 2), box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+}
+
 async function place(block: Locator) {
   await block.click();
   await expect.poll(() => held(block)).toBe(true);
@@ -337,7 +346,7 @@ test('Alt+F10 after a press shows the focus ring at once, at the formatting tool
     expect(await control.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
   };
   await fresh();
-  await doc.getByText('Before the table.').dblclick();
+  await pressOver(page, doc.getByText('Before the table.'));
   await expect(formatting(page)).toBeVisible();
   await page.keyboard.press('Alt+F10');
   await ringed(formatting(page).getByRole('button', { name: 'Bold' }));
@@ -376,7 +385,7 @@ test('printed with the cursor in a table, the page draws none of the controls ov
     ),
   );
   await expect(toolbar(page)).toHaveCount(0);
-  await text(page).getByText('Before the table.').dblclick();
+  await pressOver(page, text(page).getByText('Before the table.'));
   await expect(formatting(page)).toBeVisible();
   expect((await drawn())[2]).toBe(true);
   await page.emulateMedia({ media: 'print' });
@@ -689,6 +698,99 @@ test('two writers set the same table at once, and each one’s undo takes back o
     }
   } finally {
     await context.close();
+  }
+});
+
+test('a column’s width taken away is drawn away, by undo and by the emptied field, for both writers, and back by redo', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await withTable(page);
+  const { context, other } = await secondBrowser(browser, page, person);
+  try {
+    // Each column open: drawn at the width the table shares out (reviewer A of slice A4, C1).
+    const open = (await cell(page, 'a2').boundingBox())!.width;
+    const drawn = (each: Page) =>
+      cell(each, 'a2').evaluate((element) => element.getBoundingClientRect().width);
+    const width = async (each: Page) => expect.poll(() => drawn(each));
+    const both = async (expected: number) => {
+      for (const each of [page, other]) await (await width(each)).toBeCloseTo(expected, 0);
+    };
+    // Set by a drag of its edge, then taken away by undo: drawn open again, here and at the other writer's, whose
+    // page has it by a replacement of the whole document.
+    await place(cell(page, 'a1'));
+    const column = (await cell(page, 'a2').boundingBox())!;
+    await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const set = ((await settings(page)).cells.a2!.colwidth as number[])[0]!;
+    await both(set);
+    await place(cell(page, 'b1'));
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await settings(page)).cells.a2!.colwidth).toBeNull();
+    await both(open);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(async () => (await settings(page)).cells.a2!.colwidth).toEqual([set]);
+    await both(set);
+    // Taken away by the Size field left empty ("Leave it empty to share the table's width").
+    await place(cell(page, 'a1'));
+    await tool(page, 'Size').click();
+    await expect(sizeDialog(page).getByLabel('Column width')).toHaveValue(String(set));
+    await sizeDialog(page).getByLabel('Column width').fill('');
+    await sizeDialog(page).getByRole('button', { name: 'Save' }).click();
+    await expect(sizeDialog(page)).toHaveCount(0);
+    await expect.poll(async () => (await settings(page)).cells.a2!.colwidth).toBeNull();
+    await both(open);
+    // No column of either page keeps a width the document does not give it.
+    for (const each of [page, other])
+      expect(
+        await text(each)
+          .locator('col')
+          .evaluateAll((cols) => cols.map((col) => col.style.width)),
+      ).toEqual(['', '', '']);
+  } finally {
+    await context.close();
+  }
+});
+
+test('where the toolbar does not fit beside the Table menu, it stands under it, over no text, and the room goes with it', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  const figure = doc.locator('figure').first();
+  const menu = figure.locator(':scope > [data-block-controls]').getByRole('button', { name: 'Table' });
+  // A phone (reviewer A of slice A4: at 390px it fell back over the two lines above), and the band from 760px where
+  // the whole row is wider than the room beside the menu.
+  for (const width of [390, 780]) {
+    await page.setViewportSize({ width, height: 800 });
+    await place(doc.getByText('Before the table.'));
+    await expect(toolbar(page)).toHaveCount(0);
+    const atRest = (await figure.locator('table').boundingBox())!.y;
+    await place(cell(page, 'b2'));
+    await expect(toolbar(page)).toBeVisible();
+    await toolbar(page).evaluate((element) =>
+      Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
+    const [row, controls, above, grid] = await Promise.all([
+      toolbar(page).boundingBox(),
+      menu.boundingBox(),
+      doc.getByText('Before the table.').boundingBox(),
+      figure.locator('table').boundingBox(),
+    ]);
+    expect(row!.y).toBeGreaterThanOrEqual(controls!.y + controls!.height);
+    expect(row!.y).toBeGreaterThanOrEqual(above!.y + above!.height);
+    expect(row!.y + row!.height).toBeLessThanOrEqual(grid!.y);
+    // The table stood lower by the room while it had the cursor, and is back where it was without it.
+    expect(grid!.y - atRest).toBeGreaterThan(row!.height);
+    await place(doc.getByText('Before the table.'));
+    await expect(toolbar(page)).toHaveCount(0);
+    await expect.poll(async () => (await figure.locator('table').boundingBox())!.y).toBeCloseTo(atRest, 0);
   }
 });
 

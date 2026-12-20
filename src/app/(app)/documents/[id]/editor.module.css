@@ -432,6 +432,14 @@
   margin-block: var(--sp-2);
 }
 
+/* The table's toolbar where it does not fit beside the Table menu (a phone's width): it stands under the menu, and
+   the current table's row of controls makes room for it while it shows, so that it covers no text. The room is the
+   toolbar's height and its gap, which table-toolbar.tsx reads and sets on the surface. */
+.surface:has(.toolbar[data-under]) :global([data-table-current]) > .controls,
+.surface:has(.toolbar[data-under]) :global([data-table-current]) > * > .controls {
+  padding-block-end: var(--table-toolbar-room, 0px);
+}
+
 /* The code of a code block is never what the browser holds the page to while
    the layout changes. Its colours are redrawn as it is scrolled (D193,
    code-colours.ts), which replaces the text the reader is looking at; a

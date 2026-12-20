@@ -284,7 +284,7 @@ export const TableToolbar = memo(function TableToolbar({
   const [inText, setInText] = useState(editor.isFocused);
   const [inRow, setInRow] = useState(false);
   const [sizing, setSizing] = useState(0);
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; under: boolean } | null>(null);
 
   const table = useEditorState({
     editor,
@@ -332,9 +332,11 @@ export const TableToolbar = memo(function TableToolbar({
   if (!table && open) setSizing(0);
 
   // In the row of the block's own controls, after the Table menu, where it has the room: it covers no text there,
-  // as /4's, which stands in the gap above its table, covers none. Where it has not, on the block's top edge, over
-  // that row and at the table's start, inside the surface. Again when the table, the surface (a block above may
-  // move it) or the toolbar changes size, when the table moves in the document, and when the window changes size.
+  // as /4's, which stands in the gap above its table, covers none. Where it has not (a phone's width), under that
+  // row at the table's start, in room the row makes for it while it shows (`data-under`, editor.module.css): it
+  // covers no text and no control there, and the table stands lower by the toolbar's height while it has the
+  // cursor. Again when the table, the surface (a block above may move it) or the toolbar changes size, when the
+  // table moves in the document, and when the window changes size.
   useLayoutEffect(() => {
     if (!shown || !table) return;
     const own = editor.view.nodeDOM(table.pos);
@@ -349,7 +351,10 @@ export const TableToolbar = memo(function TableToolbar({
       const controls = own.querySelector('[data-block-controls]');
       const menu = controls?.querySelector('button')?.getBoundingClientRect();
       const lane = controls?.getBoundingClientRect();
-      let next: { top: number; left: number };
+      const start = (element.parentElement ?? element).getBoundingClientRect().left;
+      const room = box.width - row.offsetWidth;
+      const left = Math.max(0, Math.min(start - box.left, room));
+      let next: { top: number; left: number; under: boolean };
       if (
         menu &&
         lane &&
@@ -361,14 +366,18 @@ export const TableToolbar = memo(function TableToolbar({
         next = {
           top: lane.top - box.top + (lane.height + row.offsetHeight) / 2 + gap,
           left: menu.right + gap - box.left,
+          under: false,
         };
+      } else if (menu) {
+        // Under the menu, a gap below it; the row's room is the toolbar's height and that gap, read from here.
+        surface.current?.style.setProperty('--table-toolbar-room', `${row.offsetHeight + gap}px`);
+        next = { top: menu.bottom - box.top + gap + row.offsetHeight + gap, left, under: true };
       } else {
-        const drawn = own.getBoundingClientRect();
-        const start = (element.parentElement ?? element).getBoundingClientRect().left;
-        const room = box.width - row.offsetWidth;
-        next = { top: drawn.top - box.top, left: Math.max(0, Math.min(start - box.left, room)) };
+        next = { top: own.getBoundingClientRect().top - box.top, left, under: false };
       }
-      setPlace((last) => (last?.top === next.top && last.left === next.left ? last : next));
+      setPlace((last) =>
+        last?.top === next.top && last.left === next.left && last.under === next.under ? last : next,
+      );
     };
     put();
     // The surface's size stands for the blocks above: one that grows or shrinks resizes it, and a change that moves
@@ -420,6 +429,7 @@ export const TableToolbar = memo(function TableToolbar({
           ref={rowRef}
           className={styles.toolbar}
           style={place ? { top: place.top, left: place.left } : { visibility: 'hidden' }}
+          data-under={place?.under ? '' : undefined}
           // Alt+F10 comes here from a cell of this table (./editor.tsx). From its caption it goes, as before, to the
           // menu of the block that offers something there, which may be the table round it.
           data-from-cell={table.allowed ? '' : undefined}
