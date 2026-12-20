@@ -12,8 +12,10 @@ import {
   BORDER_ACTIONS,
   RESIZE_HINTS,
   TABLE_ACTIONS,
+  columnDragged,
   extensions,
   resizeHintOf,
+  rowDragged,
   tableActionsAllowed,
   tableBlockAround,
   tableStates,
@@ -136,13 +138,16 @@ describe('the frame and the line style', () => {
     expect([first!.attrs.lineStyle, second!.attrs.lineStyle]).toEqual([null, 'dotted']);
   });
 
-  it('are refused outside a table, and a value outside the list is stored as the default', () => {
+  it('are refused outside a table, and a value outside the lists is refused, a frame already set kept', () => {
     const t = made(grid());
     t.put('before');
     expect(t.editor.commands.setTableLines({ frame: 'top' })).toBe(false);
     t.put('a1');
-    t.editor.commands.setTableLines({ frame: 'sideways' as never });
-    expect(nodes(t.editor.state.doc, 'tableBlock')[0]!.attrs.frame).toBeNull();
+    t.editor.commands.setTableLines({ frame: 'top', lineStyle: 'dashed' });
+    expect(t.editor.commands.setTableLines({ frame: 'sideways' as never })).toBe(false);
+    expect(t.editor.commands.setTableLines({ lineStyle: 'wavy' as never })).toBe(false);
+    expect(nodes(t.editor.state.doc, 'tableBlock')[0]!.attrs).toEqual({ frame: 'top', lineStyle: 'dashed' });
+    expect(t.transactions).toBe(1);
   });
 });
 
@@ -172,10 +177,25 @@ describe('the borders of the chosen cells', () => {
     expect(['a1', 'b1', 'a2', 'b2'].map(sides)).toEqual(['trbl', 'trbl', 'trbl', 'trbl']);
   });
 
-  it('are refused where the cursor is in no cell', () => {
+  it('keep each cell’s own sides under an outline, written in the order the rules keep (top, right, bottom, left)', () => {
+    // a1 has the two sides inside the choice, b2 its left: the outline adds the sides that face out.
+    const t = made(
+      block([tr(td('a1', { borders: 'rb' }), td('b1')), tr(td('a2'), td('b2', { borders: 'l' }))]),
+    );
+    t.choose('a1', 'b2');
+    t.editor.commands.setCellBorders('outside');
+    const sides = (words: string) => cell(t.editor.state.doc, words).attrs.borders;
+    expect(['a1', 'b1', 'a2', 'b2'].map(sides)).toEqual(['trbl', 'tr', 'bl', 'rbl']);
+  });
+
+  it('are refused where the cursor is in no cell, and for an action not in the list', () => {
     const t = made(grid('Results'));
     t.put('Results');
     expect(t.editor.commands.setCellBorders('all')).toBe(false);
+    t.put('b2');
+    expect(t.editor.commands.setCellBorders('sideways' as never)).toBe(false);
+    expect(cell(t.editor.state.doc, 'b2').attrs.borders).toBeNull();
+    expect(t.transactions).toBe(0);
   });
 });
 
@@ -233,6 +253,92 @@ describe('the height of a row and the width of a column', () => {
     expect(t.transactions).toBe(1);
     expect(cell(t.editor.state.doc, 'b2').attrs.colwidth).toEqual([96]);
     expect(nodes(t.editor.state.doc, 'tableRow')[1]!.attrs.height).toBe(48);
+  });
+});
+
+describe('the end of a drag of an edge', () => {
+  /** Ends a drag, as the drag does, and gives back the document after it and the number of changes. */
+  const end = (t: ReturnType<typeof made>, written: (tr: Transaction) => Transaction) => {
+    const tr = written(t.editor.state.tr);
+    if (tr.docChanged) t.editor.view.dispatch(tr);
+    return t.editor.state.doc;
+  };
+  const rowPos = (t: ReturnType<typeof made>, words: string) => {
+    const $text = t.editor.state.doc.resolve(t.at(words));
+    return $text.before($text.depth - 2);
+  };
+
+  it('of a row writes the height reached, in whole pixels and within the bounds, on that row', () => {
+    const t = made(grid());
+    const heights = () => nodes(t.editor.state.doc, 'tableRow').map((row) => row.attrs.height);
+    end(t, (tr) => rowDragged(tr, rowPos(t, 'b2'), 40, 70.6));
+    expect(heights()).toEqual([null, 71, null]);
+    end(t, (tr) => rowDragged(tr, rowPos(t, 'b2'), 71, 2500));
+    expect(heights()).toEqual([null, 2000, null]);
+    end(t, (tr) => rowDragged(tr, rowPos(t, 'b2'), 2000, 3));
+    expect(heights()).toEqual([null, 20, null]);
+    expect(t.transactions).toBe(3);
+  });
+
+  it('of a row writes nothing where it ends where it began, the row drawn but no height of its own', () => {
+    const t = made(grid());
+    end(t, (tr) => rowDragged(tr, rowPos(t, 'b2'), 40, 40.4));
+    expect(nodes(t.editor.state.doc, 'tableRow').map((row) => row.attrs.height)).toEqual([null, null, null]);
+    expect(t.transactions).toBe(0);
+  });
+
+  it.each([
+    ['past the most', 2500, [2000]],
+    ['at a fraction of a pixel', 150.5, [151]],
+    ['below the least', 10, [48]],
+  ])('of a column writes a width the rules keep, %s', (_case, reached, written) => {
+    const t = made(grid());
+    end(t, (tr) => columnDragged(tr, t.cellAt('b1'), 120, reached));
+    const widths = nodes(t.editor.state.doc, 'tableCell').map((each) => each.attrs.colwidth);
+    expect(widths).toEqual([null, written, null, null, written, null, null, written, null]);
+  });
+
+  it('of a column keeps a width already set where it ends at a fraction, and writes a new one', () => {
+    const t = made(grid());
+    t.put('b1');
+    t.editor.commands.setColumnWidth(300);
+    end(t, (tr) => columnDragged(tr, t.cellAt('b2'), 300, 150.5));
+    expect(['b1', 'b2', 'b3'].map((words) => cell(t.editor.state.doc, words).attrs.colwidth)).toEqual([
+      [151],
+      [151],
+      [151],
+    ]);
+  });
+
+  it('of a column at a cell that spans two, with no widths and an odd width drawn, sets its last column alone', () => {
+    const t = made(block([tr(td('wide', { colspan: 2 }), td('c1')), tr(td('a2'), td('b2'), td('c2'))]));
+    // Drawn 201 pixels wide: the library takes half of it, 100.5, for the column at the edge.
+    end(t, (tr) => columnDragged(tr, t.cellAt('wide'), 100.5, 160.5));
+    expect(cell(t.editor.state.doc, 'wide').attrs.colwidth).toEqual([0, 161]);
+    expect(cell(t.editor.state.doc, 'b2').attrs.colwidth).toEqual([161]);
+    expect(cell(t.editor.state.doc, 'a2').attrs.colwidth).toBeNull();
+    expect(cell(t.editor.state.doc, 'c1').attrs.colwidth).toBeNull();
+  });
+
+  it('of a column writes nothing where it ends where it began, or at a place that is no cell', () => {
+    const t = made(grid());
+    end(t, (tr) => columnDragged(tr, t.cellAt('b1'), 100.5, 100.7));
+    end(t, (tr) => columnDragged(tr, t.at('b1'), 100, 200));
+    expect(nodes(t.editor.state.doc, 'tableCell').every((each) => each.attrs.colwidth === null)).toBe(true);
+    expect(t.transactions).toBe(0);
+  });
+
+  it('is the app’s own: its plugin stands before prosemirror-tables’ column drag, which never gets the press', () => {
+    // prosemirror-tables writes a width only at the end of its own drag, which starts only from its `mousedown`;
+    // ProseMirror offers a press to each plugin in turn and stops at the first that takes it, and the app's drag
+    // takes every press on a column's border (extensions.tsx, `bordersDragged`).
+    const t = made(grid());
+    const keys = t.editor.extensionManager.plugins.map(
+      (plugin) => (plugin as unknown as { key: string }).key,
+    );
+    expect(keys).toContain('tableColumnResizing$');
+    expect(keys.indexOf('rowResizing$')).toBeGreaterThan(-1);
+    expect(keys.indexOf('rowResizing$')).toBeLessThan(keys.indexOf('tableColumnResizing$'));
   });
 });
 

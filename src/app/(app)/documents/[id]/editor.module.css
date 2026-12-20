@@ -394,8 +394,8 @@
   }
 }
 
-/* Beside the pointer over a border of a table that can be dragged, and while a row is dragged (./extensions.tsx,
-   `rowResizing`): /4's hint, in the colours of Domico's tooltip. The script places it; it takes no pointer and is
+/* Beside the pointer over a border of a table that can be dragged, and while one is dragged (./extensions.tsx,
+   `bordersDragged`): /4's hint, in the colours of Domico's tooltip. The script places it; it takes no pointer and is
    hidden from a screen reader. */
 .resizeHint {
   position: fixed;

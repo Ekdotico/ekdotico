@@ -409,6 +409,177 @@ test('the edge of a row and of a column can be dragged, and say so beside the po
   expect(width[0]).toBeGreaterThanOrEqual(Math.round(column.width) + 50);
 });
 
+test('a drag of a row’s or a column’s edge outlasts a change from the other writer, and the next drag works', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await withTable(page);
+  const { context, other } = await secondBrowser(browser, page, person);
+  const thrown: string[] = [];
+  page.on('pageerror', (error) => thrown.push(error.message));
+  try {
+    const doc = text(page);
+    await place(cell(page, 'a1'));
+    await place(other.getByText('Before the table.'));
+    await other.keyboard.press('End');
+    // Each change of the other writer arrives as one replace of the whole document (the binding's way).
+    let letters = 0;
+    const arrives = async () => {
+      letters += 1;
+      await other.keyboard.type('x');
+      await expect(page.getByText(`Before the table.${'x'.repeat(letters)}`)).toBeVisible();
+    };
+
+    // A row, dragged down by 40 while a letter arrives: its height is written, on that row.
+    const row = (await cell(page, 'a1').boundingBox())!;
+    await page.mouse.move(row.x + row.width / 2, row.y + row.height - 2);
+    await expect(doc.locator('tr[data-row-resize]')).toHaveCount(1);
+    await page.mouse.down();
+    await page.mouse.move(row.x + row.width / 2, row.y + row.height + 20, { steps: 3 });
+    await arrives();
+    await page.mouse.move(row.x + row.width / 2, row.y + row.height + 40, { steps: 3 });
+    await page.mouse.up();
+    await expect(doc).not.toHaveAttribute('data-row-resizing');
+    await expect
+      .poll(async () => (await settings(page)).heights[0])
+      .toBeGreaterThanOrEqual(Math.round(row.height) + 35);
+
+    // A column, dragged wider by 60 while a letter arrives: its width is written, and nothing is thrown.
+    for (const round of [1, 2]) {
+      const column = (await cell(page, 'a2').boundingBox())!;
+      await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
+      await expect(doc.locator('.column-resize-handle')).toHaveCount(3);
+      await page.mouse.down();
+      await page.mouse.move(column.x + column.width + 30, column.y + column.height / 2, { steps: 3 });
+      await arrives();
+      await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 3 });
+      await page.mouse.up();
+      // 62 pixels from where the press was, 2 inside the edge; the second round shows the first left no drag behind.
+      await expect
+        .poll(async () => ((await settings(page)).cells.a2!.colwidth as number[] | null)?.[0] ?? 0, {
+          message: `round ${round}`,
+        })
+        .toBeGreaterThanOrEqual(Math.round(column.width) + 57);
+      expect(((await settings(page)).cells.a2!.colwidth as number[])[0]).toBeLessThanOrEqual(
+        Math.round(column.width) + 67,
+      );
+    }
+    for (const each of [page, other]) {
+      await expect
+        .poll(async () => (await settings(each)).cells.a3!.colwidth)
+        .toEqual((await settings(page)).cells.a2!.colwidth);
+    }
+    expect(thrown).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a drag ends with nothing written by Escape, a lost button, the window’s blur or a cancelled pointer', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  await place(cell(page, 'a1'));
+  const nothing = { heights: [null, null, null], a2: null };
+  const written = async () => {
+    const now = await settings(page);
+    return { heights: now.heights, a2: now.cells.a2!.colwidth };
+  };
+  // Each way of giving a drag up, after a row's edge has been taken 40 pixels down.
+  const endings: [string, () => Promise<unknown>][] = [
+    ['Escape', () => page.keyboard.press('Escape')],
+    [
+      'a lost button',
+      () => page.evaluate(() => window.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))),
+    ],
+    ['the window’s blur', () => page.evaluate(() => window.dispatchEvent(new Event('blur')))],
+    [
+      'a cancelled pointer',
+      () => page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel'))),
+    ],
+  ];
+  for (const [ending, give] of endings) {
+    const row = (await cell(page, 'a1').boundingBox())!;
+    await page.mouse.move(row.x + row.width / 2, row.y + row.height - 2);
+    await expect(doc.locator('tr[data-row-resize]')).toHaveCount(1);
+    await page.mouse.down();
+    await page.mouse.move(row.x + row.width / 2, row.y + row.height + 40, { steps: 3 });
+    await expect(doc, ending).toHaveAttribute('data-row-resizing');
+    await give();
+    await expect(doc, ending).not.toHaveAttribute('data-row-resizing');
+    await expect(page.getByText(/^\d+ px$/), ending).toHaveCount(0);
+    await page.mouse.up();
+    expect(await written(), ending).toEqual(nothing);
+  }
+  // A column's, given up by Escape: nothing written, and the column drawn as it was.
+  const column = (await cell(page, 'a2').boundingBox())!;
+  await page.mouse.move(column.x + column.width - 2, column.y + column.height / 2);
+  await expect(doc.locator('.column-resize-handle')).toHaveCount(3);
+  await page.mouse.down();
+  await page.mouse.move(column.x + column.width + 60, column.y + column.height / 2, { steps: 3 });
+  await expect
+    .poll(async () => (await cell(page, 'a2').boundingBox())!.width)
+    .toBeGreaterThan(column.width + 30);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await written()).toEqual(nothing);
+  await expect.poll(async () => (await cell(page, 'a2').boundingBox())!.width).toBeCloseTo(column.width, 0);
+  // The editor gone in the middle of a drag (its page left): the window's listeners go with it, and nothing throws.
+  const thrown: string[] = [];
+  page.on('pageerror', (error) => thrown.push(error.message));
+  const row = (await cell(page, 'a1').boundingBox())!;
+  await page.mouse.move(row.x + row.width / 2, row.y + row.height - 2);
+  await page.mouse.down();
+  await page.mouse.move(row.x + row.width / 2, row.y + row.height + 40, { steps: 3 });
+  await doc.evaluate((element) => (element as unknown as { editor: { destroy(): void } }).editor.destroy());
+  await page.mouse.move(row.x + row.width / 2, row.y + row.height + 60, { steps: 3 });
+  await page.mouse.up();
+  expect(thrown).toEqual([]);
+});
+
+test('the edge of a cell that spans two columns, dragged, writes a whole width its column keeps', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await withTable(page);
+  const doc = text(page);
+  // a1 and b1 made one cell, with no widths: the column at its edge is drawn at half of it.
+  await place(cell(page, 'a1'));
+  await cell(page, 'b1').click({ modifiers: ['Shift'] });
+  await tool(page, 'Merge cells').click();
+  const wide = doc.locator('td[colspan="2"]');
+  await expect(wide).toHaveCount(1);
+  // At a window width where it is drawn an odd number of pixels wide, half of which is no whole pixel.
+  const size = page.viewportSize()!;
+  for (
+    let wider = 0;
+    (await wide.evaluate((element) => (element as HTMLElement).offsetWidth)) % 2 === 0;
+    wider += 1
+  ) {
+    expect(wider, 'a window width at which the cell is odd').toBeLessThan(8);
+    await page.setViewportSize({ width: size.width + wider + 1, height: size.height });
+  }
+  const box = (await wide.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
+  await expect(doc.locator('.column-resize-handle')).toHaveCount(3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 40, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await settings(page)).cells.b2!.colwidth).not.toBeNull();
+  const { cells } = await settings(page);
+  const width = cells.b2!.colwidth as number[];
+  expect(Number.isInteger(width[0])).toBe(true);
+  expect(cells.a1b1!.colwidth).toEqual([0, width[0]]);
+  expect(cells.b3!.colwidth).toEqual(width);
+  expect(cells.a2!.colwidth).toBeNull();
+});
+
 test('two writers set the same table at once, and each one’s undo takes back only its own', async ({
   page,
   browser,

@@ -4007,8 +4007,11 @@ describe('the settings of a table (slice A4): one place writes them', () => {
     expect(from).toBeGreaterThan(0);
     expect(to).toBeGreaterThan(from);
     const found = writes(/\b(frame|lineStyle|height|borders|colwidth)\b/);
-    // The frame and line style, the borders, the height (field and drag) and the width.
-    expect(found.length).toBe(5);
+    // The frame and line style, the borders, the height and the width: the field and the drag write a height or a
+    // width through the same line. A write inside prosemirror-tables, which no scan of this repository sees, is
+    // shut out another way: its own column drag never starts, since the app's drag stands before it and takes the
+    // press (table-settings.test.ts, "the end of a drag of an edge"; tables.spec.ts drags a column's edge).
+    expect(found.length).toBe(4);
     for (const each of found) {
       expect(each.file, each.text).toBe(file);
       expect(each.line, each.text).toBeGreaterThan(from);

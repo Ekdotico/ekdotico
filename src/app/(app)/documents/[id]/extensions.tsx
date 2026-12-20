@@ -49,7 +49,7 @@ import {
   type EditorState,
   type Transaction,
 } from '@tiptap/pm/state';
-import { TableMap, selectedRect } from '@tiptap/pm/tables';
+import { TableMap, columnResizingPluginKey, selectedRect, updateColumnsOnResize } from '@tiptap/pm/tables';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   NodeViewContent,
@@ -701,16 +701,16 @@ export function chosenRows(state: EditorState): { pos: number; node: PMNode }[] 
   return rows;
 }
 
+/** Columns of one table, from `left` up to `right`: the chosen cells' rectangle, or a dragged edge's column. */
+type Columns = { map: TableMap; table: PMNode; tableStart: number; left: number; right: number };
+
 /**
- * The widths the chosen columns would be given: each cell of those columns (one that spans several counted once),
- * with its widths after the change. Null where the selection is in no cell.
+ * The widths the columns would be given: each cell of those columns (one that spans several counted once), with its
+ * widths after the change.
  */
-function columnWidths(state: EditorState, width: number | null) {
-  const rect = chosenCells(state);
-  if (!rect) return null;
-  const { map, table, tableStart } = rect;
+function columnWidths({ map, table, tableStart, left, right }: Columns, width: number | null) {
   const changed = new Map<number, number[]>();
-  for (let column = rect.left; column < rect.right; column += 1) {
+  for (let column = left; column < right; column += 1) {
     for (let row = 0; row < map.height; row += 1) {
       const at = map.map[row * map.width + column]!;
       const cell = table.nodeAt(at);
@@ -762,6 +762,59 @@ declare module '@tiptap/core' {
 export const sizeAllowed = (given: number | null, least: number, most: number) =>
   given === null || (Number.isInteger(given) && given >= least && given <= most);
 
+/** A size a drag reaches, made one that may be stored: whole pixels, within the bounds (the rules refuse any other). */
+export const draggedSize = (given: number, least: number, most: number) =>
+  Math.min(most, Math.max(least, Math.round(given)));
+
+// The one place a row's height is written, and the one place a column's width is: by the field and by the drag alike.
+function writeRowHeight(tr: Transaction, rows: { pos: number; node: PMNode }[], height: number | null) {
+  for (const { pos, node } of rows) {
+    if (node.attrs.height !== height) tr.setNodeMarkup(pos, undefined, { ...node.attrs, height });
+  }
+  return tr;
+}
+function writeColumnWidth(tr: Transaction, cells: ReturnType<typeof columnWidths>) {
+  for (const { pos, node, colwidth } of cells) {
+    if (JSON.stringify(node.attrs.colwidth) !== JSON.stringify(colwidth)) {
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, colwidth });
+    }
+  }
+  return tr;
+}
+
+/**
+ * The end of a drag of the lower edge of the row at `pos`, from the height it was drawn at to the one it reached:
+ * that height written, made one that may be stored, unless the drag ends where it began.
+ */
+export function rowDragged(tr: Transaction, pos: number, from: number, to: number): Transaction {
+  const node = tr.doc.nodeAt(pos);
+  const height = draggedSize(to, ROW_HEIGHT_LEAST, HEIGHT_MOST);
+  if (node?.type.name !== 'tableRow' || height === draggedSize(from, ROW_HEIGHT_LEAST, HEIGHT_MOST))
+    return tr;
+  return writeRowHeight(tr, [{ pos, node }], height);
+}
+
+/**
+ * The end of a drag of the right edge of the cell at `pos` (prosemirror-tables' handle), from the width its last
+ * column was drawn at to the one it reached: that column's width written in every row, made one that may be stored,
+ * unless the drag ends where it began.
+ */
+export function columnDragged(tr: Transaction, pos: number, from: number, to: number): Transaction {
+  const cell = tr.doc.nodeAt(pos);
+  if (!cell || !['tableCell', 'tableHeader'].includes(cell.type.name)) return tr;
+  const width = draggedSize(to, COLUMN_WIDTH_LEAST, WIDTH_MOST);
+  if (width === draggedSize(from, COLUMN_WIDTH_LEAST, WIDTH_MOST)) return tr;
+  const $cell = tr.doc.resolve(pos);
+  const table = $cell.node(-1);
+  const map = TableMap.get(table);
+  const tableStart = $cell.start(-1);
+  const column = map.colCount(pos - tableStart) + (Number(cell.attrs.colspan) || 1) - 1;
+  return writeColumnWidth(
+    tr,
+    columnWidths({ map, table, tableStart, left: column, right: column + 1 }, width),
+  );
+}
+
 /**
  * The commands, the drag of a row's border, and the states of a table that Domico draws: `data-table-current` on the
  * block that holds the cursor, `data-caption-empty` on a caption with no text, and, in a document that is only read,
@@ -776,6 +829,9 @@ const TableSettings = Extension.create({
         ({ state, tr, dispatch }) => {
           const block = tableBlockAround(state);
           if (!block) return false;
+          // A value outside the lists is refused, as an out-of-range size is, and not taken as the default.
+          if (change.frame !== undefined && !TABLE_FRAMES.includes(change.frame)) return false;
+          if (change.lineStyle !== undefined && !TABLE_LINE_STYLES.includes(change.lineStyle)) return false;
           const frame = storedFrame(change.frame ?? block.node.attrs.frame);
           const lineStyle = storedLineStyle(change.lineStyle ?? block.node.attrs.lineStyle);
           if (frame === block.node.attrs.frame && lineStyle === block.node.attrs.lineStyle) return true;
@@ -786,7 +842,7 @@ const TableSettings = Extension.create({
         (action) =>
         ({ state, tr, dispatch }) => {
           const rect = chosenCells(state);
-          if (!rect) return false;
+          if (!rect || !BORDER_ACTIONS.some(([known]) => known === action)) return false;
           const { map, table, tableStart } = rect;
           for (const at of map.cellsInRect(rect)) {
             const cell = table.nodeAt(at);
@@ -817,31 +873,21 @@ const TableSettings = Extension.create({
         ({ state, tr, dispatch }) => {
           const rows = chosenRows(state);
           if (!rows.length || !sizeAllowed(height, ROW_HEIGHT_LEAST, HEIGHT_MOST)) return false;
-          for (const { pos, node } of rows) {
-            if (node.attrs.height !== height) tr.setNodeMarkup(pos, undefined, { ...node.attrs, height });
-          }
-          if (tr.docChanged) dispatch?.(tr);
+          if (writeRowHeight(tr, rows, height).docChanged) dispatch?.(tr);
           return true;
         },
       setColumnWidth:
         (width) =>
         ({ state, tr, dispatch }) => {
-          const cells = sizeAllowed(width, COLUMN_WIDTH_LEAST, WIDTH_MOST)
-            ? columnWidths(state, width)
-            : null;
-          if (!cells) return false;
-          for (const { pos, node, colwidth } of cells) {
-            if (JSON.stringify(node.attrs.colwidth) !== JSON.stringify(colwidth)) {
-              tr.setNodeMarkup(pos, undefined, { ...node.attrs, colwidth });
-            }
-          }
-          if (tr.docChanged) dispatch?.(tr);
+          const rect = chosenCells(state);
+          if (!rect || !sizeAllowed(width, COLUMN_WIDTH_LEAST, WIDTH_MOST)) return false;
+          if (writeColumnWidth(tr, columnWidths(rect, width)).docChanged) dispatch?.(tr);
           return true;
         },
     };
   },
   addProseMirrorPlugins() {
-    return [tableStates(() => this.editor.isEditable), rowResizing()];
+    return [tableStates(() => this.editor.isEditable), bordersDragged()];
   },
 });
 
@@ -956,14 +1002,19 @@ export const RESIZE_HINTS = { row: 'Drag to resize row', column: 'Drag to resize
 export const resizeHintOf = (pixels: number) => `${pixels} px`;
 
 /**
- * A row's lower border, dragged, sets the row's height (/4's `rowResizing`); and over any border that can be
- * dragged (a column's, prosemirror-tables' own `columnResizing`, or a row's), a hint beside the pointer says so.
- * The row under the pointer carries `data-row-resize` and the editor `data-row-resizing` while a drag runs, which
- * Domico draws. The height drawn during the drag is a decoration, not a change to the document; it is written once,
- * when the drag ends, as one step to undo. A drag is a pointer's: the field of the table's toolbar sets a height
- * without one (WCAG 2.5.7).
+ * A row's lower border, dragged, sets the row's height (/4's `rowResizing`); a column's right border, dragged, sets
+ * the column's width (/4's, by prosemirror-tables' `columnResizing`, which finds the border and marks it, and whose
+ * own drag this one takes the place of); and over any border that can be dragged a hint beside the pointer says so.
+ * The row under the pointer carries `data-row-resize` and the editor `data-row-resizing` while a row is dragged,
+ * which Domico draws. What a drag draws is not a change to the document: it is written once, when the button is let
+ * go, through the commands' own writing (`rowDragged`, `columnDragged`), as one step to undo. Escape, a button lost
+ * outside the window, the window's blur or a cancelled pointer end it with nothing written.
+ *
+ * The row or the cell is found again from its element at each move and after each change, since a change from the
+ * other writer arrives as one replace of the whole document, which no position outlasts; one whose element has gone
+ * ends the drag. A drag is a pointer's: the field of the table's toolbar sets a size without one (WCAG 2.5.7).
  */
-function rowResizing(): Plugin {
+function bordersDragged(): Plugin {
   let hint: HTMLElement | null = null;
   const showHint = (text: string | null, x = 0, y = 0) => {
     if (!text) {
@@ -981,21 +1032,163 @@ function rowResizing(): Plugin {
     hint.style.left = `${x + 14}px`;
     hint.style.top = `${y + 14}px`;
   };
+  // Where the row or cell of an element stands in the document now; null where it is no longer in this editor.
+  const placeOf = (view: EditorView, element: Element, types: string[]) => {
+    if (!element.isConnected || !view.dom.contains(element)) return null;
+    try {
+      const pos = view.posAtDOM(element, 0) - 1;
+      const name = view.state.doc.nodeAt(pos)?.type.name;
+      return name && types.includes(name) ? pos : null;
+    } catch {
+      return null;
+    }
+  };
+  const ROW = ['tableRow'];
+  const CELL = ['tableCell', 'tableHeader'];
   // The row whose lower border is under the pointer: its element and its place in the document.
   const rowAt = (view: EditorView, event: MouseEvent) => {
     const cell = (event.target as Element | null)?.closest?.('td, th');
     if (!cell || !view.dom.contains(cell)) return null;
     const row = cell.closest('tr');
     if (!row || Math.abs(event.clientY - cell.getBoundingClientRect().bottom) > BORDER_REACH) return null;
-    try {
-      const pos = view.posAtDOM(row, 0) - 1;
-      return view.state.doc.nodeAt(pos)?.type.name === 'tableRow' ? { row, pos } : null;
-    } catch {
-      return null;
-    }
+    const pos = placeOf(view, row, ROW);
+    return pos === null ? null : { row, pos };
   };
   type Drawn = { pos: number; height: number | null; dragging: boolean } | null;
   const key = new PluginKey<Drawn>('rowResizing');
+
+  // The drag under way: what to do after a change to the document, and how it ends.
+  let drag: { refresh: () => void; stop: (write: boolean, quietly?: boolean) => void } | null = null;
+  /** Follows the pointer until the button is let go (`ended(true)`) or the drag is given up (`ended(false)`). */
+  const follow = (
+    view: EditorView,
+    {
+      moved,
+      refresh,
+      ended,
+    }: { moved: (event: MouseEvent) => void; refresh: () => void; ended: (write: boolean) => void },
+  ) => {
+    const win = view.dom.ownerDocument.defaultView ?? window;
+    // A move with the button no longer down is a release the window did not hear.
+    const move = (event: MouseEvent) => (event.buttons & 1 ? moved(event) : stop(false));
+    const up = () => stop(true);
+    const cancel = () => stop(false);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      stop(false);
+    };
+    const stop = (write: boolean, quietly = false) => {
+      win.removeEventListener('mousemove', move);
+      win.removeEventListener('mouseup', up);
+      win.removeEventListener('keydown', escape, true);
+      win.removeEventListener('blur', cancel);
+      win.removeEventListener('pointercancel', cancel);
+      drag = null;
+      showHint(null);
+      // A view that is being destroyed is told nothing.
+      if (!quietly) ended(write);
+    };
+    win.addEventListener('mousemove', move);
+    win.addEventListener('mouseup', up);
+    win.addEventListener('keydown', escape, true);
+    win.addEventListener('blur', cancel);
+    win.addEventListener('pointercancel', cancel);
+    drag = { refresh, stop };
+  };
+
+  const dragRow = (view: EditorView, event: MouseEvent, row: HTMLTableRowElement, at: number) => {
+    const startY = event.clientY;
+    const startHeight = Math.round(row.getBoundingClientRect().height);
+    let height = startHeight;
+    const draw = (pos: number) =>
+      view.dispatch(
+        view.state.tr.setMeta(key, { pos, height, dragging: true }).setMeta('addToHistory', false),
+      );
+    draw(at);
+    follow(view, {
+      moved(moved) {
+        const pos = placeOf(view, row, ROW);
+        if (pos === null) return drag?.stop(false);
+        height = draggedSize(startHeight + moved.clientY - startY, ROW_HEIGHT_LEAST, HEIGHT_MOST);
+        draw(pos);
+        showHint(resizeHintOf(height), moved.clientX, moved.clientY);
+      },
+      refresh() {
+        const pos = placeOf(view, row, ROW);
+        if (pos === null) drag?.stop(false);
+        else if (pos !== key.getState(view.state)?.pos) draw(pos);
+      },
+      ended(write) {
+        const pos = placeOf(view, row, ROW);
+        const tr = view.state.tr.setMeta(key, null);
+        if (write && pos !== null && view.editable) rowDragged(tr, pos, startHeight, height);
+        view.dispatch(tr);
+      },
+    });
+  };
+
+  const dragColumn = (view: EditorView, event: MouseEvent, at: number) => {
+    const element = view.nodeDOM(at);
+    const node = view.state.doc.nodeAt(at);
+    if (!(element instanceof HTMLElement) || !node) return false;
+    const startX = event.clientX;
+    // The width its last column is drawn at: its own, or its share of what the cell's other columns leave.
+    const span = Number(node.attrs.colspan) || 1;
+    const widths = Array.isArray(node.attrs.colwidth) ? (node.attrs.colwidth as number[]) : [];
+    const startWidth =
+      widths[span - 1] ||
+      (element.offsetWidth - widths.reduce((sum, each) => sum + (each || 0), 0)) /
+        Math.max(1, span - widths.filter(Boolean).length);
+    let width = startWidth;
+    // prosemirror-tables keeps its mark on the border while its state says a drag runs, and moves it with nothing else.
+    const mark = (pos: number) => {
+      if (columnResizingPluginKey.getState(view.state)?.activeHandle !== pos) {
+        view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setHandle: pos }));
+      }
+      view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setDragging: { startX, startWidth } }));
+    };
+    // The column drawn at a width, or as the document has it: as the library's own drag draws it.
+    const draw = (pos: number, drawn?: number) => {
+      const $cell = view.state.doc.resolve(pos);
+      const table = $cell.node(-1);
+      const dom = element.closest('table');
+      const colgroup = dom?.querySelector(':scope > colgroup');
+      if (!dom || !(colgroup instanceof HTMLTableColElement)) return;
+      const column =
+        TableMap.get(table).colCount(pos - $cell.start(-1)) +
+        (Number($cell.nodeAfter?.attrs.colspan) || 1) -
+        1;
+      updateColumnsOnResize(table, colgroup, dom, COLUMN_WIDTH_LEAST, column, drawn);
+    };
+    mark(at);
+    draw(at, width);
+    follow(view, {
+      moved(moved) {
+        const pos = placeOf(view, element, CELL);
+        if (pos === null) return drag?.stop(false);
+        width = draggedSize(startWidth + moved.clientX - startX, COLUMN_WIDTH_LEAST, WIDTH_MOST);
+        draw(pos, width);
+        showHint(RESIZE_HINTS.column, moved.clientX, moved.clientY);
+      },
+      refresh() {
+        const pos = placeOf(view, element, CELL);
+        if (pos === null) return drag?.stop(false);
+        if (columnResizingPluginKey.getState(view.state)?.activeHandle !== pos) mark(pos);
+        draw(pos, width);
+      },
+      ended(write) {
+        const pos = placeOf(view, element, CELL);
+        const tr = view.state.tr.setMeta(columnResizingPluginKey, { setHandle: pos ?? -1 });
+        if (write && pos !== null && view.editable) columnDragged(tr, pos, startWidth, width);
+        view.dispatch(tr);
+        if (pos !== null) draw(pos);
+      },
+    });
+    return true;
+  };
+
   const plugin: Plugin<Drawn> = new Plugin<Drawn>({
     key,
     state: {
@@ -1019,8 +1212,7 @@ function rowResizing(): Plugin {
       },
       handleDOMEvents: {
         mousemove(view, event) {
-          if (key.getState(view.state)?.dragging) return false;
-          if (!view.editable) return false;
+          if (drag || !view.editable) return false;
           const over = rowAt(view, event);
           const marked = key.getState(view.state)?.pos ?? null;
           if ((over?.pos ?? null) !== marked) {
@@ -1032,7 +1224,7 @@ function rowResizing(): Plugin {
           }
           // After `columnResizing` has seen the same move and marked a column's border, or not.
           queueMicrotask(() => {
-            if (key.getState(view.state)?.dragging) return;
+            if (drag) return;
             const column = view.dom.classList.contains('resize-cursor');
             showHint(
               over ? RESIZE_HINTS.row : column ? RESIZE_HINTS.column : null,
@@ -1043,59 +1235,48 @@ function rowResizing(): Plugin {
           return false;
         },
         mouseleave(view) {
-          if (key.getState(view.state)?.dragging) return false;
+          if (drag) return false;
           showHint(null);
           if (key.getState(view.state))
             view.dispatch(view.state.tr.setMeta(key, null).setMeta('addToHistory', false));
           return false;
         },
+        // Before `columnResizing`'s own (this plugin stands first, tests/unit/table-settings.test.ts), so that its
+        // drag, which writes widths the rules refuse and is lost to the other writer's changes, never starts.
         mousedown(view, event) {
-          if (!view.editable || event.button !== 0) return false;
+          if (!view.editable || event.button !== 0 || drag) return false;
+          const column = columnResizingPluginKey.getState(view.state);
+          if (column && column.activeHandle > -1 && !column.dragging) {
+            if (!dragColumn(view, event, column.activeHandle)) return false;
+            event.preventDefault();
+            return true;
+          }
           const over = rowAt(view, event);
           if (!over) {
             showHint(null);
             return false;
           }
           event.preventDefault();
-          const startY = event.clientY;
-          const startHeight = Math.round(over.row.getBoundingClientRect().height);
-          let height = startHeight;
-          view.dispatch(
-            view.state.tr
-              .setMeta(key, { pos: over.pos, height, dragging: true })
-              .setMeta('addToHistory', false),
-          );
-          const move = (moved: MouseEvent) => {
-            height = Math.min(
-              HEIGHT_MOST,
-              Math.max(ROW_HEIGHT_LEAST, Math.round(startHeight + moved.clientY - startY)),
-            );
-            const pos = key.getState(view.state)?.pos ?? over.pos;
-            view.dispatch(
-              view.state.tr.setMeta(key, { pos, height, dragging: true }).setMeta('addToHistory', false),
-            );
-            showHint(resizeHintOf(height), moved.clientX, moved.clientY);
-          };
-          const up = () => {
-            window.removeEventListener('mousemove', move);
-            window.removeEventListener('mouseup', up);
-            showHint(null);
-            // The drag's height, written once; the row is found where it stands now, after another writer's changes.
-            const pos = key.getState(view.state)?.pos ?? over.pos;
-            const tr = view.state.tr.setMeta(key, null);
-            const node = view.state.doc.nodeAt(pos);
-            if (view.editable && node?.type.name === 'tableRow' && height !== startHeight) {
-              tr.setNodeMarkup(pos, undefined, { ...node.attrs, height });
-            }
-            view.dispatch(tr);
-          };
-          window.addEventListener('mousemove', move);
-          window.addEventListener('mouseup', up);
+          dragRow(view, event, over.row, over.pos);
           return true;
         },
       },
     },
-    view: () => ({ destroy: () => showHint(null) }),
+    view: () => ({
+      // After this change has been drawn: a dispatch of its own is not made in the middle of another.
+      update(view, before) {
+        if (!drag || view.state.doc === before.doc) return;
+        const under = drag;
+        queueMicrotask(() => {
+          if (drag === under && !view.isDestroyed) under.refresh();
+        });
+      },
+      // A view destroyed during a drag lets go of the window, and is sent nothing.
+      destroy() {
+        drag?.stop(false, true);
+        showHint(null);
+      },
+    }),
   });
   return plugin;
 }
