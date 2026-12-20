@@ -417,12 +417,30 @@
    grounds and over nothing else. The slot is a class, and each rule names its
    tokens whole: no custom property is declared here, and no value is built from
    a slot with an alpha. The caret and the label are not read to a screen reader
-   (they carry aria-hidden), and take no pointer. */
+   (they carry aria-hidden), and take no pointer.
+   The caret takes no room. The element has no border, padding or margin, so on
+   a gap between two blocks the line it stands on has no height (CSS 2.1, 9.4.2);
+   with the hairline as its border, that line was a line tall, and the other
+   person's page moved down by it while they stood there (N1 of the review of
+   #202). The hairline is its ::before, as tall as the letters, as it was; on a
+   gap, where the element has no height, it is 1em, and it is drawn above the
+   block below, as the label is: before a table it lies on the edge of the
+   table's control, which would otherwise hide all but its first 3px. */
 .caret {
   position: relative;
-  border-inline-start: 1px solid;
   pointer-events: none;
   word-break: normal;
+}
+
+.caret::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-block-size: 1em;
+  border-inline-start: 1px solid;
+  border-inline-start-color: inherit;
 }
 
 .caret::after {
