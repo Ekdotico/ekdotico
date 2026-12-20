@@ -765,6 +765,8 @@ test('at 320 CSS pixels with text at 200%, a column given a width leaves the oth
   // Each other column at the design package's least cell (3em), not at the 48px least of a drag: before, 48px each.
   for (const name of ['b1', 'c1'])
     expect((await cell(page, name).boundingBox())!.width).toBeGreaterThanOrEqual(3 * em - 1);
+  // Written as the library writes its own least width, a whole number of pixels (the allow-list in editor.spec.ts).
+  expect(await table.getAttribute('style')).toMatch(/^min-width: \d{1,4}px;$/);
   // Wider than its wrapper, which scrolls.
   expect(
     await table.evaluate(

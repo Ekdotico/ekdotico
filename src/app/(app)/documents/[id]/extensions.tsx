@@ -675,6 +675,13 @@ export const COLUMN_WIDTH_LEAST = 48;
  * cell's own least width: at 320px with text at 200%, a 200px column left the others 48px, a word a line high
  * (reviewer A of slice A4, A3). With the floor the table is wider, and its wrapper scrolls, as a table does there
  * (WCAG 1.4.10).
+ *
+ * The floor is written as the library writes its own, a whole number of pixels (`min-width: Npx`), which is all an
+ * inline style of the editor may hold (the allow-list in editor.spec.ts). Only a table with some columns given a
+ * width and some not: with none given its layout is automatic and heeds the cell's 3em itself, and with all given
+ * the library sets a width and no least width.
+ * ponytail: 3em is read from the table's font size when the table changes or enters the page, so a text size changed
+ * later is caught at the table's next change; a watch on the font size if that ever matters.
  */
 export class FlooredTableView extends TableView {
   constructor(...args: ConstructorParameters<typeof TableView>) {
@@ -689,7 +696,6 @@ export class FlooredTableView extends TableView {
   }
 
   private floor() {
-    // Set only while some column has no width: the library's `min-width` in pixels, which this replaces.
     if (!this.table.style.minWidth) return;
     let given = 0;
     let open = 0;
@@ -701,7 +707,15 @@ export class FlooredTableView extends TableView {
         else open += 1;
       }
     });
-    if (open) this.table.style.minWidth = `calc(${given}px + ${open} * max(${COLUMN_WIDTH_LEAST}px, 3em))`;
+    if (!given || !open) return;
+    // Not yet in the page, the table has no font size: again once it is.
+    if (!this.table.isConnected) {
+      requestAnimationFrame(() => this.table.isConnected && this.floor());
+      return;
+    }
+    const em = parseFloat(getComputedStyle(this.table).fontSize) || 0;
+    const least = Math.max(COLUMN_WIDTH_LEAST, Math.ceil(3 * em));
+    this.table.style.minWidth = `${given + open * least}px`;
   }
 }
 
