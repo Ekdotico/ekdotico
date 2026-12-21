@@ -441,6 +441,7 @@ export function setImageAttributes(
   return editor
     .chain()
     .command(({ tr, state }) => {
+      if (!editor.isEditable) return false;
       const node = state.doc.nodeAt(pos);
       if (!node || node.type.name !== 'image') return false;
       tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...change });

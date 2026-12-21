@@ -157,7 +157,6 @@ function TableSettings({
                 <li key={key}>
                   <Button
                     variant="quiet"
-                    size="small"
                     className={styles.action}
                     icon={header ? PanelTopIcon : TABLE_ICONS[key as keyof typeof TABLE_ICONS]}
                     disabled={!allowed}
@@ -300,45 +299,57 @@ function DocumentSettings({ editable }: { editable: boolean }) {
 
 // ── The box ──
 
-function Resize({ box }: { box: React.RefObject<HTMLElement | null> }) {
+/** The separator that sets the docked box's width: `most` is the widest the desk lets it be drawn, in rem. */
+function Resize({ box, most }: { box: React.RefObject<HTMLElement | null>; most: number }) {
   const [width, setWidth] = useState<number | null>(() => widthKept(kept(WIDTH.key)));
   const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  /** Draws the width asked for, as far as the desk allows, and gives the width it took. */
   const apply = (given: number) => {
-    const next = Math.round(Math.min(WIDTH.most, Math.max(WIDTH.least, given)) * 4) / 4;
+    const next = Math.round(Math.min(most, Math.max(WIDTH.least, given)) * 4) / 4;
     setWidth(next);
     box.current?.parentElement?.style.setProperty('--inspector-w', `${next}rem`);
-    keep(WIDTH.key, String(next));
+    return next;
   };
   useEffect(() => {
     if (width !== null) box.current?.parentElement?.style.setProperty('--inspector-w', `${width}rem`);
   }, [width, box]);
+  // What is drawn: a width kept for a wider desk is drawn as the desk allows (the box's own max-inline-size).
+  const drawn = Math.min(width ?? WIDTH.start, most);
   return (
     <div
       role="separator"
       aria-orientation="vertical"
       aria-label={INSPECTOR_TEXT.resize}
       aria-valuemin={WIDTH.least}
-      aria-valuemax={WIDTH.most}
-      aria-valuenow={width ?? undefined}
+      aria-valuemax={most}
+      aria-valuenow={drawn}
       tabIndex={0}
       className={styles.resize}
       onPointerDown={(event) => {
         const edge = box.current?.getBoundingClientRect();
         if (!edge) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        // The box's inner edge is on its left: dragging left widens it.
-        const move = (moved: PointerEvent) => apply((edge.right - moved.clientX) / rem());
-        const up = () => {
+        // The box's inner edge is on its left: dragging left widens it. What is kept is written once, at the end.
+        let latest: number | null = null;
+        const move = (moved: PointerEvent) => {
+          latest = apply((edge.right - moved.clientX) / rem());
+        };
+        const end = () => {
           removeEventListener('pointermove', move);
-          removeEventListener('pointerup', up);
+          removeEventListener('pointerup', end);
+          removeEventListener('pointercancel', end);
+          if (latest !== null) keep(WIDTH.key, String(latest));
         };
         addEventListener('pointermove', move);
-        addEventListener('pointerup', up);
+        addEventListener('pointerup', end);
+        addEventListener('pointercancel', end);
       }}
       onKeyDown={(event) => {
-        const now = width ?? (box.current?.getBoundingClientRect().width ?? WIDTH.start * 16) / rem();
-        if (event.key === 'ArrowLeft') apply(now + WIDTH.step);
-        else if (event.key === 'ArrowRight') apply(now - WIDTH.step);
+        const to = (given: number) => keep(WIDTH.key, String(apply(given)));
+        if (event.key === 'ArrowLeft') to(drawn + WIDTH.step);
+        else if (event.key === 'ArrowRight') to(drawn - WIDTH.step);
+        else if (event.key === 'Home') to(WIDTH.least);
+        else if (event.key === 'End') to(most);
         else return;
         event.preventDefault();
       }}
@@ -350,7 +361,7 @@ function Resize({ box }: { box: React.RefObject<HTMLElement | null> }) {
  * The toggle and the box. Wherever the box is not drawn (under 1100px) nothing of it is mounted but the shell: the
  * editor is not touched by it opening, folding or being drawn, in either form.
  *
- * Two forms, by the room the sheet leaves on the desk (`room`, measured below): where the box fits beside the sheet it
+ * Two forms, by the room the sheet leaves on the desk (`desk`, measured below): where the box fits beside the sheet it
  * is docked there, and its open or folded is kept; where it does not, it opens over the sheet's right margin and the
  * desk, only when asked, closed on every load, never of itself, and at its least width. It stands over nothing of the
  * text's measure (e2e measures it), moves nothing and does not change the sheet's width.
@@ -381,10 +392,10 @@ export function Inspector({ editor }: { editor: Editor }) {
   const image = useSelectedImage(editor);
   const chosen = !!table || !!image;
 
-  // The sheet's width, for the docked box to keep to the desk beside it, and whether the desk is wide enough for the
-  // box at its least width and a space either side: where it is not, the box is the other form. Not known before the
-  // sheet is measured, and nothing is drawn till it is.
-  const [room, setRoom] = useState<boolean | null>(null);
+  // The sheet's width, for the docked box to keep to the desk beside it, and the desk each side of it in rem (to a
+  // quarter): where it is too narrow for the box at its least width and a space either side, the box is the other
+  // form. Not known before the sheet is measured, and nothing is drawn till it is.
+  const [desk, setDesk] = useState<number | null>(null);
   useEffect(() => {
     const sheet = document.querySelector<HTMLElement>('[data-sheet]');
     const own = root.current;
@@ -393,7 +404,7 @@ export function Inspector({ editor }: { editor: Editor }) {
       const width = sheet.getBoundingClientRect().width;
       own.style.setProperty('--sheet-w', `${width}px`);
       const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      setRoom((window.innerWidth - width) / 2 >= (WIDTH.least + 2) * rem);
+      setDesk(Math.floor(((window.innerWidth - width) / 2 / rem) * 4) / 4);
     };
     const watcher = new ResizeObserver(put);
     watcher.observe(sheet);
@@ -403,31 +414,61 @@ export function Inspector({ editor }: { editor: Editor }) {
       window.removeEventListener('resize', put);
     };
   }, []);
+  const room = desk === null ? null : desk >= WIDTH.least + 2;
   const docked = room === true;
   const shown = docked ? open : over;
+  // The widest the docked box can be drawn: the desk less its padding, rule and the space to the sheet.
+  const most = Math.min(WIDTH.most, Math.max(WIDTH.least, (desk ?? 0) - 1.625));
+
+  // The text keeps its width where only the box over the sheet fits, whatever the footnotes setting: the box stands
+  // over the margin and nothing of the text (./editor.module.css reads this).
+  useEffect(() => {
+    if (!wide || room !== false) return;
+    const html = document.documentElement;
+    html.setAttribute('data-inspector-over', '');
+    return () => html.removeAttribute('data-inspector-over');
+  }, [wide, room]);
 
   // Docked: something chosen that the box holds the settings of opens it on that, as a design tool's inspector does,
-  // and the person's own choice is left as it was. Over the sheet it never opens of itself.
+  // and the person's own choice is left as it was. Over the sheet it never opens of itself, and where it docks the
+  // form that was open over the sheet is closed, so that it is not open again when the window narrows.
   const [wasChosen, setWasChosen] = useState(false);
   if (chosen !== wasChosen) {
     setWasChosen(chosen);
     if (chosen && docked) setOpen(true);
   }
+  if (docked && over) setOver(false);
 
   // Over the sheet the box covers what stands under it, so keyboard focus is never left there (WCAG 2.4.11): where
-  // focus goes to something the box covers, the box closes. The simplest rule that holds; the focus stays where it went.
+  // focus goes to something the box covers, the box closes. The simplest rule that holds; the focus stays where it
+  // went. The browser scrolls a focus into view after the event, so it is looked at again a frame later and as the
+  // page scrolls.
   useEffect(() => {
     if (docked || !over) return;
-    const covered = (event: FocusEvent) => {
-      const target = event.target;
+    let frame = 0;
+    const covered = (target: Element | null) => {
       const edge = box.current?.getBoundingClientRect();
-      if (!(target instanceof Element) || !edge || root.current?.contains(target)) return;
+      if (!target || !edge || target === document.body || target === document.documentElement) return;
+      if (root.current?.contains(target)) return;
       const at = target.getBoundingClientRect();
       if (at.right > edge.left && at.left < edge.right && at.bottom > edge.top && at.top < edge.bottom)
         setOver(false);
     };
-    document.addEventListener('focusin', covered);
-    return () => document.removeEventListener('focusin', covered);
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => covered(document.activeElement));
+    };
+    const entered = (event: FocusEvent) => {
+      if (event.target instanceof Element) covered(event.target);
+      later();
+    };
+    document.addEventListener('focusin', entered);
+    window.addEventListener('scroll', later, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('focusin', entered);
+      window.removeEventListener('scroll', later);
+    };
   }, [docked, over]);
 
   const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -468,7 +509,7 @@ export function Inspector({ editor }: { editor: Editor }) {
       ) : null}
       {shown && wide ? (
         <>
-          {docked ? <Resize box={box} /> : null}
+          {docked ? <Resize box={box} most={most} /> : null}
           <aside
             ref={box}
             id={id}

@@ -285,9 +285,14 @@
     margin-inline-end: calc(var(--ekd-sheet-margin) - var(--ekd-sheet-inset));
   }
 
-  /* Switched off (`data-notes-hidden`), the surface is left wide: the text takes the outer margin. */
+  /* Switched off (`data-notes-hidden`), the surface is left wide: the text takes the outer margin, except where only
+     the inspector's form over the margin fits (`data-inspector-over`, ./inspector.tsx): there the text keeps its
+     width, so that the box covers margin alone. */
   :global(:root[data-notes-hidden]) .surface {
     min-block-size: var(--sp-0);
+  }
+
+  :global(:root[data-notes-hidden]:not([data-inspector-over])) .surface {
     margin-inline-end: var(--sp-0);
   }
 }
@@ -314,7 +319,7 @@
     margin-inline-end: calc(var(--ekd-sheet-margin) - var(--ekd-sheet-inset) - var(--sp-8));
   }
 
-  :global(:root[data-notes-hidden]) .surface.writable {
+  :global(:root[data-notes-hidden]:not([data-inspector-over])) .surface.writable {
     margin-inline-end: calc(-1 * var(--sp-8));
   }
 }

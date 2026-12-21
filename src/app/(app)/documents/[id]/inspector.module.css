@@ -1,7 +1,11 @@
-/* The settings box (./inspector.tsx; register D652): at the window's right edge, beside the sheet, from 1100px at the
-   default text size (68.75em, as the margin view's is). Under it nothing is drawn: the blocks' own controls and the
-   table's toolbar are the way. The box's own parts are the design package's (the buttons, the segmented groups, the
-   fields, the list); what is here is where they stand. Every colour and length is one of its tokens. */
+/* The inspector (./inspector.tsx; register D652): at the window's right edge, from 1100px at the default text size
+   (68.75em, as the margin view's is). Under it nothing is drawn: the blocks' own controls and the table's toolbar are
+   the way. Its own parts are the design package's (the buttons, the segmented groups, the fields, the list); what is
+   here is where they stand. Every colour and length is one of its tokens.
+
+   Two forms. Docked, where the desk beside the sheet has room for it: a panel the height of the window between the
+   bars, on the desk's own ground with a rule on its inner edge, as /4's is. Over the margin, where it has not: a
+   raised box at its least width, opened on the button alone. */
 
 .side {
   display: none;
@@ -13,17 +17,14 @@
     /* The toggle's side, and the room under it. */
     --_hit: calc(2.75rem * var(--scale));
     --_top: calc(var(--topbar-h) + var(--sp-7));
+    /* What a box's padding and rule add to its width (its inline size is the content's). */
+    --_pad: calc(2 * var(--sp-3) + 1px);
   }
 
-  /* No wider than the desk beside the sheet (its width is measured into --sheet-w), so that it never covers it. */
   .box {
     position: fixed;
     z-index: 16;
-    inset-block-start: calc(var(--_top) + var(--_hit) + var(--sp-2));
-    inset-inline-end: var(--sp-4);
-    inline-size: var(--inspector-w, 15rem);
-    max-inline-size: calc((100vw - var(--sheet-w, 50rem)) / 2 - 2 * var(--sp-4));
-    max-block-size: calc(100dvh - var(--_top) - var(--_hit) - var(--sp-2) - var(--sp-9));
+    box-sizing: content-box;
     overflow-y: auto;
     scrollbar-width: thin;
     font-family: var(--font-sans);
@@ -31,13 +32,28 @@
     color: var(--fg-1);
   }
 
+  /* Docked: no wider than the desk beside the sheet (its width is measured into --sheet-w), so that it never covers it. */
+  .side[data-form='docked'] .box {
+    inset-block: var(--topbar-h) var(--sp-9);
+    inset-inline-end: 0;
+    inline-size: var(--inspector-w, 15rem);
+    max-inline-size: calc((100vw - var(--sheet-w, 50rem)) / 2 - var(--_pad));
+    /* The toggle stands in the panel's head. */
+    padding: calc(var(--sp-7) + var(--_hit) + var(--sp-2)) var(--sp-3) var(--sp-4);
+    background: var(--bg-canvas);
+    border-inline-start: 1px solid var(--rule);
+  }
+
   /* Where the desk is too narrow for it (./inspector.tsx measures that), the box opens over the sheet's right margin
      and the desk: at its least width, on a raised surface with a rule so that what is under it does not show through,
-     and clear of the text's own measure. It moves nothing and the sheet keeps its width. */
+     clear of the text's own measure and of the bar at the foot. It moves nothing and the sheet keeps its width. */
   .side[data-form='over'] .box {
-    box-sizing: content-box;
+    inset-block-start: calc(var(--_top) + var(--_hit) + var(--sp-2));
+    inset-inline-end: var(--sp-4);
     inline-size: 12rem;
-    max-inline-size: none;
+    max-block-size: calc(
+      100dvh - var(--_top) - var(--_hit) - 2 * var(--sp-2) - var(--sp-9) - var(--_pad) - 1px
+    );
     padding: var(--sp-3);
     background: var(--bg-raised);
     border: 1px solid var(--rule);
@@ -48,18 +64,18 @@
   /* The toggle: at the window's right edge, over its box. */
   .toggle {
     position: fixed;
-    z-index: 16;
+    z-index: 17;
     inset-block-start: var(--_top);
     inset-inline-end: var(--sp-4);
   }
 
-  /* The drag strip runs down the box's inner edge. */
+  /* The drag strip runs down the docked panel's inner edge. */
   .resize {
     position: fixed;
-    z-index: 17;
-    inset-block: calc(var(--_top) + var(--_hit) + var(--sp-2)) var(--sp-9);
+    z-index: 18;
+    inset-block: var(--topbar-h) var(--sp-9);
     inset-inline-end: calc(
-      var(--sp-4) + min(var(--inspector-w, 15rem), (100vw - var(--sheet-w, 50rem)) / 2 - 2 * var(--sp-4)) +
+      min(var(--inspector-w, 15rem), (100vw - var(--sheet-w, 50rem)) / 2 - var(--_pad)) + var(--_pad) -
         var(--sp-1)
     );
     inline-size: var(--sp-2);
@@ -79,29 +95,38 @@
   }
 
   .resize:hover::after,
-  .resize:focus-visible::after,
   .resize:active::after {
     background: var(--accent);
   }
 
-  /* Its ring is the strip's hairline, which forced colours draw in the system's. */
+  /* Focus is the app's ring: 2px in the accent, as every control has it, round the strip. */
   .resize:focus-visible {
-    outline: none;
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
 }
 
 @media (forced-colors: active) {
   .resize:hover::after,
-  .resize:focus-visible::after,
   .resize:active::after {
     background: Highlight;
   }
+
+  .resize:focus-visible {
+    outline-color: Highlight;
+  }
 }
 
-/* A window under the box's width, and paper: no box, no toggle. */
+/* A window under the box's width, and paper: no box, no toggle. A print is the document and not the reader's screen:
+   their text size and line spacing (./readings.ts) are set back to the document's own. */
 @media print {
   .side {
     display: none;
+  }
+
+  :global(:root) {
+    --ekd-text-scale: 1 !important;
+    --ekd-leading-scale: 1 !important;
   }
 }
 

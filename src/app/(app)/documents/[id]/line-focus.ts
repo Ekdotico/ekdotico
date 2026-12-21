@@ -68,6 +68,17 @@ export function useLineFocus(
 ): LineTick | null {
   const [tick, setTick] = useState<LineTick | null>(null);
 
+  // The plugin is registered once for the editor's life, and the switch only turns it on and off by its own state:
+  // registering and unregistering it reconfigures the editor's state, which remakes every plugin's view and so
+  // clears this person's cursor for the other writers until they next move.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.registerPlugin(lineFocusPlugin());
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(lineFocusKey);
+    };
+  }, [editor]);
+
   useEffect(() => {
     if (!editor || editor.isDestroyed || !enabled) return;
     const view = editor.view;
@@ -76,8 +87,6 @@ export function useLineFocus(
         view.dispatch(view.state.tr.setMeta(lineFocusKey, on));
       }
     };
-    editor.registerPlugin(lineFocusPlugin());
-
     let origin: { x: number; y: number } | null = null;
     const onInput = () => {
       // After the input has landed: nothing is written to the text while the browser types into it.
@@ -138,7 +147,10 @@ export function useLineFocus(
       view.dom.removeEventListener('blur', onBlur);
       window.removeEventListener('pointermove', onMove);
       document.removeEventListener('keydown', onKey, true);
-      if (!editor.isDestroyed) editor.unregisterPlugin(lineFocusKey);
+      // Switched off: the text is as it was.
+      if (!editor.isDestroyed && lineFocusKey.getState(view.state)) {
+        view.dispatch(view.state.tr.setMeta(lineFocusKey, false));
+      }
       setTick(null);
     };
   }, [editor, enabled, frame]);

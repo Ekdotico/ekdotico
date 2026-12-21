@@ -144,6 +144,14 @@ describe('the image settings', () => {
     expect(t.written).toBe(0);
   });
 
+  it('write nothing where the document cannot be edited: a person who may only read changes no image', () => {
+    const t = made(p('before'), image({ alt: 'old' }));
+    t.editor.setEditable(false);
+    expect(setImageAttributes(t.editor, t.imageAt(), { alt: 'new' })).toBe(false);
+    expect(t.written).toBe(0);
+    expect(t.editor.state.doc.nodeAt(t.imageAt())!.attrs.alt).toBe('old');
+  });
+
   it('keep the attribute list as it was: the box adds no attribute to the document', () => {
     const t = made(p('before'), image({ alt: 'a', caption: 'c', width: 75 }));
     const before = Object.keys(t.editor.state.doc.nodeAt(t.imageAt())!.attrs).sort();

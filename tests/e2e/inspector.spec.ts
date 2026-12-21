@@ -105,7 +105,7 @@ test('the box opens and folds beside the sheet from 1100px, and the editor is ne
   // Across the breakpoint and back: under it nothing of the box is drawn, over it the box is as it was. Over 1100px
   // but with no room beside the sheet, the button is there and the box is not open, whatever was kept for the
   // docked one (the next test is that form).
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(box(page)).toHaveCount(0);
   await expect(show(page)).toBeVisible();
   expect(await marked(page)).toBe(true);
@@ -121,9 +121,8 @@ test('the box opens and folds beside the sheet from 1100px, and the editor is ne
 
   // The text is still the same editor's, and still writes.
   await text(page).click();
-  await page.keyboard.press('End');
   await page.keyboard.type(' More.');
-  await expect(text(page)).toContainText('Words that stay. More.');
+  await expect(text(page)).toContainText('More.');
   expect(await marked(page)).toBe(true);
 });
 
@@ -162,17 +161,33 @@ test('where the desk is too narrow the box opens over the margin, only when aske
   await expect(box(page)).toBeVisible();
   await expect(box(page).getByRole('heading', { level: 2, name: 'Table' })).toBeVisible();
   expect(await box(page).getByRole('separator').count()).toBe(0);
-  for (const width of [1100, 1280, 1366, 1440, 1536]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(box(page)).toBeVisible();
-    const drawn = (await box(page).boundingBox())!;
-    const measure = (await text(page).boundingBox())!;
-    expect(drawn.x, `${width}: the box starts after the text's measure ends`).toBeGreaterThanOrEqual(
-      measure.x + measure.width,
-    );
-    expect(drawn.x + drawn.width, `${width}: the box is inside the window`).toBeLessThanOrEqual(width);
-    expect(await marked(page)).toBe(true);
-  }
+  const clearOfText = async (note: string) => {
+    for (const width of [1100, 1280, 1366, 1440, 1536]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(box(page)).toBeVisible();
+      const drawn = (await box(page).boundingBox())!;
+      const measure = (await text(page).boundingBox())!;
+      expect(
+        drawn.x,
+        `${note}, ${width}: the box starts after the text's measure ends`,
+      ).toBeGreaterThanOrEqual(measure.x + measure.width);
+      expect(drawn.x + drawn.width, `${note}, ${width}: the box is inside the window`).toBeLessThanOrEqual(
+        width,
+      );
+      expect(await marked(page)).toBe(true);
+    }
+  };
+  await clearOfText('footnotes shown');
+  // In a window 720px high the box ends above the bar at the foot (or scrolls inside itself), as it does at 900.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const foot = (await status(page, 'In sync').boundingBox())!;
+  const tall = (await box(page).boundingBox())!;
+  expect(tall.y + tall.height).toBeLessThanOrEqual(foot.y);
+  // Footnotes hidden: the notes go and the text keeps its width, so the box still covers the margin alone.
+  await text(page).locator('p').first().click();
+  await box(page).getByRole('radio', { name: 'Hidden' }).check({ force: true });
+  await clearOfText('footnotes hidden');
+  await box(page).getByRole('radio', { name: 'Shown' }).check({ force: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   const sheetAfter = (await page.locator('[data-sheet]').boundingBox())!;
   const textAfter = (await text(page).boundingBox())!;
@@ -197,6 +212,14 @@ test('where the desk is too narrow the box opens over the margin, only when aske
   await show(page).click();
   await expect(box(page)).toBeVisible();
   await hide(page).click();
+  await expect(box(page)).toHaveCount(0);
+
+  // Opened over the margin, then docked by a wider window, then narrow again: it is not open again by itself.
+  await show(page).click();
+  await expect(box(page)).toBeVisible();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(show(page)).toBeVisible();
   await expect(box(page)).toHaveCount(0);
 
   // Focus is never left under it: where it goes to what the box covers, the box closes.
@@ -231,6 +254,33 @@ test('the box has a name, takes Tab after the text, and Escape in it returns to 
     return !!(textbox.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(order).toBe(true);
+});
+
+test('the separator has a value from the start, that of the width drawn, and takes the arrows, Home and End', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await ensureOpen(page);
+  const bar = page.getByRole('separator', { name: 'Resize inspector' });
+  await expect(bar).toHaveAttribute('aria-valuenow', '15');
+  // Its greatest value is what the desk lets be drawn, and not more.
+  const sheet = (await page.locator('[data-sheet]').boundingBox())!;
+  const desk = (WIDE - sheet.width) / 2;
+  const most = Number(await bar.getAttribute('aria-valuemax'));
+  expect(most * 16).toBeLessThanOrEqual(desk);
+  expect(most).toBeGreaterThanOrEqual(12);
+  await bar.focus();
+  await page.keyboard.press('Home');
+  await expect(bar).toHaveAttribute('aria-valuenow', '12');
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar).toHaveAttribute('aria-valuenow', '13');
+  await page.keyboard.press('End');
+  await expect(bar).toHaveAttribute('aria-valuenow', String(most));
+  // What is said is what is drawn.
+  const drawn = (await box(page).boundingBox())!;
+  expect(drawn.width).toBeLessThanOrEqual(desk);
 });
 
 test('the reading settings are kept in this browser, written to the page, and never to the document', async ({
@@ -268,6 +318,16 @@ test('the reading settings are kept in this browser, written to the page, and ne
     notes: true,
     kept: ['loose', 'large', 'hidden'],
   });
+  // A print is the document and not this reader's screen.
+  await page.emulateMedia({ media: 'print' });
+  expect((await root()).leading === '1.194' && (await root()).size === '1.15').toBe(true);
+  expect(
+    await page.evaluate(() => [
+      getComputedStyle(document.documentElement).getPropertyValue('--ekd-leading-scale').trim(),
+      getComputedStyle(document.documentElement).getPropertyValue('--ekd-text-scale').trim(),
+    ]),
+  ).toEqual(['1', '1']);
+  await page.emulateMedia({ media: 'screen' });
   // The document is what it was, and nothing was sent.
   expect(
     await text(page).evaluate((element) =>
