@@ -37,12 +37,19 @@ import Collaboration from '@tiptap/extension-collaboration';
 import Link from '@tiptap/extension-link';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { Table, TableCell, TableHeader, TableRow, TableView, updateColumns } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { Fragment, type Node as PMNode, type NodeType, type Schema } from '@tiptap/pm/model';
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
-import { TableMap } from '@tiptap/pm/tables';
+import {
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from '@tiptap/pm/state';
+import { TableMap, columnResizingPluginKey, selectedRect, updateColumnsOnResize } from '@tiptap/pm/tables';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   NodeViewContent,
@@ -423,7 +430,7 @@ const PageBreak = Node.create({
 
 // The nine operations, in the order of the requirement. The ninth is named
 // by what it does now (Expression Guidelines, functional register).
-const TABLE_ACTIONS = [
+export const TABLE_ACTIONS = [
   ['addRowBefore', 'Add row above'],
   ['addRowAfter', 'Add row below'],
   ['addColumnBefore', 'Add column left'],
@@ -435,58 +442,120 @@ const TABLE_ACTIONS = [
   ['toggleHeaderRow', 'Add header row'],
 ] as const;
 
+// The borders of the chosen cells (the /4 adoption, row v4-table-lines): after the nine, in the menu and in the
+// table's toolbar alike. The fourth gives a cell the table's own rules again.
+export const BORDER_ACTIONS = [
+  ['all', 'All borders'],
+  ['outside', 'Outside borders'],
+  ['none', 'No borders'],
+  ['default', 'Table’s own borders'],
+] as const;
+export type BorderAction = (typeof BORDER_ACTIONS)[number][0];
+
+/** Whether the first row of the table of a block is a row of header cells. */
+export const hasHeaderRow = (block: PMNode) =>
+  block.firstChild?.firstChild?.firstChild?.type.name === 'tableHeader';
+
+/**
+ * What each of the nine actions allows now for the table of the block at `pos`, where that table is the innermost
+ * table round the selection; null where it is not. An action of a table's menu or toolbar never reaches another
+ * table: not the one this table stands in, and not one in a cell of this table, which has its own (R32). The
+ * library's commands act on the innermost table round the selection, so that is the one table whose controls offer
+ * them.
+ *
+ * The caption of a table is in no cell of it. So from the caption of a table that stands in a cell, the innermost
+ * table is the one round that cell, and it is that table's controls that answer, for the row and the column of the
+ * cell; the controls of the caption's own table offer none of the nine, as they do from the caption of a table that
+ * stands in no cell.
+ *
+ * Worked out once for each state of the editor and each table: the table's menu and the table's toolbar both ask at
+ * every change, and the nine trials of the commands are what a key in a large table would otherwise pay twice for.
+ */
+export function tableActionsAllowed(current: Editor, pos: number | undefined): boolean[] | null {
+  let known = allowedIn.get(current.state);
+  if (!known) allowedIn.set(current.state, (known = new Map()));
+  if (!known.has(pos)) known.set(pos, actionsAllowed(current, pos));
+  return known.get(pos)!;
+}
+const allowedIn = new WeakMap<EditorState, Map<number | undefined, boolean[] | null>>();
+
+function actionsAllowed(current: Editor, pos: number | undefined): boolean[] | null {
+  const { $from } = current.state.selection;
+  let depth = $from.depth;
+  while (depth > 0 && $from.node(depth).type.spec.tableRole !== 'table') depth -= 1;
+  // The block of a table is the node round it.
+  if (pos === undefined || depth < 2 || $from.before(depth - 1) !== pos) return null;
+  const table = $from.node(depth);
+  const can = current.can();
+  const rows = table.childCount;
+  const columns = table.firstChild?.childCount ?? 0;
+  // R32: the cells left to the outermost table round this one, and how
+  // many an action adds at most: a row its columns, a column its rows, a
+  // split the squares of the cell but one.
+  const room = tableRoom($from).cells;
+  const grid = TableMap.get(table);
+  const cell = $from.node(Math.min($from.depth, depth + 2)).attrs;
+  const adds = (command: string) =>
+    command.startsWith('addRow')
+      ? grid.width
+      : command.startsWith('addColumn')
+        ? grid.height
+        : command === 'splitCell'
+          ? (Number(cell.colspan) || 1) * (Number(cell.rowspan) || 1) - 1
+          : 0;
+  return TABLE_ACTIONS.map(
+    ([command]) =>
+      can[command]() &&
+      // The bound of the schema: a row or a column past it would be no table at all.
+      !(command.startsWith('addRow') && rows >= TABLE_MOST) &&
+      !(command.startsWith('addColumn') && columns >= TABLE_MOST) &&
+      adds(command) <= room,
+  );
+}
+
+/** Runs one of the nine, or sets the borders, and gives the text the focus: one transaction, one step of undo. */
+export function runTableAction(
+  editor: Editor,
+  action: (typeof TABLE_ACTIONS)[number][0] | BorderAction,
+): void {
+  const chain = editor.chain().focus();
+  if (TABLE_ACTIONS.some(([command]) => command === action)) {
+    chain[action as (typeof TABLE_ACTIONS)[number][0]]().run();
+  } else {
+    chain.setCellBorders(action as BorderAction).run();
+  }
+}
+
+/** The Table menu: the nine, then the four of borders, which the selection allows whenever it is in this table. */
+function tableMenuItems(editor: Editor, allowed: boolean[] | null, headerRow: boolean) {
+  return [
+    ...TABLE_ACTIONS.map(([command, label], index) => ({
+      label: command === 'toggleHeaderRow' && headerRow ? 'Remove header row' : label,
+      disabled: !allowed?.[index],
+      separatorBefore: index === 4 || index === 6 || index === 8,
+      onSelect: () => {
+        if (allowed?.[index]) runTableAction(editor, command);
+      },
+    })),
+    ...BORDER_ACTIONS.map(([action, label], index) => ({
+      label,
+      disabled: !allowed,
+      separatorBefore: index === 0,
+      onSelect: () => {
+        if (allowed) runTableAction(editor, action);
+      },
+    })),
+  ];
+}
+
 function TableBlockView({ node, editor, getPos }: NodeViewProps) {
   const editable = useContext(Editable);
-  // What the selection allows, where the table of this block is the innermost
-  // table round it. An action of this menu never reaches another table: not
-  // the one this table stands in, and not one in a cell of this table, which
-  // has a menu of its own (R32). The library's commands act on the innermost
-  // table round the selection, so that is the one table whose menu offers
-  // them.
-  //
-  // The caption of a table is in no cell of it. So from the caption of a table
-  // that stands in a cell, the innermost table is the one round that cell, and
-  // it is that table's menu that answers, for the row and the column of the
-  // cell; the menu of the caption's own table offers nothing, as it does from
-  // the caption of a table that stands in no cell.
+  // What the selection allows, where the table of this block is the innermost table round it.
   const allowed = useEditorState({
     editor,
-    selector: ({ editor: current }) => {
-      const pos = getPos();
-      const { $from } = current.state.selection;
-      let depth = $from.depth;
-      while (depth > 0 && $from.node(depth).type.spec.tableRole !== 'table') depth -= 1;
-      // The block of a table is the node round it.
-      if (pos === undefined || depth < 2 || $from.before(depth - 1) !== pos) return null;
-      const table = $from.node(depth);
-      const can = current.can();
-      const rows = table.childCount;
-      const columns = table.firstChild?.childCount ?? 0;
-      // R32: the cells left to the outermost table round this one, and how
-      // many an action adds at most: a row its columns, a column its rows, a
-      // split the squares of the cell but one.
-      const room = tableRoom($from).cells;
-      const grid = TableMap.get(table);
-      const cell = $from.node(Math.min($from.depth, depth + 2)).attrs;
-      const adds = (command: string) =>
-        command.startsWith('addRow')
-          ? grid.width
-          : command.startsWith('addColumn')
-            ? grid.height
-            : command === 'splitCell'
-              ? (Number(cell.colspan) || 1) * (Number(cell.rowspan) || 1) - 1
-              : 0;
-      return TABLE_ACTIONS.map(
-        ([command]) =>
-          can[command]() &&
-          // The bound of the schema: a row or a column past it would be no table at all.
-          !(command.startsWith('addRow') && rows >= TABLE_MOST) &&
-          !(command.startsWith('addColumn') && columns >= TABLE_MOST) &&
-          adds(command) <= room,
-      );
-    },
+    selector: ({ editor: current }) => tableActionsAllowed(current, getPos()),
   });
-  const headerRow = node.firstChild?.firstChild?.firstChild?.type.name === 'tableHeader';
+  const headerRow = hasHeaderRow(node);
   // NFR-IC-19: a table with a caption is named by it, and so is its menu, so
   // that two tables, and above all a table in a cell of another, are told
   // apart by more than their place. The caption stands in the element that
@@ -512,14 +581,7 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
             label="Table"
             // The name begins with the word on the button (WCAG 2.5.3).
             aria-label={caption ? `Table: ${caption}` : undefined}
-            items={TABLE_ACTIONS.map(([command, label], index) => ({
-              label: command === 'toggleHeaderRow' && headerRow ? 'Remove header row' : label,
-              disabled: !allowed?.[index],
-              separatorBefore: index === 4 || index === 6 || index === 8,
-              onSelect: () => {
-                if (allowed?.[index]) editor.chain().focus()[command]().run();
-              },
-            }))}
+            items={tableMenuItems(editor, allowed, headerRow)}
           />
         </BlockControls>
       ) : null}
@@ -529,13 +591,16 @@ function TableBlockView({ node, editor, getPos }: NodeViewProps) {
 }
 
 // The lines of a table (the /4 adoption, row v4-table-lines): its own rules at its head and foot (`frame`), and the
-// style of every line it draws, its rules and its cells' borders (`lineStyle`). The schema alone in this release:
-// nothing in the interface sets either (row v4-rollout-two-releases).
+// style of every line it draws, its rules and its cells' borders (`lineStyle`). The schema went out first, with no
+// control (row v4-rollout-two-releases); the table's toolbar sets them (./table-toolbar.tsx, `setTableLines`).
 export const TABLE_FRAMES = ['both', 'top', 'bottom', 'none'] as const;
 export const TABLE_LINE_STYLES = ['solid', 'dashed', 'dotted', 'double'] as const;
+export type TableFrame = (typeof TABLE_FRAMES)[number];
+export type TableLineStyle = (typeof TABLE_LINE_STYLES)[number];
 /** What a table draws: a stored value, or the default where none is stored. */
-const tableFrame = (given: unknown) => oneOf(TABLE_FRAMES, given) ?? 'both';
-const tableLineStyle = (given: unknown) => oneOf(TABLE_LINE_STYLES, given) ?? 'solid';
+export const tableFrame = (given: unknown) => (oneOf(TABLE_FRAMES, given) ?? 'both') as TableFrame;
+export const tableLineStyle = (given: unknown) =>
+  (oneOf(TABLE_LINE_STYLES, given) ?? 'solid') as TableLineStyle;
 // What a table stores: the defaults as none, as `textAlign` stores left, so that a table written before this
 // release and one of this release are stored alike, and nothing is written onto an old table to say so.
 const storedFrame = (given: unknown) => (tableFrame(given) === 'both' ? null : tableFrame(given));
@@ -588,6 +653,766 @@ const TableCaption = Node.create({
     return ['figcaption', mergeAttributes({ class: 'ekd-table-caption' }, HTMLAttributes), 0];
   },
 });
+
+// ── The settings of a table (FR-ED-09, register D647; the /4 adoption, row v4-table-lines) ─────────────────────────
+//
+// Its frame and the style of its lines, the borders of the chosen cells, the height of a row and the width of a
+// column. Each command is one transaction, so one step of undo, and each reads the document and the selection as they
+// are when it runs, so a change another writer made to the same table a moment before is kept: only the attribute it
+// sets is written, and it is written on the node where it now stands. A drag of a row's or a column's border writes
+// once, when the drag ends. A document that cannot be edited is offered none of them (`mayApply` refuses a change
+// that is written all the same).
+
+/** The least a row is set to by a drag or a field, in CSS pixels: /4's. */
+export const ROW_HEIGHT_LEAST = 20;
+/** The least a column is set to by a drag or a field, in CSS pixels: /4's `cellMinWidth`. */
+export const COLUMN_WIDTH_LEAST = 48;
+
+/**
+ * The table's view, whose least width keeps each column without a width at the floor a cell has in the design
+ * package (3em, "the least a column is squeezed to before the wrapper scrolls"), and not at 48px. A column given a
+ * width makes the table's layout fixed (Domico), which shares what is left among the others and does not heed a
+ * cell's own least width: at 320px with text at 200%, a 200px column left the others 48px, a word a line high
+ * (reviewer A of slice A4, A3). With the floor the table is wider, and its wrapper scrolls, as a table does there
+ * (WCAG 1.4.10).
+ *
+ * The floor is written as the library writes its own, a whole number of pixels (`min-width: Npx`), which is all an
+ * inline style of the editor may hold (the allow-list in editor.spec.ts). Only a table with some columns given a
+ * width and some not: with none given its layout is automatic and heeds the cell's 3em itself, and with all given
+ * the library sets a width and no least width.
+ * ponytail: 3em is read from the table's font size when the table changes or enters the page, so a text size changed
+ * later is caught at the table's next change; a watch on the font size if that ever matters.
+ */
+/** Each table's view by its wrapper, for a drag, which draws the table itself, to have it drawn again at its end. */
+const TABLE_VIEWS = new WeakMap<HTMLElement, FlooredTableView>();
+
+export class FlooredTableView extends TableView {
+  constructor(...args: ConstructorParameters<typeof TableView>) {
+    super(...args);
+    TABLE_VIEWS.set(this.dom, this);
+    this.floor();
+  }
+
+  override update(node: PMNode) {
+    // The same table drawn again, with no change to it: what is drawn stands, a column's drag included. Tiptap's
+    // React binding sets the editor's options at a render of the page, which updates the view with no transaction,
+    // and the library's update draws every column from the document: a drag went back to the width written, until
+    // the pointer moved again (CI run 50619108460).
+    if (node === this.node) return true;
+    if (!super.update(node)) return false;
+    this.floor();
+    return true;
+  }
+
+  /** The columns and the table drawn as the document has them, whatever was drawn before (a drag's drawing). */
+  redraw() {
+    updateColumns(this.node, this.colgroup, this.table, this.cellMinWidth);
+    this.floor();
+  }
+
+  private floor() {
+    let given = 0;
+    let open = 0;
+    let col = this.colgroup.firstElementChild as HTMLElement | null;
+    this.node.firstChild?.forEach((cell) => {
+      const widths = cell.attrs.colwidth as (number | null)[] | null;
+      for (let j = 0; j < (cell.attrs.colspan as number); j += 1) {
+        const width = widths?.[j];
+        if (width) given += width;
+        else {
+          open += 1;
+          // The library gives a column that loses its width a least width and leaves the width it had: an undo, an
+          // emptied Size field or another writer's change took it away and it was still drawn (reviewer A, C1).
+          col?.style.removeProperty('width');
+        }
+        col = col?.nextElementSibling as HTMLElement | null;
+      }
+    });
+    if (!this.table.style.minWidth || !given || !open) return;
+    // Not yet in the page, the table has no font size: again once it is.
+    if (!this.table.isConnected) {
+      requestAnimationFrame(() => this.table.isConnected && this.floor());
+      return;
+    }
+    const em = parseFloat(getComputedStyle(this.table).fontSize) || 0;
+    const least = Math.max(COLUMN_WIDTH_LEAST, Math.ceil(3 * em));
+    this.table.style.minWidth = `${given + open * least}px`;
+  }
+}
+
+/** The innermost table block round the selection, the caption counted as inside it; null outside one. */
+export function tableBlockAround(state: EditorState): { pos: number; node: PMNode } | null {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    if ($from.node(depth).type.name === 'tableBlock')
+      return { pos: $from.before(depth), node: $from.node(depth) };
+  }
+  return null;
+}
+
+/** The chosen cells' rectangle of the innermost table round the selection: a cell selection's, or the cursor's cell. */
+function chosenCells(state: EditorState) {
+  try {
+    return selectedRect(state);
+  } catch {
+    // The selection is in no cell (prosemirror-tables throws).
+    return null;
+  }
+}
+
+const SIDES = 'trbl';
+
+/** The rows of the chosen cells: each one's position and node. */
+export function chosenRows(state: EditorState): { pos: number; node: PMNode }[] {
+  const rect = chosenCells(state);
+  if (!rect) return [];
+  const rows: { pos: number; node: PMNode }[] = [];
+  rect.table.forEach((row, offset, index) => {
+    if (index >= rect.top && index < rect.bottom) rows.push({ pos: rect.tableStart + offset, node: row });
+  });
+  return rows;
+}
+
+/** Columns of one table, from `left` up to `right`: the chosen cells' rectangle, or a dragged edge's column. */
+type Columns = { map: TableMap; table: PMNode; tableStart: number; left: number; right: number };
+
+/**
+ * The widths the columns would be given: each cell of those columns (one that spans several counted once), with its
+ * widths after the change.
+ */
+function columnWidths({ map, table, tableStart, left, right }: Columns, width: number | null) {
+  const changed = new Map<number, number[]>();
+  for (let column = left; column < right; column += 1) {
+    for (let row = 0; row < map.height; row += 1) {
+      const at = map.map[row * map.width + column]!;
+      const cell = table.nodeAt(at);
+      if (!cell) continue;
+      const span = Number(cell.attrs.colspan) || 1;
+      const widths =
+        changed.get(at) ??
+        (Array.isArray(cell.attrs.colwidth)
+          ? [...(cell.attrs.colwidth as number[])]
+          : Array<number>(span).fill(0));
+      // 0 is a column without a width of its own, as the library writes one.
+      widths[column - map.colCount(at)] = width ?? 0;
+      changed.set(at, widths);
+    }
+  }
+  return [...changed].map(([at, widths]) => ({
+    pos: tableStart + at,
+    node: table.nodeAt(at)!,
+    colwidth: widths.some(Boolean) ? widths : null,
+  }));
+}
+
+/** The width of the first chosen column, or null where it has none of its own. */
+export function chosenColumnWidth(state: EditorState): number | null {
+  const rect = chosenCells(state);
+  if (!rect) return null;
+  const at = rect.map.map[rect.top * rect.map.width + rect.left]!;
+  const widths = rect.table.nodeAt(at)?.attrs.colwidth as unknown;
+  const width = Array.isArray(widths) ? widths[rect.left - rect.map.colCount(at)] : 0;
+  return typeof width === 'number' && width > 0 ? width : null;
+}
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    tableSettings: {
+      /** The frame of the table round the selection, the style of its lines, or both. */
+      setTableLines: (change: { frame?: TableFrame; lineStyle?: TableLineStyle }) => ReturnType;
+      /** The borders of the chosen cells: all four sides, those on the outline of the choice added, none, or the table's own again. */
+      setCellBorders: (action: BorderAction) => ReturnType;
+      /** The height of the chosen rows, in CSS pixels; null for the height their text needs. */
+      setRowHeight: (height: number | null) => ReturnType;
+      /** The width of the chosen columns, in CSS pixels; null for a share of the table's width. */
+      setColumnWidth: (width: number | null) => ReturnType;
+    };
+  }
+}
+
+/** Whether a number may be stored as a row's height or a column's width, by a field or a drag. */
+export const sizeAllowed = (given: number | null, least: number, most: number) =>
+  given === null || (Number.isInteger(given) && given >= least && given <= most);
+
+/** A size a drag reaches, made one that may be stored: whole pixels, within the bounds (the rules refuse any other). */
+export const draggedSize = (given: number, least: number, most: number) =>
+  Math.min(most, Math.max(least, Math.round(given)));
+
+// The one place a row's height is written, and the one place a column's width is: by the field and by the drag alike.
+function writeRowHeight(tr: Transaction, rows: { pos: number; node: PMNode }[], height: number | null) {
+  for (const { pos, node } of rows) {
+    if (node.attrs.height !== height) tr.setNodeMarkup(pos, undefined, { ...node.attrs, height });
+  }
+  return tr;
+}
+function writeColumnWidth(tr: Transaction, cells: ReturnType<typeof columnWidths>) {
+  for (const { pos, node, colwidth } of cells) {
+    if (JSON.stringify(node.attrs.colwidth) !== JSON.stringify(colwidth)) {
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, colwidth });
+    }
+  }
+  return tr;
+}
+
+/**
+ * The end of a drag of the lower edge of the row at `pos`, from the height it was drawn at to the one it reached:
+ * that height written, made one that may be stored, unless the drag ends where it began.
+ */
+export function rowDragged(tr: Transaction, pos: number, from: number, to: number): Transaction {
+  const node = tr.doc.nodeAt(pos);
+  const height = draggedSize(to, ROW_HEIGHT_LEAST, HEIGHT_MOST);
+  if (node?.type.name !== 'tableRow' || height === draggedSize(from, ROW_HEIGHT_LEAST, HEIGHT_MOST))
+    return tr;
+  return writeRowHeight(tr, [{ pos, node }], height);
+}
+
+/**
+ * The end of a drag of the right edge of the cell at `pos` (prosemirror-tables' handle), from the width its last
+ * column was drawn at to the one it reached: that column's width written in every row, made one that may be stored,
+ * unless the drag ends where it began.
+ */
+export function columnDragged(tr: Transaction, pos: number, from: number, to: number): Transaction {
+  const cell = tr.doc.nodeAt(pos);
+  if (!cell || !['tableCell', 'tableHeader'].includes(cell.type.name)) return tr;
+  const width = draggedSize(to, COLUMN_WIDTH_LEAST, WIDTH_MOST);
+  if (width === draggedSize(from, COLUMN_WIDTH_LEAST, WIDTH_MOST)) return tr;
+  const $cell = tr.doc.resolve(pos);
+  const table = $cell.node(-1);
+  const map = TableMap.get(table);
+  const tableStart = $cell.start(-1);
+  const column = map.colCount(pos - tableStart) + (Number(cell.attrs.colspan) || 1) - 1;
+  return writeColumnWidth(
+    tr,
+    columnWidths({ map, table, tableStart, left: column, right: column + 1 }, width),
+  );
+}
+
+/**
+ * The commands, the drag of a row's border, and the states of a table that Domico draws: `data-table-current` on the
+ * block that holds the cursor, `data-caption-empty` on a caption with no text, and, in a document that is only read,
+ * the scroller of each table made a region that the keyboard can reach and named by its caption.
+ */
+const TableSettings = Extension.create({
+  name: 'tableSettings',
+  addCommands() {
+    return {
+      setTableLines:
+        (change) =>
+        ({ state, tr, dispatch }) => {
+          const block = tableBlockAround(state);
+          if (!block) return false;
+          // A value outside the lists is refused, as an out-of-range size is, and not taken as the default.
+          if (change.frame !== undefined && !TABLE_FRAMES.includes(change.frame)) return false;
+          if (change.lineStyle !== undefined && !TABLE_LINE_STYLES.includes(change.lineStyle)) return false;
+          const frame = storedFrame(change.frame ?? block.node.attrs.frame);
+          const lineStyle = storedLineStyle(change.lineStyle ?? block.node.attrs.lineStyle);
+          if (frame === block.node.attrs.frame && lineStyle === block.node.attrs.lineStyle) return true;
+          dispatch?.(tr.setNodeMarkup(block.pos, undefined, { ...block.node.attrs, frame, lineStyle }));
+          return true;
+        },
+      setCellBorders:
+        (action) =>
+        ({ state, tr, dispatch }) => {
+          const rect = chosenCells(state);
+          if (!rect || !BORDER_ACTIONS.some(([known]) => known === action)) return false;
+          const { map, table, tableStart } = rect;
+          for (const at of map.cellsInRect(rect)) {
+            const cell = table.nodeAt(at);
+            if (!cell) continue;
+            const place = map.findCell(at);
+            let borders: string | null;
+            if (action === 'all') borders = SIDES;
+            else if (action === 'none') borders = '';
+            else if (action === 'default') borders = null;
+            else {
+              // The sides on the outline of the choice, added to the cell's own.
+              const own = new Set(typeof cell.attrs.borders === 'string' ? [...cell.attrs.borders] : []);
+              if (place.top === rect.top) own.add('t');
+              if (place.right === rect.right) own.add('r');
+              if (place.bottom === rect.bottom) own.add('b');
+              if (place.left === rect.left) own.add('l');
+              borders = [...SIDES].filter((side) => own.has(side)).join('');
+            }
+            if (cell.attrs.borders !== borders) {
+              tr.setNodeMarkup(tableStart + at, undefined, { ...cell.attrs, borders });
+            }
+          }
+          if (tr.docChanged) dispatch?.(tr);
+          return true;
+        },
+      setRowHeight:
+        (height) =>
+        ({ state, tr, dispatch }) => {
+          const rows = chosenRows(state);
+          if (!rows.length || !sizeAllowed(height, ROW_HEIGHT_LEAST, HEIGHT_MOST)) return false;
+          if (writeRowHeight(tr, rows, height).docChanged) dispatch?.(tr);
+          return true;
+        },
+      setColumnWidth:
+        (width) =>
+        ({ state, tr, dispatch }) => {
+          const rect = chosenCells(state);
+          if (!rect || !sizeAllowed(width, COLUMN_WIDTH_LEAST, WIDTH_MOST)) return false;
+          if (writeColumnWidth(tr, columnWidths(rect, width)).docChanged) dispatch?.(tr);
+          return true;
+        },
+    };
+  },
+  addProseMirrorPlugins() {
+    return [tableStates(() => this.editor.isEditable), bordersDragged()];
+  },
+});
+
+/** What a screen reader is told a table's scroller is, where its caption is empty. */
+const TABLE_REGION = 'Table';
+
+/**
+ * The states of a table that Domico draws and only the editor knows (`@ekdotico/domico`, "The states of a table").
+ * Kept with the document, so that a key costs nothing in a table of 10,000 cells: a change marks again only the
+ * captions it touches, and the table that holds the cursor is marked again only when it is another table. A document
+ * that is only read is marked whole at each change, since its captions name its scrollers by their place.
+ */
+export function tableStates(editable: () => boolean): Plugin {
+  // `writing` is null until the editor first says whether it is written in (the view does not stand at the start).
+  type Marks = { set: DecorationSet; writing: boolean | null; current: number | null };
+  const key = new PluginKey<Marks>('tableStates');
+  const captionMark = (pos: number, caption: PMNode, id?: string) =>
+    Decoration.node(
+      pos,
+      pos + caption.nodeSize,
+      { ...(caption.content.size === 0 ? { 'data-caption-empty': '' } : {}), ...(id ? { id } : {}) },
+      { caption: true },
+    );
+  const currentMark = ({ pos, node }: { pos: number; node: PMNode }) =>
+    Decoration.node(pos, pos + node.nodeSize, { 'data-table-current': '' }, { current: true });
+  const whole = (state: EditorState, writing: boolean): Marks => {
+    const found: Decoration[] = [];
+    state.doc.descendants((node, pos) => {
+      if (node.type.name !== 'tableBlock') return node.isBlock && !node.isTextblock;
+      const table = node.firstChild;
+      const caption = node.lastChild;
+      if (!table || caption?.type.name !== 'tableCaption') return true;
+      const captionAt = pos + node.nodeSize - 1 - caption.nodeSize;
+      const empty = caption.content.size === 0;
+      const id = `table-caption-${captionAt}`;
+      if (empty || !writing) found.push(captionMark(captionAt, caption, writing || empty ? undefined : id));
+      // A table that is only read is scrolled by the keyboard as well as the pointer: its scroller is a stop of the
+      // Tab order, a region, and named by the caption (D4's review B9; the README of Domico, "What the editor owes a
+      // table that is only read"). In a document being written the caret moves through the cells and scrolls it.
+      if (!writing) {
+        found.push(
+          Decoration.node(pos + 1, pos + 1 + table.nodeSize, {
+            tabindex: '0',
+            role: 'region',
+            ...(empty ? { 'aria-label': TABLE_REGION } : { 'aria-labelledby': id }),
+          }),
+        );
+      }
+      // Tables in its cells.
+      return true;
+    });
+    const around = writing ? tableBlockAround(state) : null;
+    if (around) found.push(currentMark(around));
+    return { set: DecorationSet.create(state.doc, found), writing, current: around?.pos ?? null };
+  };
+  // For a change of editing that came with no transaction (Tiptap's `setEditable`), until the next one.
+  let fallback: { state: EditorState; writing: boolean; set: DecorationSet } | null = null;
+  return new Plugin<Marks>({
+    key,
+    state: {
+      init: () => ({ set: DecorationSet.empty, writing: null, current: null }),
+      apply(tr, last, _before, state) {
+        const writing = editable();
+        if (writing !== last.writing || (!writing && tr.docChanged)) return whole(state, writing);
+        if (!writing) return last;
+        let { set } = last;
+        if (tr.docChanged) {
+          set = set.map(tr.mapping, state.doc);
+          // The captions in what each step changed, where it stands in the document now.
+          tr.mapping.maps.forEach((map, index) => {
+            const later = tr.mapping.slice(index + 1);
+            map.forEach((_oldStart, _oldEnd, start, end) => {
+              state.doc.nodesBetween(later.map(start, -1), later.map(end, 1), (node, pos) => {
+                if (node.type.name !== 'tableCaption') return !node.isTextblock;
+                set = set.remove(set.find(pos, pos + node.nodeSize, (spec) => spec.caption === true));
+                if (node.content.size === 0) set = set.add(state.doc, [captionMark(pos, node)]);
+                return false;
+              });
+            });
+          });
+        }
+        const around = tableBlockAround(state);
+        const now = around?.pos ?? null;
+        const was = last.current === null ? null : tr.mapping.mapResult(last.current, 1);
+        const kept = was && !was.deleted ? was.pos : null;
+        const marked = now !== null && set.find(now, now, (spec) => spec.current === true).length > 0;
+        if (now !== kept || (now !== null && !marked)) {
+          set = set.remove(set.find(undefined, undefined, (spec) => spec.current === true));
+          if (around) set = set.add(state.doc, [currentMark(around)]);
+        }
+        return { set, writing, current: now };
+      },
+    },
+    props: {
+      decorations(state) {
+        const marks = key.getState(state);
+        const writing = editable();
+        if (marks && marks.writing === writing) return marks.set;
+        if (fallback?.state !== state || fallback.writing !== writing) {
+          fallback = { state, writing, set: whole(state, writing).set };
+        }
+        return fallback.set;
+      },
+    },
+  });
+}
+
+/** How near the lower border of a row the pointer is taken to be on it, in CSS pixels: /4's. */
+const BORDER_REACH = 5;
+/** Beside the pointer, over a border that can be dragged and while a row is dragged. Hidden from a screen reader: the field of the table's toolbar says the same. */
+export const RESIZE_HINTS = { row: 'Drag to resize row', column: 'Drag to resize column' } as const;
+export const resizeHintOf = (pixels: number) => `${pixels} px`;
+
+/**
+ * A row's lower border, dragged, sets the row's height (/4's `rowResizing`); a column's right border, dragged, sets
+ * the column's width (/4's, by prosemirror-tables' `columnResizing`, which finds the border and marks it, and whose
+ * own drag this one takes the place of); and over any border that can be dragged a hint beside the pointer says so.
+ * The row under the pointer carries `data-row-resize` and the editor `data-row-resizing` while a row is dragged,
+ * which Domico draws. What a drag draws is not a change to the document: it is written once, when the button is let
+ * go, through the commands' own writing (`rowDragged`, `columnDragged`), as one step to undo. Escape, a button lost
+ * outside the window, the window's blur or a cancelled pointer end it with nothing written.
+ *
+ * The row or the cell is found again from its element at each move and after each change, since a change from the
+ * other writer arrives as one replace of the whole document, which no position outlasts; one whose element has gone
+ * ends the drag. A drag is a pointer's: the field of the table's toolbar sets a size without one (WCAG 2.5.7).
+ */
+function bordersDragged(): Plugin {
+  let hint: HTMLElement | null = null;
+  const showHint = (text: string | null, x = 0, y = 0) => {
+    if (!text) {
+      hint?.remove();
+      hint = null;
+      return;
+    }
+    if (!hint) {
+      hint = document.createElement('div');
+      hint.setAttribute('aria-hidden', 'true');
+      hint.className = styles.resizeHint ?? '';
+      document.body.append(hint);
+    }
+    hint.textContent = text;
+    hint.style.left = `${x + 14}px`;
+    hint.style.top = `${y + 14}px`;
+  };
+  // Where the row or cell of an element stands in the document now; null where it is no longer in this editor.
+  const placeOf = (view: EditorView, element: Element, types: string[]) => {
+    if (!element.isConnected || !view.dom.contains(element)) return null;
+    try {
+      const pos = view.posAtDOM(element, 0) - 1;
+      const name = view.state.doc.nodeAt(pos)?.type.name;
+      return name && types.includes(name) ? pos : null;
+    } catch {
+      return null;
+    }
+  };
+  const ROW = ['tableRow'];
+  const CELL = ['tableCell', 'tableHeader'];
+  // A middle press taken on a column's or a row's edge writes nothing, its release included. On Linux, Chromium
+  // pastes the primary selection (whatever was last chosen, anywhere) when the middle button is let go: as a `paste`
+  // event to the element that holds the cursor, after the release. The platform's press moves the cursor to itself
+  // first; a press cancelled here leaves it where it was, so the paste would go where nobody pressed (CI pasted
+  // "Before " into a cell). That one paste is refused, and the release cancelled: armed by the press, and taken away
+  // a task after the release, at the next key (so that a paste by the keyboard is never refused), at the next press
+  // of any button, when the window loses the focus, or when the editor goes. One set at a time: a press that arms
+  // finds none, since the next press takes it away. The press that arms has passed the window by then, so its own
+  // listener for the next press is not run for it.
+  // Refused by cancelling it alone: ProseMirror leaves a cancelled event to others (`eventBelongsToView`), and a
+  // field's own paste is its default. The release is cancelled as well, though nothing a Mac shows comes of it:
+  // Linux has passed only the two together (run 50615848018), and the refusal alone has never met the real paste.
+  // The ceiling: where the release never reaches the page (a window manager's or a pen's grab), a paste made with no
+  // key and no press in the page (the browser's Edit menu, a voice or a clipboard manager's paste, a touch keyboard's
+  // paste button) is refused once, in the whole window, until the next key, press or loss of focus (reviewers A and
+  // B of slice A4).
+  let pasteArmed: (() => void) | null = null;
+  const pasteNothing = (view: EditorView) => {
+    if (pasteArmed) return;
+    const win = view.dom.ownerDocument.defaultView ?? window;
+    const refuse = (event: Event) => event.preventDefault();
+    const released = (event: MouseEvent) => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      win.setTimeout(disarm);
+    };
+    const disarm = () => {
+      win.removeEventListener('paste', refuse, true);
+      win.removeEventListener('mouseup', released, true);
+      win.removeEventListener('mousedown', disarm, true);
+      win.removeEventListener('keydown', disarm, true);
+      win.removeEventListener('blur', disarm);
+      if (pasteArmed === disarm) pasteArmed = null;
+    };
+    win.addEventListener('paste', refuse, true);
+    win.addEventListener('mouseup', released, true);
+    win.addEventListener('mousedown', disarm, true);
+    win.addEventListener('keydown', disarm, true);
+    win.addEventListener('blur', disarm);
+    pasteArmed = disarm;
+  };
+  // The row whose lower border is under the pointer: its element and its place in the document.
+  const rowAt = (view: EditorView, event: MouseEvent) => {
+    const cell = (event.target as Element | null)?.closest?.('td, th');
+    if (!cell || !view.dom.contains(cell)) return null;
+    const row = cell.closest('tr');
+    if (!row || Math.abs(event.clientY - cell.getBoundingClientRect().bottom) > BORDER_REACH) return null;
+    const pos = placeOf(view, row, ROW);
+    return pos === null ? null : { row, pos };
+  };
+  type Drawn = { pos: number; height: number | null; dragging: boolean } | null;
+  const key = new PluginKey<Drawn>('rowResizing');
+
+  // The drag under way: what to do after a change to the document, and how it ends.
+  let drag: { refresh: () => void; stop: (write: boolean, quietly?: boolean) => void } | null = null;
+  /** Follows the pointer until the button is let go (`ended(true)`) or the drag is given up (`ended(false)`). */
+  const follow = (
+    view: EditorView,
+    {
+      moved,
+      refresh,
+      ended,
+    }: { moved: (event: MouseEvent) => void; refresh: () => void; ended: (write: boolean) => void },
+  ) => {
+    const win = view.dom.ownerDocument.defaultView ?? window;
+    // A move with the button no longer down is a release the window did not hear.
+    const move = (event: MouseEvent) => (event.buttons & 1 ? moved(event) : stop(false));
+    const up = () => stop(true);
+    const cancel = () => stop(false);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      stop(false);
+    };
+    const stop = (write: boolean, quietly = false) => {
+      win.removeEventListener('mousemove', move);
+      win.removeEventListener('mouseup', up);
+      win.removeEventListener('keydown', escape, true);
+      win.removeEventListener('blur', cancel);
+      win.removeEventListener('pointercancel', cancel);
+      drag = null;
+      showHint(null);
+      // A view that is being destroyed is told nothing.
+      if (!quietly) ended(write);
+    };
+    win.addEventListener('mousemove', move);
+    win.addEventListener('mouseup', up);
+    win.addEventListener('keydown', escape, true);
+    win.addEventListener('blur', cancel);
+    win.addEventListener('pointercancel', cancel);
+    drag = { refresh, stop };
+  };
+
+  const dragRow = (view: EditorView, event: MouseEvent, row: HTMLTableRowElement, at: number) => {
+    const startY = event.clientY;
+    const startHeight = Math.round(row.getBoundingClientRect().height);
+    let height = startHeight;
+    const draw = (pos: number) =>
+      view.dispatch(
+        view.state.tr.setMeta(key, { pos, height, dragging: true }).setMeta('addToHistory', false),
+      );
+    draw(at);
+    follow(view, {
+      moved(moved) {
+        const pos = placeOf(view, row, ROW);
+        if (pos === null) return drag?.stop(false);
+        height = draggedSize(startHeight + moved.clientY - startY, ROW_HEIGHT_LEAST, HEIGHT_MOST);
+        draw(pos);
+        showHint(resizeHintOf(height), moved.clientX, moved.clientY);
+      },
+      refresh() {
+        const pos = placeOf(view, row, ROW);
+        if (pos === null) drag?.stop(false);
+        else if (pos !== key.getState(view.state)?.pos) draw(pos);
+      },
+      ended(write) {
+        const pos = placeOf(view, row, ROW);
+        const tr = view.state.tr.setMeta(key, null);
+        if (write && pos !== null && view.editable) rowDragged(tr, pos, startHeight, height);
+        view.dispatch(tr);
+      },
+    });
+  };
+
+  const dragColumn = (view: EditorView, event: MouseEvent, at: number) => {
+    const element = view.nodeDOM(at);
+    const node = view.state.doc.nodeAt(at);
+    if (!(element instanceof HTMLElement) || !node) return false;
+    const startX = event.clientX;
+    // The width its last column is drawn at: its own, or its share of what the cell's other columns leave.
+    const span = Number(node.attrs.colspan) || 1;
+    const widths = Array.isArray(node.attrs.colwidth) ? (node.attrs.colwidth as number[]) : [];
+    const startWidth =
+      widths[span - 1] ||
+      (element.offsetWidth - widths.reduce((sum, each) => sum + (each || 0), 0)) /
+        Math.max(1, span - widths.filter(Boolean).length);
+    let width = startWidth;
+    // prosemirror-tables keeps its mark on the border while its state says a drag runs, and moves it with nothing else.
+    const mark = (pos: number) => {
+      if (columnResizingPluginKey.getState(view.state)?.activeHandle !== pos) {
+        view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setHandle: pos }));
+      }
+      view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setDragging: { startX, startWidth } }));
+    };
+    // The column drawn at the width of the drag, as the library's own drag draws it; at its end the table's view
+    // draws the whole table again.
+    const draw = (pos: number, drawn: number) => {
+      const $cell = view.state.doc.resolve(pos);
+      const table = $cell.node(-1);
+      const dom = element.closest('table');
+      const colgroup = dom?.querySelector(':scope > colgroup');
+      if (!dom || !(colgroup instanceof HTMLTableColElement)) return;
+      const column =
+        TableMap.get(table).colCount(pos - $cell.start(-1)) +
+        (Number($cell.nodeAfter?.attrs.colspan) || 1) -
+        1;
+      updateColumnsOnResize(table, colgroup, dom, COLUMN_WIDTH_LEAST, column, drawn);
+    };
+    mark(at);
+    draw(at, width);
+    follow(view, {
+      moved(moved) {
+        const pos = placeOf(view, element, CELL);
+        if (pos === null) return drag?.stop(false);
+        width = draggedSize(startWidth + moved.clientX - startX, COLUMN_WIDTH_LEAST, WIDTH_MOST);
+        draw(pos, width);
+        showHint(RESIZE_HINTS.column, moved.clientX, moved.clientY);
+      },
+      refresh() {
+        const pos = placeOf(view, element, CELL);
+        if (pos === null) return drag?.stop(false);
+        if (columnResizingPluginKey.getState(view.state)?.activeHandle !== pos) mark(pos);
+        draw(pos, width);
+      },
+      ended(write) {
+        const pos = placeOf(view, element, CELL);
+        const tr = view.state.tr.setMeta(columnResizingPluginKey, { setHandle: pos ?? -1 });
+        if (write && pos !== null && view.editable) columnDragged(tr, pos, startWidth, width);
+        view.dispatch(tr);
+        if (pos === null) return;
+        // The table drawn as the document has it, written or not: a drag that ends with nothing written leaves no
+        // change for the view to draw, and the drawing of the drag stood (reviewer B of slice A4, S-3).
+        const wrap = (element.closest('table') as HTMLElement | null)?.parentElement;
+        if (wrap) TABLE_VIEWS.get(wrap)?.redraw();
+      },
+    });
+    return true;
+  };
+
+  const plugin: Plugin<Drawn> = new Plugin<Drawn>({
+    key,
+    state: {
+      init: () => null,
+      apply: (tr, drawn) => {
+        const next = tr.getMeta(key) as Drawn | undefined;
+        if (next !== undefined) return next;
+        return drawn && { ...drawn, pos: tr.mapping.map(drawn.pos) };
+      },
+    },
+    props: {
+      attributes: (state): Record<string, string> =>
+        key.getState(state)?.dragging ? { 'data-row-resizing': '' } : {},
+      decorations(state) {
+        const drawn = key.getState(state);
+        const row = drawn && state.doc.nodeAt(drawn.pos);
+        if (!drawn || row?.type.name !== 'tableRow') return null;
+        const attrs: Record<string, string> = { 'data-row-resize': '' };
+        if (drawn.height) attrs.style = `height: ${drawn.height}px`;
+        return DecorationSet.create(state.doc, [Decoration.node(drawn.pos, drawn.pos + row.nodeSize, attrs)]);
+      },
+      handleDOMEvents: {
+        mousemove(view, event) {
+          if (drag || !view.editable) return false;
+          const over = rowAt(view, event);
+          const marked = key.getState(view.state)?.pos ?? null;
+          if ((over?.pos ?? null) !== marked) {
+            view.dispatch(
+              view.state.tr
+                .setMeta(key, over ? { pos: over.pos, height: null, dragging: false } : null)
+                .setMeta('addToHistory', false),
+            );
+          }
+          // After `columnResizing` has seen the same move and marked a column's border, or not.
+          queueMicrotask(() => {
+            if (drag) return;
+            const column = view.dom.classList.contains('resize-cursor');
+            showHint(
+              over ? RESIZE_HINTS.row : column ? RESIZE_HINTS.column : null,
+              event.clientX,
+              event.clientY,
+            );
+          });
+          return false;
+        },
+        mouseleave(view) {
+          if (drag) return false;
+          showHint(null);
+          if (key.getState(view.state))
+            view.dispatch(view.state.tr.setMeta(key, null).setMeta('addToHistory', false));
+          return false;
+        },
+        // Before `columnResizing`'s own (this plugin stands first, tests/unit/table-settings.test.ts). On a column's
+        // edge every press is taken here, whatever its button, and only the main button's starts a drag: the
+        // library's own drag, which writes widths the rules refuse and is lost to the other writer's changes, starts
+        // on any button (its handler reads none), and a middle or right press, or a pen's barrel button, wiped the
+        // width (reviewer B of slice A4, M-1). Where the editor cannot be written in, the library's drag does not
+        // start either.
+        mousedown(view, event) {
+          if (!view.editable || drag) return false;
+          const column = columnResizingPluginKey.getState(view.state);
+          if (column && column.activeHandle > -1 && !column.dragging) {
+            if (event.button === 0) dragColumn(view, event, column.activeHandle);
+            // Not the browser's either: a middle press would start its scrolling there. A right press keeps its context
+            // menu.
+            if (event.button !== 2) event.preventDefault();
+            if (event.button === 1) pasteNothing(view);
+            return true;
+          }
+          if (event.button !== 0 && event.button !== 1) return false;
+          const over = rowAt(view, event);
+          if (!over) {
+            showHint(null);
+            return false;
+          }
+          event.preventDefault();
+          // A middle press on a row's edge writes nothing either: cancelled, it leaves the cursor where it was, and
+          // Linux's paste at its release would put words there, where nobody pressed.
+          if (event.button === 1) {
+            pasteNothing(view);
+            return true;
+          }
+          dragRow(view, event, over.row, over.pos);
+          return true;
+        },
+      },
+    },
+    view: () => ({
+      // After this change has been drawn: a dispatch of its own is not made in the middle of another.
+      update(view, before) {
+        if (!drag || view.state.doc === before.doc) return;
+        const under = drag;
+        queueMicrotask(() => {
+          if (drag === under && !view.isDestroyed) under.refresh();
+        });
+      },
+      // A view destroyed during a drag, or with a paste refused, lets go of the window, and is sent nothing.
+      destroy() {
+        drag?.stop(false, true);
+        pasteArmed?.();
+        showHint(null);
+      },
+    }),
+  });
+  return plugin;
+}
 
 // ── Image (FR-ED-08) ────────────────────────────────────────────────────────
 
@@ -1791,7 +2616,9 @@ export function extensions(
           ArrowLeft: () => besideTable(this.editor, 'left'),
         };
       },
-    }),
+      // A column's width by dragging its border (/4's; register D647): prosemirror-tables' `columnResizing`, which
+      // acts only while the document can be edited. The least width is /4's.
+    }).configure({ resizable: true, cellMinWidth: COLUMN_WIDTH_LEAST, View: FlooredTableView }),
     TableRow.extend({
       content: `(tableCell | tableHeader){0,${TABLE_MOST}}`,
       // A row's height (row v4-table-lines), drawn as the widths of the columns are, in a `style`
@@ -1819,6 +2646,7 @@ export function extensions(
     TableCell.extend({ addAttributes: borderedCell }),
     TableBlock,
     TableCaption,
+    TableSettings,
     ImageBlock.configure({
       documentId: images?.documentId ?? null,
       unreferencedDays: images?.unreferencedDays ?? 30,

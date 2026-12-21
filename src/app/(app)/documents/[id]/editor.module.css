@@ -217,13 +217,18 @@
     margin-block-start: var(--sp-0);
   }
 
+  /* With the controls over the text (from .toolbar on): the toolbars (the selection's and the table's), a block's own
+     row (its menu), and the hint beside a dragged edge. On paper they would stand over a line, with a shadow. */
   .working > .people,
   .working > .workingEnd,
   .hint,
   .reader,
   .tip,
   .wayBack,
-  .picker {
+  .picker,
+  .toolbar,
+  .controls,
+  .resizeHint {
     display: none;
   }
 }
@@ -394,9 +399,55 @@
   }
 }
 
+/* Beside the pointer over a border of a table that can be dragged, and while one is dragged (./extensions.tsx,
+   `bordersDragged`): /4's hint, in the colours of Domico's tooltip. The script places it; it takes no pointer and is
+   hidden from a screen reader. */
+.resizeHint {
+  position: fixed;
+  z-index: 1000;
+  padding: calc(var(--sp-1) / 2) calc(var(--sp-1) * 1.5);
+  border-radius: var(--radius-sm);
+  background: var(--fg-1);
+  color: var(--bg-surface);
+  box-shadow: var(--shadow-2);
+  font: var(--fw-medium) var(--fs-2xs) / 1.3 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .resizeHint {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* A picture of a value in the table's toolbar (./table-toolbar.tsx): the size of Domico's icons, at the scale. */
+.glyph {
+  inline-size: calc(16px * var(--scale));
+  block-size: calc(16px * var(--scale));
+}
+
 /* The controls of a block, inside the block and clear of its text. */
 .controls {
   margin-block: var(--sp-2);
+}
+
+/* The table's toolbar where it does not fit beside the Table menu (a phone's width): it stands under the menu, and
+   the current table's row of controls makes room for it while it shows, so that it covers no text. The room is the
+   toolbar's height and its gap, which table-toolbar.tsx reads and sets on the surface. */
+.surface:has(.toolbar[data-under]) :global([data-table-current]) > .controls,
+.surface:has(.toolbar[data-under]) :global([data-table-current]) > * > .controls {
+  padding-block-end: var(--table-toolbar-room, 0px);
+}
+
+/* Each table of a document that can be written in whose toolbar stands under its menu keeps that room above it,
+   the cursor in it or not, so that nothing moves when the cursor goes in or out (the owner's choice of 20 December
+   2026). table-toolbar.tsx measures each table's row with a ruler and marks it. Not on paper. */
+@media not print {
+  .surface.writable :global(.node-tableBlock) > .controls[data-table-room],
+  .surface.writable :global(.node-tableBlock) > * > .controls[data-table-room] {
+    padding-block-end: var(--table-toolbar-room, 0px);
+  }
 }
 
 /* The code of a code block is never what the browser holds the page to while

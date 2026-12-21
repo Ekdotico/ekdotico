@@ -3955,32 +3955,68 @@ describe('no control of this release sets them (row v4-rollout-two-releases), as
     expect(JSON.stringify(SLASH_COMMANDS)).not.toMatch(named);
   });
 
-  it('no file of the application names one, outside the schema, and none writes one', () => {
-    const files = (folder: string): string[] =>
-      readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory()
-          ? files(join(folder, entry.name))
-          : /\.tsx?$/.test(entry.name)
-            ? [join(folder, entry.name)]
-            : [],
-      );
+  // The lines of a table have their controls from slice A4 (./table-toolbar.tsx), and are tested below.
+  it('no file of the application names a layout, a tone or a language outside the schema, and none writes one', () => {
     const NAMES =
-      /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|lineStyle|TonedHighlight|languageTag|LANGUAGE_TAGS)\b|data-(frame|line-style|borders)/;
-    const SCHEMA = ['extensions.tsx', 'text-style.ts', 'languages.ts'].map((file) =>
-      join('src/app/(app)/documents/[id]', file),
-    );
-    const naming = files('src').filter((file) => NAMES.test(readFileSync(file, 'utf8')));
+      /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight|languageTag|LANGUAGE_TAGS)\b/;
+    const SCHEMA = ['extensions.tsx', 'text-style.ts', 'languages.ts'].map((file) => join(DOCUMENT, file));
+    const naming = sources().filter((file) => NAMES.test(readFileSync(file, 'utf8')));
     expect(naming.sort()).toEqual(SCHEMA.sort());
-    // A change to a node's attributes or a mark, on a line that names one of them.
-    const WRITES = /setNodeMarkup|setNodeAttribute|updateAttributes|setMark|unsetMark|toggleMark|addMark/;
     const NAMED =
-      /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|frame|lineStyle|height|borders|textTone|textFont|textSize|tone)\b/;
-    const writing = files('src').flatMap((file) =>
-      readFileSync(file, 'utf8')
-        .split('\n')
-        .filter((line) => WRITES.test(line) && NAMED.test(line))
-        .map((line) => `${file}: ${line.trim()}`),
+      /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textTone|textFont|textSize|tone)\b/;
+    expect(writes(NAMED)).toEqual([]);
+  });
+});
+
+const DOCUMENT = 'src/app/(app)/documents/[id]';
+const sources = (folder = 'src'): string[] =>
+  readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? sources(join(folder, entry.name))
+      : /\.tsx?$/.test(entry.name)
+        ? [join(folder, entry.name)]
+        : [],
+  );
+/** A change to a node's attributes or a mark, on a line that names one of them: its file, its line number and the line. */
+const writes = (named: RegExp) =>
+  sources().flatMap((file) =>
+    readFileSync(file, 'utf8')
+      .split('\n')
+      .flatMap((line, index) =>
+        /setNodeMarkup|setNodeAttribute|updateAttributes|setMark|unsetMark|toggleMark|addMark/.test(line) &&
+        named.test(line)
+          ? [{ file, line: index + 1, text: line.trim() }]
+          : [],
+      ),
+  );
+
+describe('the settings of a table (slice A4): one place writes them', () => {
+  it('names the lines of a table only in the schema and in the table’s toolbar', () => {
+    const NAMES = /\blineStyle\b|data-(frame|line-style|borders)/;
+    const naming = sources().filter((file) => NAMES.test(readFileSync(file, 'utf8')));
+    expect(naming.sort()).toEqual(
+      ['extensions.tsx', 'table-toolbar.tsx'].map((file) => join(DOCUMENT, file)).sort(),
     );
-    expect(writing).toEqual([]);
+  });
+
+  it('writes a frame, a line style, a height, a cell’s borders or a column’s width only in the commands and the drag of extensions.tsx', () => {
+    const file = join(DOCUMENT, 'extensions.tsx');
+    const lines = readFileSync(file, 'utf8').split('\n');
+    const from = lines.findIndex((line) => line.startsWith('// ── The settings of a table')) + 1;
+    const to = lines.findIndex((line, index) => index >= from && line.startsWith('// ── Image'));
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    const found = writes(/\b(frame|lineStyle|height|borders|colwidth)\b/);
+    // The frame and line style, the borders, the height and the width: the field and the drag write a height or a
+    // width through the same line. A write inside prosemirror-tables, which no scan of this repository sees, is
+    // shut out another way: its own column drag never starts, since the app's handler stands before it and takes
+    // every press on a column's edge, whatever its button, starting its own drag for the main button alone
+    // (table-settings.test.ts, "the end of a drag of an edge"; tables.spec.ts presses an edge with each button).
+    expect(found.length).toBe(4);
+    for (const each of found) {
+      expect(each.file, each.text).toBe(file);
+      expect(each.line, each.text).toBeGreaterThan(from);
+      expect(each.line, each.text).toBeLessThan(to);
+    }
   });
 });

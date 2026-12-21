@@ -104,7 +104,7 @@ describe('the document sheet (/4 adoption A3)', () => {
 
   it('prints the mark and neither the controls nor the hint', () => {
     expect(css).toMatch(
-      /\.working > \.people,\s*\.working > \.workingEnd,\s*\.hint,\s*\.reader,\s*\.tip,\s*\.wayBack,\s*\.picker \{\s*display: none;/,
+      /\.working > \.people,\s*\.working > \.workingEnd,\s*\.hint,\s*\.reader,\s*\.tip,\s*\.wayBack,\s*\.picker,\s*\.toolbar,\s*\.controls,\s*\.resizeHint \{\s*display: none;/,
     );
   });
 });
