@@ -16,9 +16,9 @@ test.beforeAll(() => startCollab());
 test.afterAll(stopCollab);
 
 const text = (page: Page) => page.getByRole('textbox', { name: 'Document text' });
-const box = (page: Page) => page.getByRole('complementary', { name: 'Settings' });
-const show = (page: Page) => page.getByRole('button', { name: 'Show settings' });
-const hide = (page: Page) => page.getByRole('button', { name: 'Hide settings' });
+const box = (page: Page) => page.getByRole('complementary', { name: 'Inspector' });
+const show = (page: Page) => page.getByRole('button', { name: 'Show inspector' });
+const hide = (page: Page) => page.getByRole('button', { name: 'Hide inspector' });
 const status = (page: Page, words: string | RegExp) => page.getByRole('button', { name: words });
 
 // The sheet is as wide as the design package makes it, which leaves the desk beside it too narrow for the box
@@ -103,11 +103,11 @@ test('the box opens and folds beside the sheet from 1100px, and the editor is ne
   await expect(box(page)).toBeVisible();
 
   // Across the breakpoint and back: under it nothing of the box is drawn, over it the box is as it was. Over 1100px
-  // but with no room beside the sheet for the box at its least width, it is not drawn either.
+  // but with no room beside the sheet, the button is there and the box is not open, whatever was kept for the
+  // docked one (the next test is that form).
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(box(page)).toHaveCount(0);
-  await expect(show(page)).toBeHidden();
-  await expect(hide(page)).toBeHidden();
+  await expect(show(page)).toBeVisible();
   expect(await marked(page)).toBe(true);
   await page.setViewportSize({ width: 1099, height: 900 });
   await expect(box(page)).toHaveCount(0);
@@ -127,6 +127,92 @@ test('the box opens and folds beside the sheet from 1100px, and the editor is ne
   expect(await marked(page)).toBe(true);
 });
 
+test('where the desk is too narrow the box opens over the margin, only when asked, clear of the text', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await enter(page);
+  await opened(page);
+  await text(page).click();
+  await page.keyboard.type('Words that stay.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a1');
+  await expect(status(page, 'In sync')).toBeVisible();
+
+  // Closed on every load, whatever was kept for the docked form, and the button is there from 1100px.
+  await page.evaluate(() => window.localStorage.setItem('ekd:inspector', 'open'));
+  await page.reload();
+  await expect(text(page)).toBeVisible();
+  await expect(show(page)).toBeVisible();
+  await expect(box(page)).toHaveCount(0);
+  await mark(page);
+
+  // It never opens of itself on a table: the cursor in one leaves it closed.
+  await text(page).locator('td').first().click();
+  await expect(box(page)).toHaveCount(0);
+
+  // Opened, at every width in question it is over the margin and clear of the text's measure, moves nothing, and
+  // keeps the sheet as wide as it was (read from what is drawn, never from a width of a font).
+  const sheetBefore = (await page.locator('[data-sheet]').boundingBox())!;
+  const textBefore = (await text(page).boundingBox())!;
+  await show(page).click();
+  await expect(box(page)).toBeVisible();
+  await expect(box(page).getByRole('heading', { level: 2, name: 'Table' })).toBeVisible();
+  expect(await box(page).getByRole('separator').count()).toBe(0);
+  for (const width of [1100, 1280, 1366, 1440, 1536]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(box(page)).toBeVisible();
+    const drawn = (await box(page).boundingBox())!;
+    const measure = (await text(page).boundingBox())!;
+    expect(drawn.x, `${width}: the box starts after the text's measure ends`).toBeGreaterThanOrEqual(
+      measure.x + measure.width,
+    );
+    expect(drawn.x + drawn.width, `${width}: the box is inside the window`).toBeLessThanOrEqual(width);
+    expect(await marked(page)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const sheetAfter = (await page.locator('[data-sheet]').boundingBox())!;
+  const textAfter = (await text(page).boundingBox())!;
+  expect(sheetAfter.width).toBe(sheetBefore.width);
+  expect(textAfter.x).toBe(textBefore.x);
+  expect(textAfter.width).toBe(textBefore.width);
+
+  // Not a dialog: the text takes the keyboard while it is open, and the box stays.
+  expect(await page.locator('aside[aria-label="Inspector"]').getAttribute('aria-modal')).toBeNull();
+  await text(page).locator('td').first().click();
+  await page.keyboard.type('b');
+  await expect(text(page)).toContainText('b');
+  await expect(box(page)).toBeVisible();
+
+  // Escape from the button closes it, and the focus is on the button.
+  await show(page).or(hide(page)).focus();
+  await page.keyboard.press('Escape');
+  await expect(box(page)).toHaveCount(0);
+  await expect(show(page)).toBeFocused();
+
+  // The button opens it and closes it again.
+  await show(page).click();
+  await expect(box(page)).toBeVisible();
+  await hide(page).click();
+  await expect(box(page)).toHaveCount(0);
+
+  // Focus is never left under it: where it goes to what the box covers, the box closes.
+  await show(page).click();
+  await expect(box(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Find', exact: true }).focus();
+  await expect(box(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find', exact: true })).toBeFocused();
+  expect(await marked(page)).toBe(true);
+
+  // Back where there is room: docked again, as it was kept (open), and still the same editor.
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await expect(box(page)).toBeVisible();
+  expect(await marked(page)).toBe(true);
+});
+
 test('the box has a name, takes Tab after the text, and Escape in it returns to the text', async ({
   page,
 }) => {
@@ -141,7 +227,7 @@ test('the box has a name, takes Tab after the text, and Escape in it returns to 
   // The toggle comes after the text in the Tab order, and the box after the toggle.
   const order = await page.evaluate(() => {
     const textbox = document.querySelector('[role="textbox"][aria-label="Document text"]')!;
-    const aside = document.querySelector('aside[aria-label="Settings"]')!;
+    const aside = document.querySelector('aside[aria-label="Inspector"]')!;
     return !!(textbox.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(order).toBe(true);

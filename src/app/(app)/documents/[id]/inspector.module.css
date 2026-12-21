@@ -31,6 +31,20 @@
     color: var(--fg-1);
   }
 
+  /* Where the desk is too narrow for it (./inspector.tsx measures that), the box opens over the sheet's right margin
+     and the desk: at its least width, on a raised surface with a rule so that what is under it does not show through,
+     and clear of the text's own measure. It moves nothing and the sheet keeps its width. */
+  .side[data-form='over'] .box {
+    box-sizing: content-box;
+    inline-size: 12rem;
+    max-inline-size: none;
+    padding: var(--sp-3);
+    background: var(--bg-raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-3);
+  }
+
   /* The toggle: at the window's right edge, over its box. */
   .toggle {
     position: fixed;

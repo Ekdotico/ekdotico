@@ -28,10 +28,10 @@ export const INSPECTOR_QUERY = 'screen and (min-width: 68.75em)';
 
 /** What the box says of itself. */
 export const INSPECTOR_TEXT = {
-  name: 'Settings',
-  show: 'Show settings',
-  hide: 'Hide settings',
-  resize: 'Resize settings',
+  name: 'Inspector',
+  show: 'Show inspector',
+  hide: 'Hide inspector',
+  resize: 'Resize inspector',
   table: 'Table',
   image: 'Image',
   document: 'Document',
@@ -348,7 +348,12 @@ function Resize({ box }: { box: React.RefObject<HTMLElement | null> }) {
 
 /**
  * The toggle and the box. Wherever the box is not drawn (under 1100px) nothing of it is mounted but the shell: the
- * editor is not touched by it opening, folding or being drawn.
+ * editor is not touched by it opening, folding or being drawn, in either form.
+ *
+ * Two forms, by the room the sheet leaves on the desk (`room`, measured below): where the box fits beside the sheet it
+ * is docked there, and its open or folded is kept; where it does not, it opens over the sheet's right margin and the
+ * desk, only when asked, closed on every load, never of itself, and at its least width. It stands over nothing of the
+ * text's measure (e2e measures it), moves nothing and does not change the sheet's width.
  */
 export function Inspector({ editor }: { editor: Editor }) {
   const wide = useSyncExternalStore(
@@ -362,6 +367,8 @@ export function Inspector({ editor }: { editor: Editor }) {
     const stored = kept(OPEN_KEY);
     return stored === null ? window.innerWidth >= OPEN_FROM : stored === 'open';
   });
+  // The other form's open or closed: never kept, so it is closed on every load whatever was kept for the docked one.
+  const [over, setOver] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   const editable = useEditorState({ editor, selector: ({ editor: now }) => now.isEditable });
@@ -374,19 +381,10 @@ export function Inspector({ editor }: { editor: Editor }) {
   const image = useSelectedImage(editor);
   const chosen = !!table || !!image;
 
-  // Where the person chose, that; else open where the window has the room for it beside the sheet.
-  // Something chosen that the box holds the settings of: it opens on it, as a design tool's inspector does, and the
-  // person's own choice is left as it was.
-  const [wasChosen, setWasChosen] = useState(false);
-  if (chosen !== wasChosen) {
-    setWasChosen(chosen);
-    if (chosen) setOpen(true);
-  }
-
-  // The sheet's width, for the box to keep to the desk beside it, and whether the desk is wide enough for the box at
-  // its narrowest (its least width and a space either side) at all: where it is not, nothing of it is drawn, for a
-  // box squeezed under that breaks its own controls.
-  const [room, setRoom] = useState(true);
+  // The sheet's width, for the docked box to keep to the desk beside it, and whether the desk is wide enough for the
+  // box at its least width and a space either side: where it is not, the box is the other form. Not known before the
+  // sheet is measured, and nothing is drawn till it is.
+  const [room, setRoom] = useState<boolean | null>(null);
   useEffect(() => {
     const sheet = document.querySelector<HTMLElement>('[data-sheet]');
     const own = root.current;
@@ -405,37 +403,80 @@ export function Inspector({ editor }: { editor: Editor }) {
       window.removeEventListener('resize', put);
     };
   }, []);
+  const docked = room === true;
+  const shown = docked ? open : over;
 
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    keep(OPEN_KEY, next ? 'open' : 'closed');
+  // Docked: something chosen that the box holds the settings of opens it on that, as a design tool's inspector does,
+  // and the person's own choice is left as it was. Over the sheet it never opens of itself.
+  const [wasChosen, setWasChosen] = useState(false);
+  if (chosen !== wasChosen) {
+    setWasChosen(chosen);
+    if (chosen && docked) setOpen(true);
+  }
+
+  // Over the sheet the box covers what stands under it, so keyboard focus is never left there (WCAG 2.4.11): where
+  // focus goes to something the box covers, the box closes. The simplest rule that holds; the focus stays where it went.
+  useEffect(() => {
+    if (docked || !over) return;
+    const covered = (event: FocusEvent) => {
+      const target = event.target;
+      const edge = box.current?.getBoundingClientRect();
+      if (!(target instanceof Element) || !edge || root.current?.contains(target)) return;
+      const at = target.getBoundingClientRect();
+      if (at.right > edge.left && at.left < edge.right && at.bottom > edge.top && at.top < edge.bottom)
+        setOver(false);
+    };
+    document.addEventListener('focusin', covered);
+    return () => document.removeEventListener('focusin', covered);
+  }, [docked, over]);
+
+  const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (docked) {
+      const next = !open;
+      setOpen(next);
+      keep(OPEN_KEY, next ? 'open' : 'closed');
+      return;
+    }
+    // Opened, focus is on the button (some browsers leave it elsewhere on a press), which is also where Escape returns.
+    if (!over) event.currentTarget.focus();
+    setOver(!over);
   };
 
   return (
-    <div ref={root} className={styles.side} data-open={open ? '' : undefined}>
-      {room ? (
+    <div
+      ref={root}
+      className={styles.side}
+      data-form={room === null ? undefined : docked ? 'docked' : 'over'}
+      data-open={shown ? '' : undefined}
+      onKeyDown={(event) => {
+        // Over the sheet: Escape closes it and focus is on the button that opened it.
+        if (event.key !== 'Escape' || event.defaultPrevented || docked || !over) return;
+        setOver(false);
+        root.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
+      }}
+    >
+      {room !== null ? (
         <Button
           variant="quiet"
           className={styles.toggle}
-          icon={open ? PanelRightCloseIcon : PanelRightOpenIcon}
-          label={open ? INSPECTOR_TEXT.hide : INSPECTOR_TEXT.show}
-          aria-expanded={!!open}
-          aria-controls={open ? id : undefined}
+          icon={shown ? PanelRightCloseIcon : PanelRightOpenIcon}
+          label={shown ? INSPECTOR_TEXT.hide : INSPECTOR_TEXT.show}
+          aria-expanded={shown}
+          aria-controls={shown ? id : undefined}
           onClick={toggle}
         />
       ) : null}
-      {room && open && wide ? (
+      {shown && wide ? (
         <>
-          <Resize box={box} />
+          {docked ? <Resize box={box} /> : null}
           <aside
             ref={box}
             id={id}
             className={styles.box}
             aria-label={INSPECTOR_TEXT.name}
             onKeyDown={(event) => {
-              // Back to the text, unless a control used the key itself (a list closing).
-              if (event.key === 'Escape' && !event.defaultPrevented) editor.commands.focus();
+              // Docked: back to the text, unless a control used the key itself (a list closing).
+              if (docked && event.key === 'Escape' && !event.defaultPrevented) editor.commands.focus();
             }}
           >
             {table ? (
