@@ -22,6 +22,7 @@ import {
   Dialog,
   FormFault,
   Listbox,
+  RadioGroup,
   Stack,
   TextField,
   ToggleButton,
@@ -68,7 +69,8 @@ import {
 
 type Action = (typeof TABLE_ACTIONS)[number][0];
 
-const ICONS: Record<Exclude<Action, 'toggleHeaderRow'> | BorderAction, typeof TableIcon> = {
+/** The glyph of each action; the settings box (./inspector.tsx) draws the same ones. */
+export const TABLE_ICONS: Record<Exclude<Action, 'toggleHeaderRow'> | BorderAction, typeof TableIcon> = {
   addRowBefore: RowInsertTopIcon,
   addRowAfter: RowInsertBottomIcon,
   addColumnBefore: ColumnInsertLeftIcon,
@@ -285,6 +287,67 @@ function besideMenu(controls: Element, width: number, height: number, gap: numbe
   return menu.right + gap + width <= lane.right && height <= row + 2 * gap;
 }
 
+/**
+ * The table the cursor is in, as the toolbar and the settings box (./inspector.tsx) both read it: what each of the
+ * actions allows now, whether it has a header row, and the lines it draws. Null where the cursor is in no table or
+ * the document cannot be edited.
+ */
+export function tableNow(current: Editor) {
+  if (!current.isEditable) return null;
+  const block = tableBlockAround(current.state);
+  if (!block) return null;
+  const caption =
+    block.node.lastChild?.type.name === 'tableCaption' ? block.node.lastChild.textContent.trim() : '';
+  return {
+    pos: block.pos,
+    allowed: tableActionsAllowed(current, block.pos),
+    headerRow: hasHeaderRow(block.node),
+    caption,
+    frame: tableFrame(block.node.attrs.frame),
+    lineStyle: tableLineStyle(block.node.attrs.lineStyle),
+  };
+}
+
+/**
+ * The frame and the line style as two segmented choices, for the settings box (./inspector.tsx): the same two commands
+ * as the toolbar's lists, written here so that the lines of a table are named in the one place.
+ */
+export function TableLinesChoices({
+  editor,
+  table,
+  name,
+}: {
+  editor: Editor;
+  table: NonNullable<ReturnType<typeof tableNow>>;
+  /** Makes the names of the two groups of radios this box's own. */
+  name: string;
+}) {
+  return (
+    <>
+      <RadioGroup
+        legend={TABLE_TOOLBAR_TEXT.frame}
+        name={`${name}-frame`}
+        look="segmented"
+        size="medium"
+        fill
+        options={FRAME_OPTIONS}
+        value={table.frame}
+        onChange={(frame) => editor.commands.setTableLines({ frame: frame as TableFrame })}
+      />
+      <RadioGroup
+        legend={TABLE_TOOLBAR_TEXT.lineStyle}
+        name={`${name}-line-style`}
+        look="segmented"
+        size="medium"
+        fill
+        options={LINE_STYLE_OPTIONS}
+        value={table.lineStyle}
+        onChange={(lineStyle) => editor.commands.setTableLines({ lineStyle: lineStyle as TableLineStyle })}
+      />
+    </>
+  );
+}
+
 export const TableToolbar = memo(function TableToolbar({
   editor,
   surface,
@@ -306,19 +369,11 @@ export const TableToolbar = memo(function TableToolbar({
   const table = useEditorState({
     editor,
     selector: ({ editor: current }) => {
-      if (!current.isEditable) return null;
-      const block = tableBlockAround(current.state);
-      if (!block) return null;
+      const now = tableNow(current);
+      if (!now) return null;
       const { selection } = current.state;
-      const caption =
-        block.node.lastChild?.type.name === 'tableCaption' ? block.node.lastChild.textContent.trim() : '';
       return {
-        pos: block.pos,
-        allowed: tableActionsAllowed(current, block.pos),
-        headerRow: hasHeaderRow(block.node),
-        caption,
-        frame: tableFrame(block.node.attrs.frame),
-        lineStyle: tableLineStyle(block.node.attrs.lineStyle),
+        ...now,
         // Text chosen in one cell (or in the caption, where no mark applies and the formatting toolbar stays away).
         text:
           selection instanceof TextSelection &&
@@ -462,7 +517,7 @@ export const TableToolbar = memo(function TableToolbar({
       <Button
         variant="quiet"
         size="small"
-        icon={ICONS[name]}
+        icon={TABLE_ICONS[name]}
         label={label}
         disabled={!table?.allowed?.[index]}
         onMouseDown={keep}
@@ -474,7 +529,7 @@ export const TableToolbar = memo(function TableToolbar({
     <Button
       variant="quiet"
       size="small"
-      icon={ICONS[name]}
+      icon={TABLE_ICONS[name]}
       label={BORDER_ACTIONS.find(([key]) => key === name)![1]}
       disabled={!table?.allowed}
       onMouseDown={keep}

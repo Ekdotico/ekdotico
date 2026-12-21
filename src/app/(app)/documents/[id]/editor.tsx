@@ -34,6 +34,9 @@ import { ReaderTip } from './reader-tip.tsx';
 import { TAB_HINT } from './shortcuts.ts';
 import { BLOCK_CONTROLS, Editable, SLASH_HINT, copyText, extensions } from './extensions.tsx';
 import { FindBar } from './find-bar.tsx';
+import { Inspector } from './inspector.tsx';
+import { useLineFocus } from './line-focus.ts';
+import { useKeptReadings, useReading } from './readings.ts';
 import { IMAGE_TEXT } from './images.tsx';
 import { MARKDOWN_INPUT } from './input-rules.ts';
 import { MarginView } from './margin-view.tsx';
@@ -332,6 +335,18 @@ function Text({
     onEditor(editor);
   }, [onEditor, editor]);
 
+  // The reader's own settings (./readings.ts), written to the page for as long as the document stands, the settings
+  // box open or not, so that they hold under 1100px where the box is not drawn.
+  useKeptReadings();
+  // D661: focus on the line, for a person who may type; a tick in the margin at the cursor's line.
+  const [focusReading] = useReading('focus');
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const tick = useLineFocus(editor, editable && !reads && focusReading === 'on', frame);
+  const surfaceRef = useCallback((element: HTMLDivElement | null) => {
+    surface.current = element;
+    setFrame(element);
+  }, []);
+
   // The history says what it did (./extensions.tsx, `HISTORY_DONE`), and "Image added" stands only until
   // the document next changes; a failure stays until the next upload.
   useEffect(() => {
@@ -440,7 +455,7 @@ function Text({
         {/* FR-ED-50: find and replace. Outside the surface, so that the focus in its fields is not the text's. */}
         {editor ? <FindBar editor={editor} editable={editable} reads={reads} /> : null}
         <div
-          ref={surface}
+          ref={surfaceRef}
           className={editable && !reads ? `${styles.surface} ${styles.writable}` : styles.surface}
           onFocus={() => (within.current = true)}
           onBlur={(event) => {
@@ -454,6 +469,14 @@ function Text({
           {editor ? <SelectionToolbar editor={editor} surface={surface} rowRef={row} /> : null}
           {editor ? <TableToolbar editor={editor} surface={surface} rowRef={tableRow} /> : null}
           <EditorContent editor={editor} />
+          {/* D661: where the cursor's line is, while the text is in focus. Takes no pointer, and is not read. */}
+          {tick ? (
+            <span
+              className={styles.lineTick}
+              aria-hidden="true"
+              style={{ insetBlockStart: tick.top, blockSize: tick.height }}
+            />
+          ) : null}
           {/* D651: the footnotes once more, in the sheet's end margin; hidden from a screen reader. */}
           {editor ? <MarginView editor={editor} surface={surface} /> : null}
           {editor ? <SlashPaletteList editor={editor} /> : null}
@@ -466,6 +489,9 @@ function Text({
           {/* D646: drawn in the status line at the foot of the window. */}
           {editor ? <StatusCounts editor={editor} /> : null}
         </div>
+        {/* D652: the settings box, after the text in the Tab order. Outside the surface, so that the focus in it is
+            not the text's; it draws nothing under 1100px. */}
+        {editor ? <Inspector editor={editor} /> : null}
       </div>
     </Editable.Provider>
   );

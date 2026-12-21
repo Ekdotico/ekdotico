@@ -82,6 +82,7 @@ export default defineConfig({
         '**/accessibility.spec.ts',
         '**/find.spec.ts',
         '**/tables.spec.ts',
+        '**/inspector.spec.ts',
       ],
     },
     { name: 'editor', use: { ...devices['Desktop Chrome'] }, testMatch: '**/editor.spec.ts' },
@@ -129,6 +130,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/tables.spec.ts',
       dependencies: ['find'],
+    },
+    {
+      // The settings box and focus on the line (slice A6). Starts the collaboration server of its own too.
+      name: 'inspector',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/inspector.spec.ts',
+      dependencies: ['tables'],
     },
     // Find in WebKit, for a machine that has it (`playwright install webkit`) and asks (E2E_WEBKIT=1, with
     // `--project=find-webkit --no-deps`). CI does not: the suite covers the other browsers of NFR-IC-05 later.

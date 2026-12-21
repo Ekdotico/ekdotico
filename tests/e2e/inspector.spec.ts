@@ -1,0 +1,396 @@
+// The settings box and focus on the line (slice A6 of the /4 adoption; register D652, D661), against the real
+// collaboration server, which this file starts and stops, so it waits for the last of the files that start one
+// (playwright.config.ts). The words are written out here and not taken from the code under test. No width of a font
+// and no key of one system's is asserted: the box's place is read from what is drawn, and the keys are Tab, Enter and
+// Escape.
+import type { Page } from '@playwright/test';
+import * as Y from 'yjs';
+import { expect, test } from './fixtures.ts';
+import { newPerson, signUp, type Person } from './account.ts';
+import { connectAs, startCollab, stopCollab } from './collab.ts';
+import { FRAGMENT_NAME } from '../../src/lib/collab/protocol.ts';
+import { accept, invite, shareNew } from './sharing.ts';
+
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(() => startCollab());
+test.afterAll(stopCollab);
+
+const text = (page: Page) => page.getByRole('textbox', { name: 'Document text' });
+const box = (page: Page) => page.getByRole('complementary', { name: 'Settings' });
+const show = (page: Page) => page.getByRole('button', { name: 'Show settings' });
+const hide = (page: Page) => page.getByRole('button', { name: 'Hide settings' });
+const status = (page: Page, words: string | RegExp) => page.getByRole('button', { name: words });
+
+// The sheet is as wide as the design package makes it, which leaves the desk beside it too narrow for the box
+// until the window is about 1650px wide; 1920px has room, and opens the box of itself (from 1600px).
+const WIDE = 1920;
+
+async function ensureOpen(page: Page) {
+  if (await show(page).isVisible()) await show(page).click();
+  await expect(box(page)).toBeVisible();
+}
+
+async function enter(page: Page, person: Person = newPerson()) {
+  await signUp(page, person);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  return person;
+}
+
+async function opened(page: Page) {
+  await page.getByRole('button', { name: 'New document' }).click();
+  await page.waitForURL(/\/documents\/[0-9a-f-]{36}$/);
+  await expect(text(page)).toBeVisible();
+  await expect(status(page, 'In sync')).toBeVisible();
+}
+
+/** Puts a mark on the editor and on its element: a remount of either would make new ones, with no mark. */
+async function mark(page: Page) {
+  await text(page).evaluate((element) => {
+    const held = element as unknown as { __kept?: boolean; editor: { __kept?: boolean } };
+    held.__kept = true;
+    held.editor.__kept = true;
+  });
+}
+async function marked(page: Page) {
+  return text(page).evaluate((element) => {
+    const held = element as unknown as { __kept?: boolean; editor: { __kept?: boolean } };
+    return held.__kept === true && held.editor.__kept === true;
+  });
+}
+
+async function withTable(page: Page) {
+  await text(page).click();
+  await page.keyboard.type('Before the table.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  for (const row of [1, 2, 3]) {
+    for (const column of ['a', 'b', 'c']) {
+      await page.keyboard.type(`${column}${row}`);
+      if (!(row === 3 && column === 'c')) await page.keyboard.press('Tab');
+    }
+  }
+  await expect(text(page).locator('td')).toHaveCount(9);
+}
+
+test('the box opens and folds beside the sheet from 1100px, and the editor is never made again', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await text(page).click();
+  await page.keyboard.type('Words that stay.');
+  await mark(page);
+
+  // Open of itself in a window this wide; the button is named for what it does.
+  await expect(box(page)).toBeVisible();
+  await expect(hide(page)).toBeVisible();
+  await expect(box(page).getByRole('heading', { level: 2, name: 'Document' })).toBeVisible();
+  // Beside the sheet, never over it.
+  const sheet = (await page.locator('[data-sheet]').boundingBox())!;
+  const drawn = (await box(page).boundingBox())!;
+  expect(drawn.x).toBeGreaterThanOrEqual(sheet.x + sheet.width);
+  expect(await marked(page)).toBe(true);
+
+  await hide(page).click();
+  await expect(box(page)).toHaveCount(0);
+  await expect(show(page)).toBeFocused();
+  expect(await marked(page)).toBe(true);
+  await ensureOpen(page);
+  await expect(box(page)).toBeVisible();
+
+  // Across the breakpoint and back: under it nothing of the box is drawn, over it the box is as it was. Over 1100px
+  // but with no room beside the sheet for the box at its least width, it is not drawn either.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(box(page)).toHaveCount(0);
+  await expect(show(page)).toBeHidden();
+  await expect(hide(page)).toBeHidden();
+  expect(await marked(page)).toBe(true);
+  await page.setViewportSize({ width: 1099, height: 900 });
+  await expect(box(page)).toHaveCount(0);
+  await expect(show(page)).toBeHidden();
+  expect(await marked(page)).toBe(true);
+  await page.setViewportSize({ width: 760, height: 900 });
+  expect(await marked(page)).toBe(true);
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await expect(box(page)).toBeVisible();
+  expect(await marked(page)).toBe(true);
+
+  // The text is still the same editor's, and still writes.
+  await text(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' More.');
+  await expect(text(page)).toContainText('Words that stay. More.');
+  expect(await marked(page)).toBe(true);
+});
+
+test('the box has a name, takes Tab after the text, and Escape in it returns to the text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await ensureOpen(page);
+  const radio = box(page).getByRole('radio', { name: 'Loose' });
+  await radio.focus();
+  await page.keyboard.press('Escape');
+  await expect(text(page)).toBeFocused();
+  // The toggle comes after the text in the Tab order, and the box after the toggle.
+  const order = await page.evaluate(() => {
+    const textbox = document.querySelector('[role="textbox"][aria-label="Document text"]')!;
+    const aside = document.querySelector('aside[aria-label="Settings"]')!;
+    return !!(textbox.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(order).toBe(true);
+});
+
+test('the reading settings are kept in this browser, written to the page, and never to the document', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await text(page).click();
+  await page.keyboard.type('A line to read.');
+  await expect(status(page, 'In sync')).toBeVisible();
+  await ensureOpen(page);
+  const before = await text(page).evaluate((element) =>
+    (element as unknown as { editor: { getJSON(): unknown } }).editor.getJSON(),
+  );
+
+  await box(page).getByRole('radio', { name: 'Loose' }).check({ force: true });
+  await box(page).getByRole('radio', { name: 'Large' }).check({ force: true });
+  await box(page).getByRole('radio', { name: 'Hidden' }).check({ force: true });
+  const root = () =>
+    page.evaluate(() => ({
+      leading: document.documentElement.style.getPropertyValue('--ekd-leading-scale'),
+      size: document.documentElement.style.getPropertyValue('--ekd-text-scale'),
+      notes: document.documentElement.hasAttribute('data-notes-hidden'),
+      kept: [
+        localStorage.getItem('ekd:reading:leading'),
+        localStorage.getItem('ekd:reading:size'),
+        localStorage.getItem('ekd:reading:notes'),
+      ],
+    }));
+  expect(await root()).toEqual({
+    leading: '1.194',
+    size: '1.15',
+    notes: true,
+    kept: ['loose', 'large', 'hidden'],
+  });
+  // The document is what it was, and nothing was sent.
+  expect(
+    await text(page).evaluate((element) =>
+      (element as unknown as { editor: { getJSON(): unknown } }).editor.getJSON(),
+    ),
+  ).toEqual(before);
+
+  // Held under 1100px, where the box is not drawn, and after the page is read again.
+  await page.reload();
+  await expect(text(page)).toBeVisible();
+  expect(await root()).toEqual({
+    leading: '1.194',
+    size: '1.15',
+    notes: true,
+    kept: ['loose', 'large', 'hidden'],
+  });
+  await page.setViewportSize({ width: 800, height: 900 });
+  expect((await root()).leading).toBe('1.194');
+
+  // And taken off the page when the document is left.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Documents' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(await root()).toMatchObject({ leading: '', size: '', notes: false });
+});
+
+test('a table’s settings are the table menu’s, and a press in the box leaves the cursor in the text', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await withTable(page);
+  await mark(page);
+  await expect(box(page).getByRole('heading', { level: 2, name: 'Table' })).toBeVisible();
+  for (const name of [
+    'Add row above',
+    'Add row below',
+    'Add column left',
+    'Add column right',
+    'Delete row',
+    'Delete column',
+    'Merge cells',
+    'Split cell',
+    'Add header row',
+    'All borders',
+    'Outside borders',
+    'No borders',
+    'Table’s own borders',
+  ]) {
+    await expect(box(page).getByRole('button', { name })).toBeVisible();
+  }
+
+  await box(page).getByRole('button', { name: 'Add row below' }).click();
+  await expect(text(page).locator('tr')).toHaveCount(4);
+  await expect(text(page)).toBeFocused();
+  await box(page).getByRole('button', { name: 'Add header row' }).click();
+  await expect(box(page).getByRole('button', { name: 'Remove header row' })).toBeVisible();
+  await expect(text(page).locator('th')).not.toHaveCount(0);
+
+  await box(page).getByRole('radio', { name: 'Top', exact: true }).first().check({ force: true });
+  await expect(text(page).locator('figure').first()).toHaveAttribute('data-frame', 'top');
+  await box(page).getByRole('radio', { name: 'Dashed' }).check({ force: true });
+  await expect(text(page).locator('figure').first()).toHaveAttribute('data-line-style', 'dashed');
+
+  expect(await marked(page)).toBe(true);
+
+  // Out of the table: the box says what the page is again.
+  await text(page).locator('p').first().click();
+  await expect(box(page).getByRole('heading', { level: 2, name: 'Document' })).toBeVisible();
+  expect(await marked(page)).toBe(true);
+});
+
+test('an image’s settings are written by the box and by its own controls alike', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  const id = /\/documents\/([0-9a-f-]{36})$/.exec(page.url())![1]!;
+  const other = await connectAs(page.context(), id);
+  try {
+    const made = new Y.XmlElement('image');
+    made.setAttribute('id', 'cabcdefghijklmnopqrstuvwx');
+    made.setAttribute('alt', 'Old words');
+    other.provider.document.getXmlFragment(FRAGMENT_NAME).insert(0, [made]);
+  } finally {
+    other.close();
+  }
+  await expect(text(page).locator('figure.ekd-image')).toBeVisible();
+  await mark(page);
+  await text(page).evaluate((element) => {
+    const { editor } = element as unknown as {
+      editor: {
+        state: { doc: { descendants(f: (n: { type: { name: string } }, p: number) => void): void } };
+        commands: { setNodeSelection(p: number): boolean };
+      };
+    };
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'image') at = pos;
+    });
+    editor.commands.setNodeSelection(at);
+  });
+  // The box was folded; a chosen image opens it, as a table with the cursor does.
+  await expect(box(page).getByRole('heading', { level: 2, name: 'Image' })).toBeVisible();
+  const alt = box(page).getByRole('textbox', { name: 'Alt text' });
+  await expect(alt).toHaveValue('Old words');
+  await alt.fill('A harbour at dusk');
+  await box(page).getByRole('textbox', { name: 'Caption (optional)' }).fill('The harbour');
+  // The block's own field shows what the box wrote.
+  await expect(text(page).getByRole('textbox', { name: /Alt text/ })).toHaveValue('A harbour at dusk');
+  await expect(text(page).locator('figcaption')).toHaveText('The harbour');
+  expect(await marked(page)).toBe(true);
+});
+
+test('a person who may only read has the reading settings and nothing that writes', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  const id = await shareNew(page);
+  await page.goto(`/documents/${id}`);
+  await expect(status(page, 'In sync')).toBeVisible();
+  await text(page).click();
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a1');
+  await expect(status(page, 'In sync')).toBeVisible();
+  await page.goto(`/documents/${id}/sharing`);
+  const viewer = newPerson();
+  const context = await browser.newContext({ viewport: { width: WIDE, height: 900 } });
+  try {
+    const theirs = await context.newPage();
+    await enter(theirs, viewer);
+    await invite(page, [viewer.email], 'Viewer');
+    await accept(theirs, viewer.email, id);
+    await expect(status(theirs, 'In sync')).toBeVisible();
+    await expect(text(theirs)).toHaveAttribute('aria-readonly', 'true');
+    await ensureOpen(theirs);
+    await expect(box(theirs).getByRole('heading', { level: 2, name: 'Document' })).toBeVisible();
+    // The reading settings, and not the switch that answers typing.
+    for (const legend of ['Line spacing', 'Text size', 'Footnotes in the margin']) {
+      await expect(box(theirs).getByRole('group', { name: legend })).toBeVisible();
+    }
+    await expect(box(theirs).getByRole('group', { name: 'Focus on the line' })).toHaveCount(0);
+    // A click in the table does not give them its settings.
+    await text(theirs).locator('td').first().click();
+    await expect(box(theirs).getByRole('heading', { level: 2, name: 'Table' })).toHaveCount(0);
+    await expect(box(theirs).getByRole('button')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('focus on the line: the text steps back while one types, and the way back is one', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await text(page).click();
+  await page.keyboard.type('First block.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second block.');
+  await expect(text(page)).toHaveAttribute('data-line-focus', '');
+  const colour = (index: number) =>
+    text(page)
+      .locator('p')
+      .nth(index)
+      .evaluate((p) => getComputedStyle(p).color);
+  expect(await colour(0)).not.toBe(await colour(1));
+  await expect(text(page).locator('[data-line]')).toHaveCount(1);
+  // Escape is the way back, and a move of the pointer is another.
+  await page.keyboard.press('Escape');
+  await expect(text(page)).not.toHaveAttribute('data-line-focus', '');
+  await page.keyboard.type('!');
+  await expect(text(page)).toHaveAttribute('data-line-focus', '');
+  await page.mouse.move(700, 400);
+  await page.mouse.move(760, 460);
+  await expect(text(page)).not.toHaveAttribute('data-line-focus', '');
+
+  // Off in the settings: it does not come at all.
+  await ensureOpen(page);
+  await box(page).getByRole('radio', { name: 'Off' }).check({ force: true });
+  await text(page).click();
+  await page.keyboard.type('Quiet.');
+  await expect(text(page)).not.toHaveAttribute('data-line-focus', '');
+});
+
+test('at 320px nothing of the box is drawn and the page does not scroll sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await enter(page);
+  await opened(page);
+  await expect(box(page)).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+  ).toBe(true);
+});
+
+test('the box’s choice of open or folded is the browser’s own', async ({ page }) => {
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await ensureOpen(page);
+  await expect(box(page)).toBeVisible();
+  await page.reload();
+  await expect(box(page)).toBeVisible();
+  await hide(page).click();
+  await page.reload();
+  await expect(box(page)).toHaveCount(0);
+});

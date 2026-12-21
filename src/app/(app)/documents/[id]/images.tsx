@@ -425,7 +425,29 @@ function useImageLink(documentId: string | null, id: string | null, wanted: bool
 
 // ── The block ───────────────────────────────────────────────────────────────
 
-const WIDTHS = [25, 50, 75, 100];
+export const IMAGE_WIDTHS = [25, 50, 75, 100];
+const WIDTHS = IMAGE_WIDTHS;
+
+/**
+ * The one way an image's alt text, caption or width is written, for the block's own controls and the settings box
+ * (./inspector.tsx) alike: the attributes of the block at `pos`, in one step, with no change of the focus. False
+ * where there is no image there, or the document cannot be edited.
+ */
+export function setImageAttributes(
+  editor: Editor,
+  pos: number,
+  change: { alt?: string; caption?: string; width?: number },
+): boolean {
+  return editor
+    .chain()
+    .command(({ tr, state }) => {
+      const node = state.doc.nodeAt(pos);
+      if (!node || node.type.name !== 'image') return false;
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...change });
+      return true;
+    })
+    .run();
+}
 
 /**
  * The image block on the design package's markup (`@ekdotico/domico` 0.32.0, "The
@@ -437,7 +459,7 @@ const WIDTHS = [25, 50, 75, 100];
  * of widths beside the alt text and the caption is the way that needs no
  * dragging (WCAG 2.2, 2.5.7), and writes the same attribute.
  */
-export function ImageBlockView({ node, editor, extension, updateAttributes, getPos }: NodeViewProps) {
+export function ImageBlockView({ node, editor, extension, getPos }: NodeViewProps) {
   const editable = useContext(Editable);
   const place = useBlockPlace(editor, getPos, 'image');
   const { documentId, unreferencedDays } = extension.options as {
@@ -474,9 +496,14 @@ export function ImageBlockView({ node, editor, extension, updateAttributes, getP
   // The handle: only for someone who can change the document, and only where there is a picture to resize.
   const handle = useRef<HTMLDivElement>(null);
   const resizing = useRef<{ update(width: number): void; destroy(): void } | null>(null);
-  const attributes = useRef(updateAttributes);
+  // Every write of the block's own controls and of its handle goes the way the settings box's goes.
+  const write = (change: { alt?: string; caption?: string; width?: number }) => {
+    const at = getPos();
+    if (at !== undefined) setImageAttributes(editor, at, change);
+  };
+  const attributes = useRef(write);
   useEffect(() => {
-    attributes.current = updateAttributes;
+    attributes.current = write;
   });
   const widthNow = useRef(width);
   useEffect(() => {
@@ -532,19 +559,19 @@ export function ImageBlockView({ node, editor, extension, updateAttributes, getP
             hint={IMAGE_TEXT.altHint}
             value={alt}
             maxLength={IMAGE_ALT_MOST}
-            onChange={(event) => updateAttributes({ alt: event.target.value })}
+            onChange={(event) => write({ alt: event.target.value })}
           />
           <TextField
             label={IMAGE_TEXT.captionLabel}
             value={caption}
             maxLength={IMAGE_CAPTION_MOST}
-            onChange={(event) => updateAttributes({ caption: event.target.value })}
+            onChange={(event) => write({ caption: event.target.value })}
           />
           <Select
             label={IMAGE_TEXT.widthLabel}
             size="small"
             value={String(width)}
-            onChange={(event) => updateAttributes({ width: Number(event.target.value) })}
+            onChange={(event) => write({ width: Number(event.target.value) })}
           >
             {widths.map((each) => (
               <option key={each} value={String(each)}>

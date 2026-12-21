@@ -659,3 +659,53 @@
     outline-color: Highlight;
   }
 }
+
+/* ── Focus on the line (./line-focus.ts; register D661) ──
+   While one types, the block round the cursor keeps the text's ink and the rest of the text steps back one tone
+   (--fg-2, the package's secondary text, which holds 4.5:1 on the sheet). The headings and the cells' headers name
+   their ink themselves, so they are named here; a mark keeps its own colour. */
+.surface :global([role='textbox'][data-line-focus]) {
+  color: var(--fg-2);
+}
+
+.surface :global([role='textbox'][data-line-focus] :is(h1, h2, h3, h4, h5, h6)[data-level]),
+.surface :global([role='textbox'][data-line-focus] th) {
+  color: var(--fg-2);
+}
+
+.surface :global([role='textbox'][data-line-focus] [data-line]),
+.surface :global([role='textbox'][data-line-focus] [data-line]:is(h1, h2, h3, h4, h5, h6)[data-level]) {
+  color: var(--fg-1);
+}
+
+.surface :global([role='textbox']) {
+  transition: color var(--dur-base) var(--ease-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface :global([role='textbox']) {
+    transition: none;
+  }
+}
+
+/* A small gilt tick in the margin, at the cursor's line, 14px before the text. It is not drawn on paper, and in
+   forced colours it is the text's colour. */
+.lineTick {
+  position: absolute;
+  inset-inline-start: calc(-0.875rem * var(--scale));
+  inline-size: 0.125rem;
+  background: var(--gilt);
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .lineTick {
+    background: CanvasText;
+  }
+}
+
+@media print {
+  .lineTick {
+    display: none;
+  }
+}
