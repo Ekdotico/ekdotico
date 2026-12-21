@@ -80,6 +80,7 @@ export default defineConfig({
         '**/export.spec.ts',
         '**/insert-button.spec.ts',
         '**/accessibility.spec.ts',
+        '**/find.spec.ts',
         '**/tables.spec.ts',
       ],
     },
@@ -116,12 +117,24 @@ export default defineConfig({
       dependencies: ['insert'],
     },
     {
+      // Find and replace: starts the collaboration server of its own too, so it waits for the last of the files above.
+      name: 'find',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/find.spec.ts',
+      dependencies: ['accessibility'],
+    },
+    {
       // The table's toolbar (slice A4). Starts the collaboration server of its own too, so it waits for the last.
       name: 'tables',
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/tables.spec.ts',
-      dependencies: ['accessibility'],
+      dependencies: ['find'],
     },
+    // Find in WebKit, for a machine that has it (`playwright install webkit`) and asks (E2E_WEBKIT=1, with
+    // `--project=find-webkit --no-deps`). CI does not: the suite covers the other browsers of NFR-IC-05 later.
+    ...(process.env.E2E_WEBKIT
+      ? [{ name: 'find-webkit', use: { ...devices['Desktop Safari'] }, testMatch: '**/find.spec.ts' }]
+      : []),
   ],
   webServer: [
     {

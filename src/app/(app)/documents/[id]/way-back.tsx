@@ -250,11 +250,25 @@ export function WayBack({ editor }: { editor: Editor }) {
     return keepClear(editor, box.current, left.target);
   }, [editor, left]);
 
+  // The footnote gone to, deleted while the notice stands, by anyone: the notice says so in place of where the person
+  // is, and is heard again (answer v4fn-wayback-deleted-words). Put back by an undo, it is where the person is again.
+  // Held as the jump whose footnote is gone, so that the next jump starts with its own.
+  const [goneAt, setGoneAt] = useState(0);
+  useEffect(() => {
+    if (!left || !('footnote' in left.landed)) return;
+    const read = () => setGoneAt(left.place.range() === null ? left.turn : 0);
+    editor.on('transaction', read);
+    return () => {
+      editor.off('transaction', read);
+    };
+  }, [editor, left]);
+  const said = left ? youAreAt(left.landed, goneAt === left.turn) : '';
+
   return (
     <>
       <Heard
         kind="way-back"
-        words={left ? `${youAreAt(left.landed)} ${WAY_BACK_KEY}` : lost ? PLACE_GONE : ''}
+        words={left ? `${said} ${WAY_BACK_KEY}` : lost ? PLACE_GONE : ''}
         again={String(left?.turn ?? lost)}
       />
       {left ? (
@@ -290,7 +304,7 @@ export function WayBack({ editor }: { editor: Editor }) {
           <FormFault tone="neutral" announce="off" autoFocus={false}>
             <div className={styles.wayBackRow}>
               <div>
-                <p className={styles.wayBackWords}>{youAreAt(left.landed)}</p>
+                <p className={styles.wayBackWords}>{said}</p>
                 <p className={`${pageStyles.meta} ${styles.wayBackKey}`}>{WAY_BACK_KEY}</p>
               </div>
               <Button

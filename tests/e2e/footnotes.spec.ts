@@ -1963,6 +1963,74 @@ test('a link of the contents list leads to its section, and the notice stays whi
   await context.close();
 });
 
+// A writer types in an entry, and another writer deletes that footnote. The binding cannot put the cursor back in
+// an entry that is gone, and its guess took it to the end of the entry before, where the next letter went into a
+// footnote that was not the writer's. It goes where the marker stood (the owner's decision of 20 December 2026).
+test('a writer typing in an entry whose footnote another writer deletes: the next letter goes where the marker stood', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  await page.evaluate(
+    (body) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content: body });
+    },
+    [
+      { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+      { type: 'paragraph', content: [words('Line 1')] },
+      {
+        type: 'footnotes',
+        content: [
+          { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+          { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+        ],
+      },
+    ],
+  );
+  await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
+  await cursorAfter(page, 'Bb');
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.type('x');
+  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+  await other.evaluate((id) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (
+                node: { type: { name: string }; attrs: { id?: string }; nodeSize: number },
+                pos: number,
+              ) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    let at = -1;
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'footnoteReference' && node.attrs.id === id) at = pos;
+    });
+    view.editor.commands.deleteRange({ from: at, to: at + 1 });
+  }, b);
+  await expect(entries(page)).toHaveCount(1);
+  await page.keyboard.type('Q');
+  await caretRead(page);
+  await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
+  expect(await landed(page, 'Q')).toEqual(['doc > paragraph: One  two Q three']);
+  await context.close();
+});
+
 /** The whole document as the editor holds it: the same in both writers once a change has reached the other. */
 const documentOf = (page: Page) =>
   page.evaluate(() =>
@@ -2065,7 +2133,7 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
   ];
   // Each place, the text the keys that make the gap are pressed from, the keys (above a line, ArrowUp selects the
   // image itself, and ArrowLeft goes on to the gap before it), and where the letter goes with no other writer: a
-  // paragraph of its own at the gap, or, beside the entry, nowhere.
+  // paragraph of its own at the gap, or, beside the entry, the entry's start (N3 of the review of #202).
   const places: [string, unknown[], string, string[], string[]][] = [
     ['before a table that opens the document', [table, ...lines], 'c1', ['ArrowUp'], ['doc > paragraph: Q']],
     [
@@ -2075,7 +2143,7 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
       ['ArrowUp', 'ArrowLeft'],
       ['doc > paragraph: Q'],
     ],
-    ['beside the one-line entry of a footnote', note, 'Aa', ['ArrowUp'], []],
+    ['beside the one-line entry of a footnote', note, 'Aa', ['ArrowUp'], ['footnotes > footnote: QAa']],
   ];
   const setDocument = (content: unknown[]) =>
     page.evaluate((body) => {
@@ -2099,8 +2167,8 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
         await expect(text(page).getByText('Line 3 zz', { exact: true })).toHaveCount(1);
         expect(await selectionKind(page), place).toBe('gapcursor');
       }
-      // Alone, a letter typed beside the entry goes nowhere: the key is waited for by the caret the editor reads
-      // after it, and by the other writer holding the same document.
+      // The key is waited for by the caret the editor reads after it, and by the other writer holding the same
+      // document.
       await page.keyboard.type('Q');
       await caretRead(page);
       await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
@@ -2142,4 +2210,803 @@ test('a writer on a gap cursor while another writer types: the gap stays, and th
   await expect.poll(async () => documentOf(other)).toBe(await documentOf(page));
   expect(await landed(page, 'Q')).toEqual(['doc > paragraph: Line 3Q']);
   await context.close();
+});
+
+// A gap beside an entry: above the first, between two, below the last. A letter typed there went nowhere (N3 of the
+// review of #202). It goes into the entry beside the gap, at its start, or at the end of the last entry where the gap
+// is below it (the owner's decisions of 20 December 2026). What is pasted, dropped or composed, and "/", go the same
+// way; Enter goes into the entry and writes nothing. Pasted or dropped on the gap itself, text split the list in two.
+test('a letter, "/", a paste, a drop and a composed letter on a gap beside an entry go into the entry beside it, and Enter goes there too', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    { type: 'paragraph', content: [words('Line 1')] },
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  // Each gap: the text the key that makes it is pressed from, the key, and the entry the letter goes into.
+  const gaps: [
+    string,
+    (page: Page, words: string) => Promise<void>,
+    string,
+    string,
+    (put: string) => string,
+  ][] = [
+    ['above the first entry', cursorBefore, 'Aa', 'ArrowUp', (put) => `${put}Aa`],
+    ['between the two', cursorBefore, 'Bb', 'ArrowLeft', (put) => `${put}Bb`],
+    ['below the last', cursorAfter, 'Bb', 'ArrowRight', (put) => `Bb${put}`],
+  ];
+  const ways: [string, string, () => Promise<void>][] = [
+    ['typed', 'Q', () => page.keyboard.type('Q')],
+    ['a slash', '/', () => page.keyboard.type('/')],
+    [
+      'dropped',
+      'D',
+      () =>
+        page.evaluate(() => {
+          // Dropped where the gap is drawn, as text dragged from another page is.
+          const box = document.querySelector('.ProseMirror-gapcursor')!.getBoundingClientRect();
+          const at = { clientX: box.left + 2, clientY: box.top + box.height / 2 };
+          const data = new DataTransfer();
+          data.setData('text/plain', 'D');
+          const target = document.elementFromPoint(at.clientX, at.clientY)!;
+          target.dispatchEvent(
+            new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+          );
+          target.dispatchEvent(
+            new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+          );
+        }),
+    ],
+    [
+      'pasted',
+      'P',
+      () =>
+        page.evaluate(() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', 'P');
+          document
+            .querySelector('[role="textbox"]')!
+            .dispatchEvent(
+              new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+            );
+        }),
+    ],
+  ];
+  // Text that comes with no key press, as an input method that commits without composing, dictation or a character
+  // picker sends it: it went nowhere in Chromium on main.
+  ways.push(['with no key press', 'λ', () => page.keyboard.insertText('λ')]);
+  // A composition, as an input method makes one, can be driven only in Chromium.
+  if (test.info().project.name === 'chromium') {
+    ways.push([
+      'composed',
+      'é',
+      async () => {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.imeSetComposition', { text: 'é', selectionStart: 1, selectionEnd: 1 });
+        await cdp.send('Input.insertText', { text: 'é' });
+        await cdp.detach();
+      },
+    ]);
+  }
+  const setBody = () =>
+    page.evaluate((content) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content });
+    }, body);
+  const lists = text(page).locator(`section[aria-label="${FOOTNOTES}"]`);
+  for (const [gap, go, from, key, made] of gaps) {
+    for (const [way, put, act] of ways) {
+      // Below the last entry the gap is drawn under the list, where a drop is outside it and goes nowhere, on main
+      // as here.
+      if (way === 'dropped' && gap === 'below the last') continue;
+      await setBody();
+      await go(page, from);
+      await caretKey(page, key);
+      await expect.poll(() => selectionKind(page), gap).toBe('gapcursor');
+      await act();
+      await caretRead(page);
+      const went = await landed(page, put);
+      // A drop goes where the pointer is, which between two entries may be either: into an entry, all the same.
+      if (way === 'dropped')
+        expect(went, `${way} ${gap}`).toEqual([expect.stringMatching(/^footnotes > footnote: /)]);
+      else expect(went, `${way} ${gap}`).toEqual([`footnotes > footnote: ${made(put)}`]);
+      // A paste or a drop there split the list in two on main, around a paragraph of its own: one list, both entries.
+      await expect(lists, `${way} ${gap}`).toHaveCount(1);
+      await expect(entries(page), `${way} ${gap}`).toHaveCount(2);
+      // The cursor is in the entry, after what went in; the palette has nothing to offer there.
+      expect(await selectionKind(page), `${way} ${gap}`).toBe('text');
+      await expect(palette(page), `${way} ${gap}`).toHaveCount(0);
+    }
+    // Enter: into the entry, at the place a letter would go, and nothing written.
+    await setBody();
+    const before = await documentOf(page);
+    await go(page, from);
+    await caretKey(page, key);
+    await expect.poll(() => selectionKind(page), gap).toBe('gapcursor');
+    await page.keyboard.press('Enter');
+    await caretRead(page);
+    expect(await documentOf(page), `Enter ${gap}`).toBe(before);
+    expect(await selectionKind(page), `Enter ${gap}`).toBe('text');
+    // The cursor stands in the entry, where a letter goes: before its words, or after the last entry's.
+    const stands = await page.evaluate(() => {
+      const { $head } = (
+        document.querySelector('[role="textbox"]') as unknown as {
+          editor: {
+            state: {
+              selection: {
+                $head: { parent: { type: { name: string }; textContent: string }; parentOffset: number };
+              };
+            };
+          };
+        }
+      ).editor.state.selection;
+      return `${$head.parent.type.name}: ${$head.parent.textContent.slice(0, $head.parentOffset)}|${$head.parent.textContent.slice($head.parentOffset)}`;
+    });
+    expect(stands, `Enter ${gap}`).toBe(`footnote: ${made('|')}`);
+    await page.keyboard.type('E');
+    await caretRead(page);
+    expect(await landed(page, 'E'), `Enter ${gap}`).toEqual([`footnotes > footnote: ${made('E')}`]);
+  }
+});
+
+/** The document's blocks in short: a paragraph's words, "table", and the list as `{entry / entry}`, ⏎ a line break. */
+function blocksOf(json: string): string {
+  type Node = { type: string; text?: string; content?: Node[] };
+  const words = (node: Node): string =>
+    node.type === 'text'
+      ? node.text!
+      : node.type === 'hardBreak'
+        ? '⏎'
+        : (node.content ?? []).map(words).join('');
+  return ((JSON.parse(json) as Node).content ?? [])
+    .map((block) =>
+      block.type === 'footnotes'
+        ? `{${(block.content ?? []).map(words).join(' / ')}}`
+        : block.type === 'tableBlock'
+          ? 'table'
+          : words(block),
+    )
+    .join(' | ');
+}
+
+// Copied in the editor and pasted on a gap beside an entry, or inside an entry, a table and two paragraphs give the
+// entry their words, a line break between one block and the next, and nothing else (the owner's rule of 20 December
+// 2026). Pasted on the gap they split the entry, and the repair took its words or the text took them (the review of
+// #206, M-1); on main they split the list around them.
+test('a table or two paragraphs copied and pasted on a gap beside an entry, or inside one, give it only their words', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const paragraph = (said: string) => ({ type: 'paragraph', content: [words(said)] });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    paragraph('Para one'),
+    paragraph('Para two'),
+    {
+      type: 'tableBlock',
+      content: [
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableCell', content: [paragraph('c1')] },
+                { type: 'tableCell', content: [paragraph('c2')] },
+              ],
+            },
+          ],
+        },
+        { type: 'tableCaption', content: [words('Cap')] },
+      ],
+    },
+    paragraph('Line 1'),
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  const BODY = 'One  two  three | Para one | Para two | table | Line 1';
+  // What is copied, and the words it gives an entry.
+  const copied: [string, string][] = [
+    ['two paragraphs', 'Para one⏎Para two'],
+    ['a table', 'c1⏎c2⏎Cap'],
+  ];
+  // Each place: how the cursor gets there, and the entries' words once `put` has gone in.
+  const places: [string, () => Promise<void>, (put: string) => string][] = [
+    [
+      'the gap above the first entry',
+      async () => {
+        await cursorBefore(page, 'Aa');
+        await caretKey(page, 'ArrowUp');
+      },
+      (put) => `{${put}Aa / Bb}`,
+    ],
+    [
+      'the gap between the entries',
+      async () => {
+        await cursorBefore(page, 'Bb');
+        await caretKey(page, 'ArrowLeft');
+      },
+      (put) => `{Aa / ${put}Bb}`,
+    ],
+    [
+      'the gap below the last entry',
+      async () => {
+        await cursorAfter(page, 'Bb');
+        await caretKey(page, 'ArrowRight');
+      },
+      (put) => `{Aa / Bb${put}}`,
+    ],
+    [
+      'inside an entry',
+      async () => {
+        await cursorBefore(page, 'Bb');
+        await caretKey(page, 'ArrowRight');
+      },
+      (put) => `{Aa / B${put}b}`,
+    ],
+  ];
+  for (const [what, put] of copied) {
+    for (const [place, go, made] of places) {
+      await page.evaluate((content) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as {
+          editor: { commands: { setContent(content: unknown): boolean } };
+        };
+        view.editor.commands.setContent({ type: 'doc', content });
+      }, body);
+      // Copied by the editor's own copy, as the keys copy it: the editor writes what the selection holds.
+      const data = await page.evaluate((table) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as HTMLElement & {
+          editor: {
+            commands: {
+              setNodeSelection(at: number): boolean;
+              setTextSelection(range: { from: number; to: number }): boolean;
+            };
+            state: {
+              doc: {
+                descendants(
+                  visit: (node: { type: { name: string }; textContent: string }, pos: number) => void,
+                ): void;
+              };
+            };
+          };
+        };
+        const at: Record<string, number> = {};
+        view.editor.state.doc.descendants((node, pos) => {
+          at[node.type.name === 'tableBlock' ? 'table' : node.textContent] ??= pos;
+        });
+        if (table) view.editor.commands.setNodeSelection(at.table!);
+        else view.editor.commands.setTextSelection({ from: at['Para one']! + 1, to: at['Para two']! + 9 });
+        const clipboard = new DataTransfer();
+        view.dispatchEvent(
+          new ClipboardEvent('copy', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+        );
+        return { html: clipboard.getData('text/html'), plain: clipboard.getData('text/plain') };
+      }, what === 'a table');
+      expect(data.html, what).not.toBe('');
+      await go();
+      expect(await selectionKind(page), `${what}, ${place}`).toBe(
+        place === 'inside an entry' ? 'text' : 'gapcursor',
+      );
+      await page.evaluate(({ html, plain }) => {
+        const clipboard = new DataTransfer();
+        clipboard.setData('text/html', html);
+        clipboard.setData('text/plain', plain);
+        document
+          .querySelector('[role="textbox"]')!
+          .dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+          );
+      }, data);
+      await caretRead(page);
+      expect(blocksOf(await documentOf(page)), `${what}, ${place}`).toBe(`${BODY} | ${made(put)}`);
+    }
+  }
+});
+
+// Dragged into an entry, words that hold a marker cannot go in whole: nothing is dropped and nothing is taken. Taking
+// them deleted the marker, and the repair its footnote (the review of #206, M-2). Plain words move.
+test('a drag into an entry: words that hold a marker take nothing, plain words move', async ({ page }) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    { type: 'paragraph', content: [words('Line 1')] },
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  const markers = async () => (await documentOf(page)).split('"footnoteReference"').length - 1;
+  /**
+   * Selects from..to by the editor and drags it, from its first letters to between "B" and "b", by the browser's drag
+   * events: the editor takes the dragged selection at `dragstart` and moves it at `drop`. A drag by the pointer does
+   * not start in either browser under Playwright, for plain words as for any.
+   */
+  const drag = (from: number, to: number) =>
+    page.evaluate(
+      ({ from, to }) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as {
+          editor: {
+            commands: { setTextSelection(range: { from: number; to: number }): boolean };
+            state: { doc: { descendants(visit: (node: { text?: string }, pos: number) => void): void } };
+            view: { focus(): void; coordsAtPos(pos: number): { left: number; top: number; bottom: number } };
+          };
+        };
+        view.editor.view.focus();
+        view.editor.commands.setTextSelection({ from, to });
+        let bb = 0;
+        view.editor.state.doc.descendants((node, pos) => {
+          if (node.text === 'Bb') bb = pos + 1;
+        });
+        const point = (pos: number, x = 0) => {
+          const at = view.editor.view.coordsAtPos(pos);
+          return { clientX: at.left + x, clientY: (at.top + at.bottom) / 2 };
+        };
+        const [start, end] = [point(from + 1, 2), point(bb)];
+        const data = new DataTransfer();
+        const fire = (type: string, at: { clientX: number; clientY: number }) =>
+          document
+            .elementFromPoint(at.clientX, at.clientY)!
+            .dispatchEvent(
+              new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+            );
+        fire('dragstart', start);
+        fire('dragover', end);
+        fire('drop', end);
+        fire('dragend', end);
+      },
+      { from, to },
+    );
+  await page.evaluate((content) => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { setContent(content: unknown): boolean } };
+    };
+    view.editor.commands.setContent({ type: 'doc', content });
+  }, body);
+  // "One [a] t": the words before marker A, A itself, and the first letter after it.
+  await drag(1, 8);
+  expect(blocksOf(await documentOf(page))).toBe('One  two  three | Line 1 | {Aa / Bb}');
+  expect(await markers()).toBe(2);
+  // " three", plain words: they leave the paragraph and go into the entry, and both footnotes stand.
+  await drag(12, 18);
+  await expect
+    .poll(async () => blocksOf(await documentOf(page)))
+    .toBe('One  two  | Line 1 | {Aa / B threeb}');
+  expect(await markers()).toBe(2);
+});
+
+// A line break in words dragged out of an entry into an entry, or onto a gap beside one, goes in with them. The
+// editor hands a drag's slice to `transformPasted` before `handleDrop`, as it hands a paste, and with the dragged
+// words selected in an entry that already gave the words and breaks alone; `inlineOnly` then ran a second time and
+// left the break out (the review of #206, after the merge of #204 and #208). Pasted, the same words keep it.
+test('a line break in words dragged or pasted from one entry into another goes in with them', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  // Body 0..27; the list opens at 27; entry A at 28 holds "Aa⏎x" (29..33), entry B at 34 holds "Bb" (35..37).
+  const body = [
+    { type: 'paragraph', content: [words('One '), marker(a), words(' two '), marker(b), words(' three')] },
+    { type: 'paragraph', content: [words('Line 1')] },
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa'), { type: 'hardBreak' }, words('x')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  const BODY = 'One  two  three | Line 1';
+  const fresh = () =>
+    page.evaluate((content) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content });
+    }, body);
+  /**
+   * Selects from..to and drags it, by the browser's drag events, to `into`: a place in an entry's words, or, with
+   * `gap`, the gap at `into`, aimed as a person sees the list while dragging: the first pixel row, at the left of the
+   * entries' words, that the editor reads as that gap.
+   */
+  const drag = (from: number, to: number, into: number, gap = false) =>
+    page.evaluate(
+      ({ from, to, into, gap }) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as {
+          editor: {
+            commands: { setTextSelection(range: { from: number; to: number }): boolean };
+            state: { doc: { resolve(pos: number): { parent: { type: { name: string } } } } };
+            view: {
+              focus(): void;
+              coordsAtPos(pos: number): { left: number; top: number; bottom: number };
+              posAtCoords(at: { left: number; top: number }): { pos: number } | null;
+            };
+          };
+        };
+        const { editor } = view;
+        editor.view.focus();
+        editor.commands.setTextSelection({ from, to });
+        const point = (pos: number, x = 0) => {
+          const at = editor.view.coordsAtPos(pos);
+          return { clientX: at.left + x, clientY: (at.top + at.bottom) / 2 };
+        };
+        let end = point(into);
+        if (gap) {
+          const left = editor.view.coordsAtPos(29).left + 2;
+          const [top, bottom] = [
+            editor.view.coordsAtPos(29).top - 40,
+            editor.view.coordsAtPos(37).bottom + 40,
+          ];
+          let found: number | null = null;
+          for (let y = Math.floor(top); y <= bottom && found === null; y += 1) {
+            const at = editor.view.posAtCoords({ left, top: y });
+            if (at?.pos === into && editor.state.doc.resolve(at.pos).parent.type.name === 'footnotes')
+              found = y;
+          }
+          if (found === null) throw new Error(`no pixel row reads as the gap at ${into}`);
+          end = { clientX: left, clientY: found };
+        }
+        const start = point(from + 1, 2);
+        const data = new DataTransfer();
+        const fire = (type: string, at: { clientX: number; clientY: number }) =>
+          document
+            .elementFromPoint(at.clientX, at.clientY)!
+            .dispatchEvent(
+              new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true, ...at }),
+            );
+        fire('dragstart', start);
+        fire('dragover', end);
+        fire('drop', end);
+        fire('dragend', end);
+      },
+      { from, to, into, gap },
+    );
+  /** Pastes `html` and `plain` at `at`; with `copy`, what the editor's own copy of from..to writes. */
+  const paste = (at: number, clip: { html?: string; plain: string; copy?: [number, number] }) =>
+    page.evaluate(
+      ({ at, clip }) => {
+        const view = document.querySelector('[role="textbox"]') as unknown as HTMLElement & {
+          editor: {
+            commands: { setTextSelection(range: { from: number; to: number }): boolean };
+            view: { focus(): void };
+          };
+        };
+        view.editor.view.focus();
+        let { html = '', plain } = clip;
+        if (clip.copy) {
+          const [from, to] = clip.copy;
+          view.editor.commands.setTextSelection({ from, to });
+          const copied = new DataTransfer();
+          view.dispatchEvent(
+            new ClipboardEvent('copy', { clipboardData: copied, bubbles: true, cancelable: true }),
+          );
+          [html, plain] = [copied.getData('text/html'), copied.getData('text/plain')];
+        }
+        view.editor.commands.setTextSelection({ from: at, to: at });
+        const clipboard = new DataTransfer();
+        if (html) clipboard.setData('text/html', html);
+        clipboard.setData('text/plain', plain);
+        view.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+        );
+      },
+      { at, clip },
+    );
+  const cases: [string, () => Promise<unknown>, string][] = [
+    ['"a⏎x" of A dragged into the middle of B', () => drag(30, 33, 36), '{A / Ba⏎xb}'],
+    ['A whole dragged onto the gap between', () => drag(29, 33, 34, true), '{ / Aa⏎xBb}'],
+    // Onto the gap above itself: into A's start, where the words were taken from, so nothing changes.
+    ['A whole dragged onto the gap above', () => drag(29, 33, 28, true), '{Aa⏎x / Bb}'],
+    [
+      '"a⏎x" of A copied by the editor and pasted in B',
+      () => paste(36, { plain: '', copy: [30, 33] }),
+      '{Aa⏎x / Ba⏎xb}',
+    ],
+    [
+      '"a<br>x" from another program pasted in B',
+      () => paste(36, { html: 'a<br>x', plain: 'a\nx' }),
+      '{Aa⏎x / Ba⏎xb}',
+    ],
+    [
+      '"a", a new line, "x", as plain text, pasted in B',
+      () => paste(36, { plain: 'a\nx' }),
+      '{Aa⏎x / Ba⏎xb}',
+    ],
+  ];
+  // Every case is reported, not only the first to fail.
+  const each = expect.configure({ soft: true });
+  for (const [what, act, made] of cases) {
+    await fresh();
+    expect(blocksOf(await documentOf(page)), what).toBe(`${BODY} | {Aa⏎x / Bb}`);
+    await act();
+    await each.poll(async () => blocksOf(await documentOf(page)), what).toBe(`${BODY} | ${made}`);
+  }
+});
+
+// A writer on a gap: the other writer saw that writer's caret and name on a line of their own, and their page sat
+// 32 to 50px lower until the writer left the gap (N1 of the review of #202). The caret and the name are drawn at
+// the gap and take no room: nothing on the other writer's page moves (the owner's decision of 20 December 2026).
+test('another writer on a gap: their caret and name are drawn at it, and nothing on the page moves', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  const words = (said: string) => ({ type: 'text', text: said });
+  const paragraph = (...content: unknown[]) => ({ type: 'paragraph', content });
+  const lines = ['Line 1', 'Line 2', 'Line 3'].map((line) => paragraph(words(line)));
+  const cell = (said: string) => ({ type: 'tableCell', content: [paragraph(words(said))] });
+  const table = {
+    type: 'tableBlock',
+    content: [
+      { type: 'table', content: [{ type: 'tableRow', content: [cell('c1'), cell('c2')] }] },
+      { type: 'tableCaption' },
+    ],
+  };
+  const image = { type: 'image', attrs: { id: null, alt: 'A picture', caption: '' } };
+  const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+  const notes = [
+    paragraph(words('One '), { type: 'footnoteReference', attrs: { id: a } }, words(' two ')),
+    paragraph(words('Line 1 '), { type: 'footnoteReference', attrs: { id: b } }),
+    ...lines.slice(1),
+    {
+      type: 'footnotes',
+      content: [
+        { type: 'footnote', attrs: { id: a }, content: [words('Aa')] },
+        { type: 'footnote', attrs: { id: b }, content: [words('Bb')] },
+      ],
+    },
+  ];
+  // Each place, its document, the text the gap is made from, and the keys.
+  const places: [string, unknown[], 'before' | 'after', string, string[]][] = [
+    ['before-table', [table, ...lines], 'before', 'c1', ['ArrowUp']],
+    ['before-image', [image, ...lines], 'before', 'Line 1', ['ArrowUp', 'ArrowLeft']],
+    ['above-entry', notes, 'before', 'Aa', ['ArrowUp']],
+    ['below-entry', notes, 'after', 'Bb', ['ArrowRight']],
+  ];
+  /** Where each block of the other writer's text stands on the page, and how far the page is scrolled. */
+  const layout = () =>
+    other.evaluate(() => {
+      const blocks = [
+        ...document.querySelectorAll('[role="textbox"] p, [role="textbox"] li, [role="textbox"] table'),
+      ];
+      return {
+        scrollY: window.scrollY,
+        firstLine: blocks[0]!.getBoundingClientRect().top + window.scrollY,
+        tops: blocks.map((each) => Math.round(each.getBoundingClientRect().top + window.scrollY)),
+      };
+    });
+  const caret = other.locator('[role="textbox"] [data-name]');
+  const measured: Record<string, unknown> = {};
+  // From 1100px the entries stand beside their markers; below, the list is at the end of the text. In a window 500px
+  // tall, scrolled to the end, the gap is above what the other writer sees: a browser that holds the page to what is
+  // in sight moves it by scrolling, and one that does not moves what is in sight.
+  const views = [
+    { width: 1280, height: 2400, scrolled: false },
+    { width: 1000, height: 2400, scrolled: false },
+    { width: 1280, height: 500, scrolled: true },
+  ];
+  for (const [{ width, height, scrolled }, [name, content, side, from, keys]] of views.flatMap((each) =>
+    places.map((one) => [each, one] as const),
+  )) {
+    const place = `${name}-${width}${scrolled ? '-scrolled' : ''}`;
+    await page.setViewportSize({ width, height: 2400 });
+    await other.setViewportSize({ width, height });
+    await page.evaluate((body) => {
+      const view = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { commands: { setContent(content: unknown): boolean } };
+      };
+      view.editor.commands.setContent({ type: 'doc', content: body });
+    }, content);
+    await expect.poll(() => documentOf(other)).toBe(await documentOf(page));
+    await cursorAfter(page, 'Line 3');
+    await expect(caret).toHaveCount(1);
+    await expect.poll(() => caret.evaluate((element) => element.parentElement!.textContent)).toBe('Line 3');
+    if (scrolled) await other.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await other.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const away = await layout();
+    if (scrolled) expect(away.scrollY, place).toBeGreaterThan(0);
+    // The caret in a line of text stands within the line and is as tall as its letters, as it was: it does not
+    // fill the line.
+    const inText = (await caret.boundingBox())!;
+    const line = (await other.getByText('Line 3', { exact: true }).boundingBox())!;
+    expect(inText.y, place).toBeGreaterThanOrEqual(line.y - 1);
+    expect(inText.y + inText.height, place).toBeLessThanOrEqual(line.y + line.height + 1);
+    expect(inText.height, place).toBeLessThan(line.height - 4);
+    if (test.info().project.name === 'chromium' && name === places[0]![0] && !scrolled) {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await other.emulateMedia({ colorScheme });
+        await other.screenshot({
+          path: test.info().outputPath(`in-text-${width}-${colorScheme}.png`),
+          clip: { x: 0, y: Math.max(inText.y - 120, 0), width, height: 220 },
+          caret: 'initial',
+        });
+      }
+      await other.emulateMedia({ colorScheme: null });
+    }
+    await (side === 'before' ? cursorBefore : cursorAfter)(page, from);
+    for (const key of keys) await caretKey(page, key);
+    await expect.poll(() => selectionKind(page), place).toBe('gapcursor');
+    // The other writer's page draws the caret at the gap: between two blocks, not in a line of text. A caret
+    // caught while it is drawn again has no parent yet, and counts as not there.
+    await expect
+      .poll(() => caret.evaluate((element) => element.parentElement?.tagName ?? 'P'), place)
+      .not.toMatch(/^(P|LI|TD|H[1-6]|FIGCAPTION|CAPTION)$/);
+    await other.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const there = await layout();
+    // Soft, so that the pictures of each place are taken where the page does move.
+    expect.soft(there, place).toEqual(away);
+    const box = (await caret.boundingBox())!;
+    // The hairline drawn: the element's border on main, its ::before with the fix.
+    const drawn = Math.max(
+      box.height,
+      await caret.evaluate((element) => parseFloat(getComputedStyle(element, '::before').height) || 0),
+    );
+    measured[place] = { away, there, caret: box, drawn, inText, line };
+    expect(drawn, place).toBeGreaterThan(0);
+    // Pictures for a reviewer, in light and dark, from Chromium: WebKit puts a style in the page to take one,
+    // which its policy refuses.
+    if (test.info().project.name !== 'chromium') continue;
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await other.emulateMedia({ colorScheme });
+      await other.screenshot({
+        path: test.info().outputPath(`${place}-${colorScheme}.png`),
+        clip: { x: 0, y: Math.max(box.y - 120, 0), width: 1280, height: 280 },
+        // Hiding the text caret, as a picture does by default, also puts a style in the page.
+        caret: 'initial',
+      });
+    }
+    await other.emulateMedia({ colorScheme: null });
+  }
+  await test
+    .info()
+    .attach('measured', { body: JSON.stringify(measured, null, 2), contentType: 'application/json' });
+  await context.close();
+});
+
+/** Two footnotes, "Alpha words" and "Beta words", with nothing else of the editor's in the way. */
+const twoFootnotes = (page: Page) =>
+  page.evaluate(() => {
+    const words = (said: string) => ({ type: 'text', text: said });
+    const marker = (id: string) => ({ type: 'footnoteReference', attrs: { id } });
+    const [a, b] = ['a'.repeat(24), 'b'.repeat(24)];
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: { commands: { setContent(content: unknown): boolean } };
+    };
+    view.editor.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [words('One '), marker(a), words(' two '), marker(b), words(' three')],
+        },
+        { type: 'paragraph', content: [words('Line 2')] },
+        {
+          type: 'footnotes',
+          content: [
+            { type: 'footnote', attrs: { id: a }, content: [words('Alpha words')] },
+            { type: 'footnote', attrs: { id: b }, content: [words('Beta words')] },
+          ],
+        },
+      ],
+    });
+  });
+
+// The way-back notice after a jump to a footnote that another writer then deletes: it said "You are at footnote 2."
+// of a footnote that was gone. It says what happened (the owner's text, answer v4fn-wayback-deleted-words of 20
+// December 2026), written out whole here; the key and Go back stay.
+test('the way-back notice says that the footnote gone to was deleted, once another writer deletes it', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const GONE = 'The footnote you went to was deleted.';
+  const person = await enter(page);
+  await openNew(page);
+  const { context, other } = await joined(browser, page, person);
+  await twoFootnotes(page);
+  await expect(entries(other)).toHaveText(['Alpha words', 'Beta words']);
+  await marker(page, 2).click();
+  await expect(notice(page).locator('p').first()).toHaveText(AT_FOOTNOTE(2));
+  await other.evaluate(() => {
+    const view = document.querySelector('[role="textbox"]') as unknown as {
+      editor: {
+        commands: { deleteRange(range: { from: number; to: number }): boolean };
+        state: {
+          doc: {
+            descendants(
+              visit: (node: { type: { name: string }; attrs: { id?: string } }, pos: number) => void,
+            ): void;
+          };
+        };
+      };
+    };
+    let at = -1;
+    view.editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'footnoteReference' && node.attrs.id === 'b'.repeat(24)) at = pos;
+    });
+    view.editor.commands.deleteRange({ from: at, to: at + 1 });
+  });
+  await expect(entries(page)).toHaveText(['Alpha words']);
+  await expect(notice(page).locator('p').first()).toHaveText(GONE, AT_ONCE);
+  await expect(notice(page).locator('p').nth(1)).toHaveText(KEY);
+  await expect(heard(page)).toHaveText(`${GONE} ${KEY}`);
+  await expect(goBack(page)).toBeVisible();
+  await context.close();
+});
+
+// A second Cmd-click (Ctrl-click elsewhere) in an entry selected the whole list of footnotes as a node, as ProseMirror
+// selects the parent of a selected node, and a letter, Backspace or Delete then took every footnote's words. The list
+// is never selected now: the entry stays selected, a letter changes nothing, and Delete removes that entry alone.
+test('a second Cmd-click in a footnote does not select every footnote, and Delete takes the words of no other', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await openNew(page);
+  const selected = () =>
+    page.evaluate(() => {
+      const { editor } = document.querySelector('[role="textbox"]') as unknown as {
+        editor: { state: { selection: { node?: { type: { name: string } } } } };
+      };
+      return editor.state.selection.node?.type.name ?? 'text';
+    });
+  for (const [key, left] of [
+    ['x', ['Alpha words', 'Beta words']],
+    ['Delete', ['Alpha words', '']],
+  ] as const) {
+    await twoFootnotes(page);
+    await expect(entries(page)).toHaveText(['Alpha words', 'Beta words']);
+    await entries(page)
+      .nth(1)
+      .click({ modifiers: ['ControlOrMeta'] });
+    await entries(page)
+      .nth(1)
+      .click({ modifiers: ['ControlOrMeta'] });
+    expect(await selected(), key).toBe('footnote');
+    await page.keyboard.press(key);
+    await expect(entries(page), key).toHaveText([...left]);
+  }
 });

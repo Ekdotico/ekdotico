@@ -33,6 +33,7 @@ import { readerLine } from './reader-line.ts';
 import { ReaderTip } from './reader-tip.tsx';
 import { TAB_HINT } from './shortcuts.ts';
 import { BLOCK_CONTROLS, Editable, SLASH_HINT, copyText, extensions } from './extensions.tsx';
+import { FindBar } from './find-bar.tsx';
 import { IMAGE_TEXT } from './images.tsx';
 import { MARKDOWN_INPUT } from './input-rules.ts';
 import { MarginView } from './margin-view.tsx';
@@ -436,6 +437,8 @@ function Text({
         {uploading ? <p className={pageStyles.meta}>{uploading}</p> : null}
         <Heard kind="upload" words={uploading} again="" />
         <Heard kind="history" words={history.words} again={String(history.times)} />
+        {/* FR-ED-50: find and replace. Outside the surface, so that the focus in its fields is not the text's. */}
+        {editor ? <FindBar editor={editor} editable={editable} reads={reads} /> : null}
         <div
           ref={surface}
           className={editable && !reads ? `${styles.surface} ${styles.writable}` : styles.surface}

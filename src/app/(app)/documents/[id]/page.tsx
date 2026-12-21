@@ -29,6 +29,7 @@ import { ExportDraft } from './export-draft.tsx';
 import {
   COUNTS_SLOT,
   EXPORT_SAYS,
+  FIND_SLOT,
   PEOPLE_SLOT,
   STATUS_LINE,
   STATUS_ROOM,
@@ -99,6 +100,9 @@ export default async function DocumentPage({ params }: Props) {
               noticeRuns(document, new Date()) ? (
                 <ExportDraft documentId={document.id} />
               ) : null}
+              {/* FR-ED-50: the button that opens find and replace, which the editor draws here once it is mounted.
+                  Last, so that the Tab order of the row that stood before it is as it was. */}
+              <span id={FIND_SLOT} />
             </div>
           </div>
           {/* D646: the status line, fixed to the foot of the window. It stands here in the page so that the status
