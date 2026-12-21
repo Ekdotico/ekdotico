@@ -14,8 +14,13 @@
 // And, by the owner's decision of 3 December 2026 (an amendment to FR-ED-13),
 // Tab writes a tab in a paragraph outside a list and a table (`TabStop` below).
 //
+// Find and replace (FR-ED-13, FR-ED-50) has three keys: Cmd or Ctrl and F, Cmd, Alt and F on an Apple platform, and
+// Ctrl and H elsewhere. They open the bar of ./find-bar.tsx, and are taken from the browser only while the text has
+// the focus (`findKeyOf` and the second plugin below).
+//
 // ProseMirror writes nothing while the document is read-only (FR-ED-18).
 import { Extension } from '@tiptap/core';
+import { isShortcut } from '@ekdotico/domico/a11y';
 import { keydownHandler } from '@tiptap/pm/keymap';
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
@@ -59,6 +64,24 @@ export const REMOVED = [
   'Mod-.',
 ] as const;
 
+/** Sent from the text, and heard by the find bar (./find-bar.tsx). `detail` is what the key asks for. */
+export const OPEN_FIND = 'ekdotico-open-find';
+export type FindKey = 'find' | 'replace';
+
+/**
+ * What a key asks of find and replace (FR-ED-13, FR-ED-50): Cmd or Ctrl and F is find; Cmd, Alt and F on an Apple
+ * platform and Ctrl and H elsewhere are find with the replace field. Matched as the design package matches a
+ * chord (`isShortcut`: the Latin letter where the layout types one, the physical key where it types Greek), and
+ * each platform answers to its own chord alone, so Ctrl+H, a Mac's own key for deleting backwards, is left to it.
+ */
+export function findKeyOf(event: KeyboardEvent): FindKey | null {
+  const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+  if (isShortcut(event, 'f')) return 'find';
+  if (apple && isShortcut(event, 'f', { alt: true })) return 'replace';
+  if (!apple && isShortcut(event, 'h')) return 'replace';
+  return null;
+}
+
 export const Shortcuts = Extension.create({
   name: 'shortcuts',
   addKeyboardShortcuts() {
@@ -82,7 +105,28 @@ export const Shortcuts = Extension.create({
     // editor then does nothing with the key, and the key is not taken from
     // the browser either.
     const removed = keydownHandler(Object.fromEntries(REMOVED.map((chord) => [chord, () => true])));
-    return [new Plugin({ props: { handleDOMEvents: { keydown: (view, event) => removed(view, event) } } })];
+    return [
+      new Plugin({ props: { handleDOMEvents: { keydown: (view, event) => removed(view, event) } } }),
+      // The three keys of find and replace are taken from the browser only while the text has the focus (FR-ED-13):
+      // from a key in a control that stands in the text, from the page's other controls and from the bar, the
+      // browser's own find opens. A key during composition is the input method's.
+      // A DOM handler and not `handleKeyDown`, which the view does not run while the text cannot be edited, and find
+      // is for a reader as much as a writer.
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            keydown: (view, event) => {
+              if (event.isComposing) return false;
+              const asked = findKeyOf(event);
+              if (!asked || event.target !== view.dom) return false;
+              event.preventDefault();
+              view.dom.dispatchEvent(new CustomEvent<FindKey>(OPEN_FIND, { detail: asked, bubbles: true }));
+              return true;
+            },
+          },
+        },
+      }),
+    ];
   },
 });
 

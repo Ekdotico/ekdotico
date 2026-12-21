@@ -1,0 +1,146 @@
+/* The find bar (./find-bar.tsx; FR-ED-50): a raised strip at the top end of the page, under the top bar and the row
+   under the title, as /4 draws it (find.module.css there). Every colour is a token of the design package; every
+   length is its step or a measure that grows with the interface (`--scale`). */
+
+.bar {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: var(--sp-4);
+  /* The room of the bars, set where the bar opens and kept as the window changes (./find-bar.tsx). */
+  inset-block-start: calc(var(--find-top, 0px) + var(--sp-2));
+  display: grid;
+  /* The rows are as wide as the bar and no wider, so that a row wraps in a narrow window and does not push past it. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  max-inline-size: calc(100vw - 2 * var(--sp-4));
+  /* Never more than three fifths of the room between the bars at the top and the status line at the foot, which the
+     bar is not drawn over (WCAG 2.4.11 and 1.4.10): a window as short as a page at 400% zoom leaves the rest of the
+     room to the text, and what does not fit in the bar is reached by scrolling inside it. The least keeps a row. */
+  max-block-size: max(
+    5rem,
+    calc(0.6 * (100dvh - var(--find-top, 0px) - var(--find-foot, 0px) - var(--sp-4)))
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-1);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-3);
+  color: var(--fg-1);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+
+/* A narrow window gives the bar the whole width of the page, so its rows wrap and none runs off the edge (WCAG 1.4.10). */
+@media (max-width: 759px) {
+  .bar {
+    inset-inline: var(--sp-2);
+    max-inline-size: none;
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* 14rem as in /4, which the window may take back: the field then shrinks, and the row wraps before a control is lost. */
+.field {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  inline-size: 14rem;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--sp-7);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--rule-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--fg-1);
+  font: inherit;
+}
+
+/* The empty field says what it is for, in the colour of the count (a browser's own is too faint in the dark). */
+.field::placeholder {
+  color: var(--fg-2);
+  opacity: 1;
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.field:focus-visible {
+  border-color: var(--accent);
+}
+
+@media (pointer: coarse), (max-width: 759px) {
+  .field {
+    min-block-size: calc(44px * var(--scale));
+  }
+}
+
+/* "3 of 12": a width of its own, so that the buttons beside it do not move while it counts. The rules of a short
+   window below come after it, so that they win. */
+.count {
+  min-inline-size: calc(5.5rem * var(--scale));
+  padding-inline: var(--sp-1);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A short window (./find-bar.tsx keeps one row of controls there): the field takes what the row leaves, and the count is as narrow as it can be. */
+@media (max-height: 480px) {
+  .field {
+    flex: 1 1 8rem;
+    inline-size: auto;
+  }
+
+  .count {
+    min-inline-size: calc(3.5rem * var(--scale));
+  }
+}
+
+/* A short window that is also narrow (a laptop at 400%: 360 by 225): the bar is the width of the page, and the field takes
+   what the five controls and the count leave, so that the row stays one and the room left for the text is the most it can be. */
+@media (max-height: 480px) and (max-width: 759px) {
+  .field {
+    flex: 1 1 3rem;
+  }
+
+  .count {
+    min-inline-size: 0;
+  }
+}
+
+/* The hairline between the options and the buttons that move through the results, as in /4. */
+.rule {
+  align-self: stretch;
+  inline-size: 1px;
+  margin-block: var(--sp-1);
+  margin-inline: var(--sp-1);
+  background: var(--rule);
+}
+
+/* A pattern that cannot be run: what is wrong, and what to do. The danger hairline over its wash, as the package draws a message under a field. */
+.fault {
+  margin: 0;
+  max-inline-size: 28rem;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+}
+
+.note {
+  margin: 0;
+  max-inline-size: 28rem;
+  padding-inline: var(--sp-1);
+  color: var(--fg-2);
+}

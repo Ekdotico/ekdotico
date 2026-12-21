@@ -22,7 +22,7 @@ export function Heard({
   words: string;
   again: string;
   /** Which region it is, for a page that has more than one (`data-heard`). */
-  kind?: 'statements' | 'history' | 'upload' | 'way-back';
+  kind?: 'statements' | 'history' | 'upload' | 'way-back' | 'find';
 }) {
   const region = useRef<HTMLSpanElement>(null);
   useEffect(() => {

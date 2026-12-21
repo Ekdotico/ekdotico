@@ -5291,6 +5291,11 @@ test('a Viewer’s Tab moves on and writes nothing; a press or a key in the text
   await expect.poll(() => written(first)).toEqual(['\tAn indented line of the house.']);
   // A tab is as wide for a reader as for a writer.
   await expect.poll(async () => await tabOffStop(first)).toBeLessThan(0.5);
+  // Read only once the Viewer holds all that the writer's page holds: the first paragraph arrives before the
+  // pasted ones, and a copy taken between the two would differ from the text a moment later.
+  await expect
+    .poll(async () => await written(doc.locator(':scope > p')))
+    .toEqual(await written(text(page).locator(':scope > p')));
   const stored = await written(doc.locator(':scope > p'));
 
   await doc.focus();
