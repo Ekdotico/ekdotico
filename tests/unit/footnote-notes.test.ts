@@ -7,7 +7,13 @@
 import { Editor, type JSONContent } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
-import { NodeSelection, type Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import {
+  EditorState,
+  NodeSelection,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
@@ -1223,7 +1229,12 @@ describe('what is pasted or dropped into an entry, or on a gap beside one (FR-ED
   it('a drop on what is dragged, which holds the entry, is left to the editor, and takes nothing from the entry', () => {
     const editor = made();
     const listAt = at(editor, LIST);
-    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, listAt)));
+    // No click selects the whole list now (its own test is at the end of this file): the state is put in place as
+    // it was, so that the drop handler is still asked about a drag that holds the entry.
+    const { doc, plugins } = editor.state;
+    editor.view.updateState(
+      EditorState.create({ doc, plugins, selection: NodeSelection.create(doc, listAt) }),
+    );
     const view = viewOf(editor, entryOf(editor.state.doc, B)!.pos + 2);
     const slice = editor.state.doc.slice(listAt, listAt + editor.state.doc.lastChild!.nodeSize);
     const event = { clientX: 0, clientY: 0 } as unknown as DragEvent;
@@ -1392,5 +1403,114 @@ describe('what is pasted or dropped into an entry, or on a gap beside one (FR-ED
     );
     expect(now(editor)).toBe(`${BODY} | {<a: Aa> <b: Ba⏎xb>}`);
     editor.state.doc.check();
+  });
+});
+
+// An entry holds words and line breaks only. A command made for a block, with the cursor in an entry, took its words:
+// made a list, a code block, a heading or a paragraph (all of which run `clearNodes` first, and report false after),
+// the entry lost its identifier and the repair put an empty one in its place; a block put in it cut the list in two,
+// and the repair took the entry's second half. Such a command now does nothing (the owner's decision of 20 December
+// 2026, answer v4fn-entry-emptied-by-commands, owed to the Docs). The keys that run them are the same commands.
+describe('a command for a block, with the cursor in an entry, does nothing (v4fn-entry-emptied-by-commands)', () => {
+  const made = () =>
+    editorOf(
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      p(text('Line 2')),
+      list(entry(A, text('Alpha words')), entry(B, text('Beta words'))),
+    );
+  const BEFORE = 'One [a] two [b] | Line 2 | {<a: Alpha words> <b: Beta words>}';
+  const inB = (editor: Editor) => entryOf(editor.state.doc, B)!;
+  const places: [string, (editor: Editor) => Selection][] = [
+    ['the start of an entry', (e) => TextSelection.create(e.state.doc, inB(e).pos + 1)],
+    ['the middle of an entry', (e) => TextSelection.create(e.state.doc, inB(e).pos + 5)],
+    ['the end of an entry', (e) => TextSelection.create(e.state.doc, inB(e).pos + inB(e).node.nodeSize - 1)],
+    ['words of an entry selected', (e) => TextSelection.create(e.state.doc, inB(e).pos + 1, inB(e).pos + 5)],
+  ];
+  type Commands = Record<string, (...args: unknown[]) => boolean>;
+  const run =
+    (name: string, ...args: unknown[]) =>
+    (editor: Editor) =>
+      (editor.commands as unknown as Commands)[name]!(...args);
+  const commands: [string, (editor: Editor) => boolean][] = [
+    ['a bulleted list', run('toggleBulletList')],
+    ['a numbered list', run('toggleOrderedList')],
+    ['a code block, toggled', run('toggleCodeBlock')],
+    ['a code block, set', run('setCodeBlock')],
+    ['a heading, toggled', run('toggleHeading', { level: 2 })],
+    ['a heading, set', run('setHeading', { level: 2 })],
+    ['a plain paragraph', run('setParagraph')],
+    ['a node set by name', run('setNode', 'heading', { level: 2 })],
+    ['a node toggled by name', run('toggleNode', 'heading', 'paragraph', { level: 2 })],
+    ['every block cleared to the plain one', run('clearNodes')],
+    ['a rule', run('setHorizontalRule')],
+    ['a table', run('insertTable', { rows: 2, cols: 2 })],
+    ['a rule, as content', run('insertContent', { type: 'horizontalRule' })],
+    ['a paragraph, as content', run('insertContent', p(text('Q')))],
+  ];
+  // Inside an entry's words it cut the entry around a second one that held another's identifier; at an entry's start
+  // or end the repair took the second one out, and nothing was lost.
+  const copied: [string, (editor: Editor) => boolean] = [
+    'an entry of another footnote, as content',
+    run('insertContent', entry(A, text('Copy'))),
+  ];
+  for (const [place, select] of places) {
+    describe(place, () => {
+      const middle = place === 'the middle of an entry' || place === 'words of an entry selected';
+      it.each([...commands, ...(middle ? [copied] : [])])(
+        '%s: the entries and the text are as they were',
+        (_, command) => {
+          const editor = made();
+          dispatch(editor, (tr) => tr.setSelection(select(editor)));
+          command(editor);
+          expect(now(editor)).toBe(BEFORE);
+          editor.state.doc.check();
+        },
+      );
+    });
+  }
+
+  // What is not a block keeps working in an entry: a letter, a line break, the words deleted.
+  it('a letter, a line break and a delete in an entry still go in', () => {
+    const editor = made();
+    dispatch(editor, (tr) => tr.setSelection(TextSelection.create(tr.doc, inB(editor).pos + 5)));
+    dispatch(editor, (tr) => tr.insertText('!'));
+    lineBreakInEntry(editor);
+    dispatch(editor, (tr) => tr.delete(inB(editor).pos + 1, inB(editor).pos + 3));
+    expect(now(editor)).toBe('One [a] two [b] | Line 2 | {<a: Alpha words> <b: ta!⏎ words>}');
+  });
+
+  // Two lists with a block between them, as two writers can leave them (`listsOf`), stand: nothing a writer wrote is
+  // taken out to mend them. They do not stop the writer typing in either. The guard judges what a change adds.
+  it('a letter typed in an entry of the second of two lists that two writers left still goes in', () => {
+    const editor = made();
+    peer(editor, [
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Alpha'))),
+      p(text('Between')),
+      list(entry(B, text('Beta'))),
+    ]);
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Alpha>} | Between | {<b: Beta>}');
+    dispatch(editor, (tr) => tr.setSelection(TextSelection.create(tr.doc, inB(editor).pos + 5)));
+    dispatch(editor, (tr) => tr.insertText('!'));
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Alpha>} | Between | {<b: Beta!>}');
+  });
+});
+
+// A second Cmd-click (Ctrl-click elsewhere) in an entry asked for the whole list selected as a node: ProseMirror selects
+// the parent of a selected node whether it may be selected or not. A letter, Backspace or Delete then took every
+// footnote's words. Such a selection is refused, and the selection stays where it was (B's review of #209).
+describe('the list of footnotes is never selected as a node', () => {
+  it('a selection of the whole list is refused, and a letter typed then takes no footnote', () => {
+    const editor = editorOf(
+      p(text('One '), marker(A), text(' two '), marker(B)),
+      list(entry(A, text('Alpha words')), entry(B, text('Beta words'))),
+    );
+    const entryAt = entryOf(editor.state.doc, B)!.pos;
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, entryAt)));
+    dispatch(editor, (tr) => tr.setSelection(NodeSelection.create(tr.doc, at(editor, LIST))));
+    const held = editor.state.selection as NodeSelection;
+    expect(held.node.type.name).toBe(ENTRY);
+    dispatch(editor, (tr) => tr.insertText('x'));
+    expect(now(editor)).toBe('One [a] two [b] | {<a: Alpha words> <b: Beta words>}');
   });
 });

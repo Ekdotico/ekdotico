@@ -7,7 +7,7 @@
 import { Editor, type JSONContent } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import { ySyncPluginKey, yUndoPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap';
 import { describe, expect, it, vi } from 'vitest';
@@ -1193,14 +1193,17 @@ describe('two writers remove footnotes at once', () => {
 // writers add no repair that deletes it, and so no block of anyone's and no saved entry is ever taken out.
 describe('the first footnote and a block added at the end, at once (B2)', () => {
   const body = () => [p(text('one two three four')), p(text('five six seven eight'))];
-  // A paragraph after the last block of the document, as a writer who has no list yet adds one.
-  const added = (client: Client, words: string) =>
+  // A paragraph after the last block of the document, as a writer who has no list yet adds one, from the text: a
+  // block put after the list from inside an entry is refused (`keepsEntries`).
+  const added = (client: Client, words: string) => {
+    client.write((tr) => tr.setSelection(TextSelection.atStart(tr.doc)));
     client.write((tr) =>
       tr.insert(
         tr.doc.content.size,
         client.editor.schema.nodes.paragraph!.create(null, client.editor.schema.text(words)),
       ),
     );
+  };
 
   it.each(ORDERS)(
     'one writer adds a footnote, the other a paragraph (clients %j): both stay, in either order',
