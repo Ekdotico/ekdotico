@@ -1,7 +1,7 @@
 // The Insert control beside the cursor (audit row F05; ui-dc-insert, the owner's sketch): a second way to
-// the block palette that the slash opens (FR-ED-10), against the real collaboration server. WRITTEN, NOT RUN.
-import { expect, test, type Page } from './fixtures.ts';
-import { newPerson, signUp } from './account.ts';
+// the block palette that the slash opens (FR-ED-10), against the real collaboration server.
+import { expect, test, type Locator, type Page } from './fixtures.ts';
+import { newPerson, signIn, signUp } from './account.ts';
 import { startCollab, stopCollab } from './collab.ts';
 import { layoutState } from './layout-state.ts';
 import { accept, CONFIRMATION, invite, shareNew } from './sharing.ts';
@@ -21,8 +21,8 @@ async function enter(page: Page, person = newPerson()) {
   return person;
 }
 
-// FR-ED-10: the space before a slash is an ordinary one, so after a tab the control adds it.
-test('after a tab, where Escape and then Tab lands on the control, it opens the palette', async ({
+// FR-ED-10: the space before a slash is an ordinary one; the control types no slash, so a tab needs no space after it.
+test('after a tab, where Escape and then Tab lands on the control, it opens the palette and writes nothing', async ({
   page,
 }) => {
   await enter(page);
@@ -45,15 +45,14 @@ test('after a tab, where Escape and then Tab lands on the control, it opens the 
   await expect(button).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(palette(page)).toBeVisible();
-  await expect.poll(line).toBe('Words\t /');
-  // And by the pointer, from right after the tab.
+  await expect.poll(line).toBe('Words\t');
+  // And by the pointer, from right after the tab. Escape closes it, and no slash was written or is left.
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Backspace');
-  await page.keyboard.press('Backspace');
+  await expect(palette(page)).toBeHidden();
   await expect.poll(line).toBe('Words\t');
   await button.click();
   await expect(palette(page)).toBeVisible();
-  await expect.poll(line).toBe('Words\t /');
+  await expect.poll(line).toBe('Words\t');
 });
 
 test('the control is not seen at rest, appears under the pointer and on focus, and opens the palette that the slash opens', async ({
@@ -97,12 +96,12 @@ test('the control is not seen at rest, appears under the pointer and on focus, a
   expect(Math.abs(own.y + own.height / 2 - end.middle)).toBeLessThan(4);
   await page.keyboard.press('ArrowLeft');
   await expect(button).toBeHidden();
-  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
   await expect(button).toBeVisible();
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
   // Enter opens the palette, with every block, and the text has the focus again for its keys. Closed
-  // without a choice it leaves the document as a typed "/" and Escape leave it: the "/".
+  // without a choice it leaves the document as it was: no slash was written, so none is left.
   await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   await expect(button).toBeFocused();
@@ -112,8 +111,7 @@ test('the control is not seen at rest, appears under the pointer and on focus, a
   await page.keyboard.press('Escape');
   await expect(palette(page)).toBeHidden();
   await expect(text(page)).toBeFocused();
-  await expect(text(page)).toHaveText('/');
-  await page.keyboard.press('Backspace');
+  await expect(text(page)).toHaveText('');
   // A click does the same, and a choice places the block as the slash's does.
   await text(page).pressSequentially('Words');
   await button.click();
@@ -200,4 +198,344 @@ test('the control does not move the layout as the cursor moves, and a Viewer has
     await text(page).boundingBox(),
     `Before: ${stateBefore}. After: ${await layoutState(text(page))}`,
   ).toEqual(before);
+});
+
+// ── The list the Insert button opens, with no slash typed (slice A11) ─────────────────────────────────────────
+
+/** The rows of the open list, as they are drawn: their names, marks and keys, and which is marked. */
+const listed = (page: Page) =>
+  palette(page)
+    .getByRole('option')
+    .evaluateAll((rows) => rows.map((row) => row.outerHTML));
+/** The name of the marked row: its command, without the slash. */
+const marked = (page: Page) =>
+  palette(page)
+    .locator('[role="option"][aria-selected="true"]')
+    .evaluate((row) => /\/([a-z0-9-]+)\s*$/.exec(row.textContent ?? '')![1]!);
+/** The preview of the marked row's block, in this page's text only. */
+const preview = (page: Page) => text(page).locator('[aria-hidden="true"][data-block]');
+const top = (block: Locator) => block.evaluate((element) => element.getBoundingClientRect().top);
+/** The cursor at the end of a block, by a click at its right edge: no key of the platform's own (Home, End) is needed. */
+async function atEnd(block: Locator) {
+  const box = (await block.boundingBox())!;
+  await block.click({ position: { x: box.width - 2, y: box.height / 2 } });
+}
+
+/** A new document of two paragraphs, "One" and "Two", the cursor at the end of the first, and the page ready. */
+async function twoLines(page: Page) {
+  await enter(page);
+  await shareNew(page);
+  await page.goBack();
+  await expect(text(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'In sync' })).toBeVisible();
+  await text(page).pressSequentially('One\nTwo');
+  const first = text(page).locator(':scope > p').first();
+  // Not the End key: it is the text's own key on Linux but not on this Mac, so a click at the line's end puts the cursor there.
+  await atEnd(first);
+  return { first, second: text(page).locator(':scope > p').nth(1) };
+}
+
+test('the Insert button opens the list the slash opens: the same rows, marks, order and keys, and no slash is typed', async ({
+  page,
+}) => {
+  await enter(page);
+  await shareNew(page);
+  await page.goBack();
+  await expect(text(page)).toBeVisible();
+  await text(page).pressSequentially('Words');
+  const button = page.getByRole('button', { name: NAME });
+
+  await button.click();
+  await expect(palette(page)).toBeVisible();
+  const byButton = await listed(page);
+  expect(byButton.length).toBeGreaterThan(8);
+  // Nothing was written to open it, and the focus never left the text.
+  await expect(text(page)).toHaveText('Words');
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await expect(text(page)).toHaveText('Words');
+  await expect(text(page)).toBeFocused();
+
+  // The slash, after a space, opens the same rows: the same marks, the same order, the same keys.
+  await page.keyboard.type(' /');
+  await expect(palette(page)).toBeVisible();
+  expect(await listed(page)).toEqual(byButton);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await expect(text(page)).toHaveText('Words');
+
+  // The arrows are the list's own, and the letters filter it and are not written.
+  await button.click();
+  await expect(palette(page)).toBeVisible();
+  expect(await marked(page)).toBe('text');
+  await page.keyboard.press('ArrowDown');
+  expect(await marked(page)).toBe('h1');
+  await page.keyboard.press('ArrowUp');
+  expect(await marked(page)).toBe('text');
+  await page.keyboard.type('h');
+  await expect(palette(page).getByRole('option')).toHaveCount(4);
+  await expect(text(page)).toHaveText('Words');
+  await page.keyboard.press('Backspace');
+  await expect(palette(page).getByRole('option')).toHaveCount(byButton.length);
+  await page.keyboard.press('Backspace');
+  await expect(palette(page)).toBeHidden();
+  await expect(text(page)).toHaveText('Words');
+
+  // A choice places the block as the slash's does, and the list closes: it does not open again.
+  await button.click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(text(page).locator('h2[data-level="1"]')).toHaveCount(1);
+  await expect(palette(page)).toBeHidden();
+  await expect(text(page)).not.toContainText('/');
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.type('Title');
+  await expect(text(page).locator('h2[data-level="1"]')).toHaveText('Title');
+  await expect(palette(page)).toBeHidden();
+});
+
+test('the list closes on a click away, on Tab, on a move of the cursor and on a change of the text, and leaves the text as it was', async ({
+  page,
+}) => {
+  await enter(page);
+  await shareNew(page);
+  await page.goBack();
+  await expect(text(page)).toBeVisible();
+  await text(page).pressSequentially('Words');
+  const button = page.getByRole('button', { name: NAME });
+  for (const close of [
+    () => page.getByRole('textbox', { name: 'Title' }).click(),
+    () => page.keyboard.press('ArrowLeft'),
+    () => page.keyboard.press('Tab'),
+  ]) {
+    await text(page).click();
+    await page.keyboard.press('End');
+    await button.click();
+    await expect(palette(page)).toBeVisible();
+    await close();
+    await expect(palette(page)).toBeHidden();
+    await expect(text(page)).toContainText(/^Words\t?$/);
+    await expect(text(page)).not.toContainText('/');
+    // Back to a text with no tab in it.
+    await text(page).click();
+    await page.keyboard.press('End');
+    if ((await text(page).textContent())!.endsWith('\t')) await page.keyboard.press('Backspace');
+  }
+});
+
+test('on a phone and in a window of 320 pixels the Insert list and its preview fit, and a reader has no button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await enter(page);
+  await shareNew(page);
+  await page.goBack();
+  await expect(text(page)).toBeVisible();
+  await text(page).pressSequentially('Words');
+  await page.getByRole('button', { name: NAME }).click();
+  await expect(palette(page)).toBeVisible();
+  await expect(preview(page)).toHaveCount(1);
+  const fit = await page.evaluate(() => ({
+    scrolls: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    list: document.querySelector('[role="listbox"]')!.getBoundingClientRect().toJSON(),
+    shown: document.querySelector('[aria-hidden="true"][data-block]')!.getBoundingClientRect().toJSON(),
+  }));
+  expect(fit.scrolls).toBeLessThanOrEqual(0);
+  for (const box of [fit.list, fit.shown]) {
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(320);
+  }
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await expect(preview(page)).toHaveCount(0);
+});
+
+test('the preview follows the marked row, is drawn where the block would go, and goes with the list', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const { first, second } = await twoLines(page);
+  const button = page.getByRole('button', { name: NAME });
+  const scrollHeight = () => page.evaluate(() => document.documentElement.scrollHeight);
+  const before = { first: await top(first), second: await top(second), height: await scrollHeight() };
+  const box = await text(page).boundingBox();
+
+  await button.click();
+  await expect(palette(page)).toBeVisible();
+  // One preview, after the cursor's block, of the marked row; hidden from a screen reader, not text.
+  await expect(preview(page)).toHaveCount(1);
+  expect(await marked(page)).toBe('text');
+  await expect(preview(page)).toHaveAttribute('data-block', 'text');
+  await expect(preview(page)).toHaveAttribute('contenteditable', 'false');
+  await expect(preview(page)).toHaveText('');
+  await expect(text(page)).toHaveText('OneTwo');
+  expect(await preview(page).evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none');
+  const placed = await preview(page).evaluate((element) => ({
+    after: element.previousElementSibling?.textContent,
+    before: element.nextElementSibling?.textContent,
+    height: element.getBoundingClientRect().height,
+    border: getComputedStyle(element).borderTopStyle,
+  }));
+  expect(placed.after).toBe('One');
+  expect(placed.before).toBe('Two');
+  expect(placed.border).toBe('dashed');
+  // What was measured: the text above the preview does not move, the text below it moves by the preview's height
+  // and comes back, and the text region's own top and width stand.
+  expect(await top(first)).toBe(before.first);
+  const moved = (await top(second)) - before.second;
+  expect(moved).toBeGreaterThanOrEqual(placed.height);
+  expect((await text(page).boundingBox())!.x).toBe(box!.x);
+  expect((await text(page).boundingBox())!.y).toBe(box!.y);
+  testInfo.annotations.push({
+    type: 'measured',
+    description: `The text below moved ${moved}px while the preview of the text row (${placed.height}px) was drawn; the page grew ${(await scrollHeight()) - before.height}px; the text above moved ${(await top(first)) - before.first}px`,
+  });
+
+  // Every row in turn: the block drawn is the marked row's, and the document is the same text throughout.
+  const names = (await listed(page)).length;
+  for (let row = 1; row < names; row++) {
+    await page.keyboard.press('ArrowDown');
+    await expect(preview(page)).toHaveCount(1);
+    await expect(preview(page)).toHaveAttribute('data-block', await marked(page));
+    await expect(text(page)).toHaveText('OneTwo');
+    expect(await top(first)).toBe(before.first);
+  }
+
+  // Gone with the list, however it closes: Escape, a choice, a click away, no row, and the cursor moving.
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await expect(preview(page)).toHaveCount(0);
+  expect(await top(second)).toBe(before.second);
+  expect(await scrollHeight()).toBe(before.height);
+
+  await button.click();
+  await expect(preview(page)).toHaveCount(1);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(text(page).locator('h2[data-level="1"]')).toHaveCount(1);
+  await expect(palette(page)).toBeHidden();
+  await expect(preview(page)).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(text(page).locator('h2[data-level="1"]')).toHaveCount(0);
+
+  await atEnd(first);
+  await button.click();
+  await expect(preview(page)).toHaveCount(1);
+  await page.getByRole('textbox', { name: 'Title' }).click();
+  await expect(palette(page)).toBeHidden();
+  await expect(preview(page)).toHaveCount(0);
+
+  // The cursor is put elsewhere first: a click on the place it already holds is no move, and the control stays hidden.
+  await atEnd(second);
+  await atEnd(first);
+  await button.click();
+  await expect(preview(page)).toHaveCount(1);
+  await page.keyboard.type('z');
+  await expect(page.getByText('No block matches. Delete a letter to see more.').first()).toBeVisible();
+  await expect(preview(page)).toHaveCount(0);
+  await page.keyboard.press('Backspace');
+  await expect(preview(page)).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(palette(page)).toBeHidden();
+  await expect(preview(page)).toHaveCount(0);
+});
+
+test('where the person asks for less movement the list opens and nothing of the preview is drawn', async ({
+  page,
+}) => {
+  await twoLines(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: NAME }).click();
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  expect(await marked(page)).toBe('h1');
+  await expect(preview(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});
+
+test('the preview is no one else’s: a second browser sees no preview, no change and no move of its cursor while the list is moved through', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const person = await enter(page);
+  const id = await shareNew(page);
+  await page.goBack();
+  await expect(text(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'In sync' })).toBeVisible();
+  await text(page).pressSequentially('One\nTwo');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+
+  // The same account in a second browser, its cursor at the end of the second line.
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto('/sign-in');
+  await signIn(other, person);
+  await expect(other.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await other.goto(`/documents/${id}`);
+  await expect(other.getByRole('button', { name: 'In sync' })).toBeVisible();
+  await expect(text(other)).toHaveText('OneTwo');
+  await atEnd(text(other).locator(':scope > p').nth(1));
+  // Anything that changes in the second page's text, or where its cursor stands, from now on.
+  await other.evaluate(() => {
+    const region = document.querySelector('[role="textbox"]')!;
+    const seen: string[] = [];
+    new MutationObserver((records) =>
+      records.forEach((record) => {
+        // The editor writes the same class on its root again when another writer's cursor moves: not a change.
+        const target = record.target as Element;
+        if (record.type === 'attributes' && target.getAttribute(record.attributeName!) === record.oldValue)
+          return;
+        seen.push(`${record.type}:${record.target.nodeName}`);
+      }),
+    ).observe(region, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeOldValue: true,
+    });
+    (window as unknown as { seen: string[] }).seen = seen;
+  });
+  const standing = () =>
+    other.evaluate(() => {
+      const selection = getSelection()!;
+      return {
+        node: selection.anchorNode?.textContent,
+        offset: selection.anchorOffset,
+        scroll: [window.scrollX, window.scrollY],
+        box: document.querySelector('[role="textbox"]')!.getBoundingClientRect().toJSON(),
+        seen: (window as unknown as { seen: string[] }).seen.slice(),
+        shown: document.querySelectorAll('[data-block]').length,
+      };
+    });
+  const before = await standing();
+  expect(before.node).toBe('Two');
+
+  await page.getByRole('button', { name: NAME }).click();
+  await expect(palette(page)).toBeVisible();
+  await expect(preview(page)).toHaveCount(1);
+  for (let row = 0; row < 15; row++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('h');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  // Long enough for a change to have reached it, if one was sent.
+  await page.waitForTimeout(1500);
+  expect(await standing()).toEqual(before);
+
+  // And a choice is one change that does reach it, with the block and nothing of the list.
+  await page.getByRole('button', { name: NAME }).click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(text(page).locator('h2[data-level="1"]')).toHaveCount(1);
+  await expect(text(other).locator('h2[data-level="1"]')).toHaveCount(1);
+  await expect(other.locator('[data-block]')).toHaveCount(0);
+  const after = await standing();
+  expect(after.node).toBe('Two');
+  expect(after.offset).toBe(before.offset);
+  await context.close();
 });

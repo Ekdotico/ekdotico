@@ -2,8 +2,8 @@
 
 // The "Insert" control (audit row F05; the owner's decisions ui-dc-insert and its sketch of 17 November 2026,
 // and the owner's word of 19 November 2026 on how it looks and moves): a plus a step to the right of the
-// cursor, on the cursor's line, which acts as a typed "/" when pressed (./slash-palette.tsx,
-// `openSlashPalette`): the same palette, list and choice.
+// cursor, on the cursor's line, which opens the list that a typed "/" opens when it is pressed
+// (./slash-palette.tsx, `openSlashPalette`): the same list, rows and choice, and no "/" is written.
 //
 // It is not seen at rest. It appears when the pointer comes near the cursor, and turns solid under the
 // pointer itself. It stands where the cursor stands in the same frame: it does not glide.
@@ -173,6 +173,7 @@ export function InsertButton({
           type="button"
           className={styles.insertButton}
           aria-label={INSERT_NAME}
+          aria-haspopup="listbox"
           // The text keeps its focus and its cursor while the button is pressed.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => openSlashPalette(editor)}
