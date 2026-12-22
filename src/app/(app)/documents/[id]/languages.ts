@@ -17,7 +17,7 @@
 import { Extension } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
-import { AttrStep } from '@tiptap/pm/transform';
+import { Mapping, StepMap } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { LANGUAGE_TAGS, languageTag, type LanguageTag } from '../../../../lib/documents/language-tags.ts';
 
@@ -90,44 +90,63 @@ const whole = (doc: PMNode, language: LanguageTag | null): State => ({
   decorations: DecorationSet.create(doc, decorate(doc, 0, doc.content.size, language)),
 });
 
-/** The decorations after a transaction: all again for a new document language, else the touched blocks alone. */
+/**
+ * The decorations after a transaction: all again for a new document language, else the blocks that changed alone.
+ * What changed is found by comparing the two documents, not from the transaction's steps: the binding to the shared
+ * document applies another writer's change as one replace of the whole text, in which every block that did not
+ * change is the same node as before. Comparing skips those by identity, and only the window between the first and
+ * the last difference is read again, for a local key and a collaborator's alike. A change of a block's attributes
+ * alone is a difference too: a writer's choice for a block takes the place of what detection drew there.
+ */
 export function nextLanguages(tr: Transaction, was: State, language: LanguageTag | null): State {
   if (language !== was.language) return whole(tr.doc, language);
   if (!tr.docChanged) return was;
-  // The ranges the change wrote, in the new document. A change of a block's attributes alone maps nothing, so its
-  // block is named by its position: a writer's choice for a block takes the place of what detection drew there.
-  const ranges: [number, number][] = [];
-  tr.steps.forEach((step, index) => {
-    const after = tr.mapping.slice(index + 1);
-    if (step instanceof AttrStep) {
-      const at = after.map(step.pos, 1);
-      ranges.push([at, at + 1]);
-    }
-    tr.mapping.maps[index]!.forEach((_a, _b, start, end) =>
-      ranges.push([after.map(start, -1), after.map(end, 1)]),
-    );
+  const before = tr.before.content;
+  const start = before.findDiffStart(tr.doc.content);
+  if (start === null) return was;
+  let { a: endA, b: endB } = before.findDiffEnd(tr.doc.content)!;
+  // Where the text repeats at the edge of a change, the ends found from the back can pass the start.
+  const overlap = start - Math.min(endA, endB);
+  if (overlap > 0) {
+    endA += overlap;
+    endB += overlap;
+  }
+  let decorations = was.decorations.map(
+    new Mapping([new StepMap([start, endA - start, endB - start])]),
+    tr.doc,
+  );
+  // The whole textblocks at either end of the window.
+  let low = start;
+  let high = endB;
+  tr.doc.nodesBetween(start, endB, (node, pos) => {
+    if (!node.isTextblock) return true;
+    low = Math.min(low, pos);
+    high = Math.max(high, pos + node.nodeSize);
+    return false;
   });
-  let decorations = was.decorations.map(tr.mapping, tr.doc);
-  const size = tr.doc.content.size;
-  for (const [start, end] of ranges) {
-    const from = Math.max(0, Math.min(start, size));
-    const to = Math.max(from, Math.min(end, size));
-    // The whole textblocks at either end.
-    let low = from;
-    let high = to;
-    tr.doc.nodesBetween(from, to, (node, pos) => {
-      if (!node.isTextblock) return true;
-      low = Math.min(low, pos);
-      high = Math.max(high, pos + node.nodeSize);
+  // Only the blocks inside: `find` also gives the block that starts where this one ends.
+  decorations = decorations.remove(
+    decorations.find(low, high).filter((each) => each.from >= low && each.to <= high),
+  );
+  decorations = decorations.add(tr.doc, decorate(tr.doc, low, high, language));
+  return { language, decorations };
+}
+
+/**
+ * The blocks that may hold a language under every range of the selection, each once and in order: a choice of
+ * cells is a range for each cell, of which `from` and `to` alone name one.
+ */
+export function languageBlocks(state: EditorState): { pos: number; node: PMNode }[] {
+  const found: { pos: number; node: PMNode }[] = [];
+  for (const { $from, $to } of state.selection.ranges) {
+    state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+      if (!holdsLanguage(node)) return true;
+      if (!found.some((each) => each.pos === pos)) found.push({ pos, node });
+      // A paragraph, a heading or a caption holds text and no block: nothing to look into.
       return false;
     });
-    // Only the blocks inside: `find` also gives the block that starts where this one ends.
-    decorations = decorations.remove(
-      decorations.find(low, high).filter((each) => each.from >= low && each.to <= high),
-    );
-    decorations = decorations.add(tr.doc, decorate(tr.doc, low, high, language));
   }
-  return { language, decorations };
+  return found.sort((a, b) => a.pos - b.pos);
 }
 
 /** The decorations a state draws: for the tests, which compare them with a whole marking. */
@@ -186,17 +205,17 @@ export const Languages = Extension.create<Record<string, never>, LanguageSetting
       setBlockLanguage:
         (tag) =>
         ({ tr, state, dispatch }) => {
+          // A value outside the list is refused, and nothing is written: it is not "Automatic".
           const chosen = languageTag(tag);
-          let found = false;
-          const { from, to } = state.selection;
-          state.doc.nodesBetween(from, to, (node, pos) => {
-            if (!holdsLanguage(node)) return true;
-            found = true;
-            // One attribute of the block and nothing else of it: a writer typing in the same block keeps their words.
-            if (dispatch && languageTag(node.attrs.lang) !== chosen) tr.setNodeAttribute(pos, 'lang', chosen);
-            return false;
-          });
-          return found;
+          if (tag !== null && !chosen) return false;
+          const found = languageBlocks(state);
+          if (dispatch) {
+            for (const { pos, node } of found) {
+              // One attribute of the block and nothing else of it: a writer typing in it keeps their words.
+              if (languageTag(node.attrs.lang) !== chosen) tr.setNodeAttribute(pos, 'lang', chosen);
+            }
+          }
+          return found.length > 0;
         },
     };
   },

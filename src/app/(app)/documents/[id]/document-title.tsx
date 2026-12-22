@@ -45,8 +45,8 @@ export function DocumentTitle({
     return () => clearTimeout(timer);
   }, [said]);
 
-  // The title is text, whatever it holds (NFR-SE-08). It is the document's, so it reads in the document's language.
-  // The design package's editable title takes no `lang`, so the field of a person who may rename it has none.
+  // The title is text, whatever it holds (NFR-SE-08). It is the document's, so it reads in the document's language,
+  // in the field of a person who may rename it as in the heading of one who may not; "" where none is set.
   if (!canRename)
     return (
       <PageHeading className={TITLE} lang={language ?? ''}>
@@ -78,6 +78,7 @@ export function DocumentTitle({
         onSave={save}
         pending={pending}
         error={error}
+        lang={language ?? ''}
         className={TITLE}
       />
       <span ref={region} role="status" className="sr-only" data-heard="title" />

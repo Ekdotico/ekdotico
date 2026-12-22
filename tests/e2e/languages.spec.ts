@@ -83,6 +83,8 @@ test('a writer sets the language of the document and of a paragraph, and the bro
   await expect(section.getByRole('combobox', { name: 'Document language' })).toHaveText(/Not set/);
   await expect(text(page)).toHaveAttribute('lang', '');
   await expect(text(page)).toHaveAttribute('spellcheck', 'true');
+  // The title is the document's, in the field of a writer who may rename it as well (Domico 0.56.0).
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveAttribute('lang', '');
 
   // Greek script is marked Greek where the writer chose nothing; Latin script is left unmarked. Nothing is stored.
   await expect(paragraph(page, GREEK)).toHaveAttribute('lang', 'el');
@@ -109,6 +111,7 @@ test('a writer sets the language of the document and of a paragraph, and the bro
   // The document's language, kept on the server.
   await choose(box(page), page, 'Document language', 'English');
   await expect(text(page)).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveAttribute('lang', 'en');
   // The browser's spelling check, kept in this browser.
   await section.getByRole('checkbox', { name: 'Check spelling' }).uncheck();
   await expect(text(page)).toHaveAttribute('spellcheck', 'false');
@@ -134,6 +137,34 @@ test('a writer sets the language of the document and of a paragraph, and the bro
   await choose(box(page), page, 'This paragraph', 'Automatic');
   await expect(paragraph(page, ENGLISH)).not.toHaveAttribute('lang', /.*/);
   await expect(paragraph(page, ENGLISH)).not.toHaveAttribute('data-lang', /.*/);
+});
+
+test('blocks of differing languages show none as theirs, and "Automatic" then clears them all', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await write(page);
+  await ensureOpen(page);
+  await paragraph(page, ENGLISH).click();
+  await choose(box(page), page, 'This paragraph', 'French');
+  await expect(paragraph(page, ENGLISH)).toHaveAttribute('data-lang', 'fr');
+
+  // Both paragraphs: the Greek one on Automatic, the other French.
+  await text(page).evaluate((element) =>
+    (element as unknown as { editor: { commands: { selectAll(): void } } }).editor.commands.selectAll(),
+  );
+  const list = language(box(page)).getByRole('combobox', { name: 'This paragraph' });
+  await expect(list).toHaveText('');
+  await list.click();
+  // No option is theirs; and as their letters differ, "Automatic" names no one language.
+  await expect(page.getByRole('option', { selected: true })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Automatic', exact: true }).click();
+  await expect(paragraph(page, ENGLISH)).not.toHaveAttribute('data-lang', /.*/);
+  await expect(paragraph(page, GREEK)).not.toHaveAttribute('data-lang', /.*/);
+  // The Greek one is read as Greek again by its letters.
+  await expect(paragraph(page, GREEK)).toHaveAttribute('lang', 'el');
 });
 
 test('another open tab takes the language of the document without a reload, and a reader sees no control', async ({

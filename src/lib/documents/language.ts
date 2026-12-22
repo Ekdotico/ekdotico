@@ -14,15 +14,16 @@ export const SETS_LANGUAGE: Permission = 'document.rename';
 
 /**
  * Stores the document's language, or takes it away (`null`), for a caller who was authorised to rename the
- * document; false where nothing was written: the document was deleted, or entered a clearing, or the
- * caller lost the role or the permission between the authorisation and this write. As a rename does, the row is
- * held and the role read again under it. A change of the language is an edit, so `updatedAt` moves.
+ * document. `'written'` where it changed; `'unchanged'` where it already was that language, and nothing is written;
+ * false where the caller may not: the document was deleted, or entered a clearing, or the caller lost the role or
+ * the permission between the authorisation and this write. As a rename does, the row is held and the role read
+ * again under it. A change of the language is an edit, so `updatedAt` moves; asking for the same one is not.
  */
 export async function setDocumentLanguage(
   id: string,
   language: LanguageTag | null,
   userId: string,
-): Promise<boolean> {
+): Promise<'written' | 'unchanged' | false> {
   return db().$transaction(async (tx) => {
     if (!(await lockDocument(tx, id))) return false;
     const found = await tx.document.findUnique({
@@ -30,17 +31,19 @@ export async function setDocumentLanguage(
       select: {
         ownerId: true,
         permissionSet: true,
+        language: true,
+        deletedAt: true,
+        clearingAt: true,
         collaborators: { where: { userId }, select: { role: true } },
       },
     });
     const held = found?.collaborators[0]?.role;
     const role = found?.ownerId === userId ? 'owner' : held ? COLLABORATOR_ROLE[held] : null;
     if (!found || !role || !holds(found.permissionSet, role, SETS_LANGUAGE)) return false;
-    const { count } = await tx.document.updateMany({
-      // FR-AU-91: a document in a clearing is read-only for everyone.
-      where: { id, deletedAt: null, clearingAt: null },
-      data: { language, updatedAt: new Date() },
-    });
-    return count === 1;
+    // FR-AU-91: a document in a clearing is read-only for everyone. Read under the lock, so nothing moves after.
+    if (found.deletedAt !== null || found.clearingAt !== null) return false;
+    if (found.language === language) return 'unchanged';
+    await tx.document.update({ where: { id }, data: { language, updatedAt: new Date() } });
+    return 'written';
   });
 }

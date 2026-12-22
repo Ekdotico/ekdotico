@@ -15,7 +15,15 @@
 // from the text, so a pointer keeps the cursor. Escape in the box returns to the text.
 'use client';
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useEditorState, type Editor } from '@tiptap/react';
@@ -40,7 +48,7 @@ import {
   LANGUAGE_NAMES,
   LANGUAGE_TAGS,
   detectLanguage,
-  holdsLanguage,
+  languageBlocks,
   languageTag,
   type LANGUAGE_BLOCKS,
   type LanguageTag,
@@ -377,17 +385,26 @@ export const automaticLabel = (detected: LanguageTag | null, language: LanguageT
   return found ? `${LANGUAGE_TEXT.automatic} (${LANGUAGE_NAMES[found]})` : LANGUAGE_TEXT.automatic;
 };
 
-/** The block the cursor is in, where it can hold a language: its kind, its own choice, and what detection finds. */
+/** Where the blocks of the selection differ: no option of the list is shown as theirs. */
+const MIXED = 'mixed';
+/** The one value of a list, or MIXED where they differ. */
+const settle = <T,>(seen: readonly T[]): T | typeof MIXED =>
+  seen.every((each) => each === seen[0]) ? seen[0]! : MIXED;
+
+/**
+ * The blocks of the selection that can hold a language, as the command reads them (`languageBlocks`): the kind of
+ * the first, their own choice, and what detection finds, each MIXED where they differ.
+ */
 function useLanguageBlock(editor: Editor) {
   return useEditorState({
     editor,
     selector: ({ editor: now }) => {
-      const parent = now.state.selection.$from.parent;
-      if (!holdsLanguage(parent)) return null;
+      const found = languageBlocks(now.state);
+      if (found.length === 0) return null;
       return {
-        kind: parent.type.name as (typeof LANGUAGE_BLOCKS)[number],
-        chosen: languageTag(parent.attrs.lang),
-        detected: detectLanguage(parent.textContent),
+        kind: found[0]!.node.type.name as (typeof LANGUAGE_BLOCKS)[number],
+        chosen: settle(found.map(({ node }) => languageTag(node.attrs.lang))),
+        detected: settle(found.map(({ node }) => detectLanguage(node.textContent))),
       };
     },
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -419,7 +436,6 @@ function LanguageSection({
   const [asked, setAsked] = useState<string | null>(null);
   const [fault, setFault] = useState<{ words: string; times: number } | null>(null);
   const stored = page.language ?? '';
-  if (asked !== null && asked === stored) setAsked(null);
 
   const chooseDocument = async (value: string) => {
     setAsked(value);
@@ -429,13 +445,14 @@ function LanguageSection({
       { language: languageTag(value) },
       'PUT',
     );
-    if (refused) {
+    // Once the server has answered, the box shows what is stored, whoever's choice landed last. The page is read
+    // again in the same transition, so the box keeps the choice until the stored language arrives with it.
+    startTransition(() => {
       setAsked(null);
-      setFault((was) => ({ words: refused.message, times: (was?.times ?? 0) + 1 }));
-      return;
-    }
-    // The page reads the language again; the other tabs are told by the server.
-    router.refresh();
+      // The page reads the language again; the other tabs are told by the server.
+      if (!refused) router.refresh();
+    });
+    if (refused) setFault((was) => ({ words: refused.message, times: (was?.times ?? 0) + 1 }));
   };
 
   if (!whole && !block) return null;
@@ -465,8 +482,19 @@ function LanguageSection({
       {block ? (
         <Listbox
           label={LANGUAGE_TEXT.block[block.kind]}
-          value={block.chosen ?? ''}
-          options={[{ value: '', label: automaticLabel(block.detected, page.language) }, ...LANGUAGE_OPTIONS]}
+          // Blocks that differ show no option as theirs, so that every option, "Automatic" too, sets them all.
+          value={block.chosen === MIXED ? MIXED : (block.chosen ?? '')}
+          options={[
+            {
+              value: '',
+              // Blocks that detection reads differently are named by no one language.
+              label:
+                block.detected === MIXED
+                  ? LANGUAGE_TEXT.automatic
+                  : automaticLabel(block.detected, page.language),
+            },
+            ...LANGUAGE_OPTIONS,
+          ]}
           // The cursor's block keeps the cursor: the command is run without taking the focus from the list.
           onChange={(value) => editor.chain().setBlockLanguage(languageTag(value)).run()}
         />

@@ -42,7 +42,8 @@ export const PUT = documentRoute(SETS_LANGUAGE, async ({ request, document, sess
     return errorResponse(422, 'invalid_request', INVALID);
   }
 
-  if (!(await setDocumentLanguage(document.id, tag, session.userId))) {
+  const done = await setDocumentLanguage(document.id, tag, session.userId);
+  if (!done) {
     // The role or the permission went since the request was authorised: the caller is told so, as a rename is.
     const now = await authorise(session.userId, document.id, SETS_LANGUAGE);
     if (now.outcome !== 'allowed') return refusal(now, session.userId, document.id, SETS_LANGUAGE);
@@ -54,6 +55,8 @@ export const PUT = documentRoute(SETS_LANGUAGE, async ({ request, document, sess
   }
   // Every open tab of the document reads the page again, and with it the language (src/collab/server.ts). After
   // the commit; a notice that is not sent leaves the other tabs on the old language until they are next loaded.
-  await publishCollabEvent({ kind: 'document-language-changed', documentId: document.id });
+  // The same language asked for again changed nothing, and no tab is told.
+  if (done === 'written')
+    await publishCollabEvent({ kind: 'document-language-changed', documentId: document.id });
   return Response.json({ language: tag }, { headers: NO_STORE });
 });

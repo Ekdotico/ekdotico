@@ -2,9 +2,10 @@
 // "Automatic" finds, the command that sets or clears a block's language, what is drawn on the text and on its root,
 // and the command with a second writer in the same paragraph. tests/e2e/languages.spec.ts presses the controls.
 import { Editor, type JSONContent } from '@tiptap/core';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
-import type { DecorationSet } from '@tiptap/pm/view';
+import { CellSelection } from '@tiptap/pm/tables';
+import { DecorationSet } from '@tiptap/pm/view';
 import { ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -15,6 +16,7 @@ import {
   LANGUAGE_TAGS,
   detectLanguage,
   languageDecorations,
+  nextLanguages,
 } from '../../src/app/(app)/documents/[id]/languages.ts';
 import { READINGS, keptValue } from '../../src/app/(app)/documents/[id]/readings.ts';
 import { languageTag } from '../../src/lib/documents/language-tags.ts';
@@ -36,6 +38,20 @@ const table = (cell: string, caption: string): Json => ({
       content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [p(cell)] }] }],
     },
     { type: 'tableCaption', content: text(caption) },
+  ],
+});
+
+/** A table of rows of cells, each holding one paragraph, with no caption. */
+const grid = (rows: string[][]): Json => ({
+  type: 'tableBlock',
+  content: [
+    {
+      type: 'table',
+      content: rows.map((row) => ({
+        type: 'tableRow',
+        content: row.map((cell) => ({ type: 'tableCell', content: [p(cell)] })),
+      })),
+    },
   ],
 });
 
@@ -221,8 +237,38 @@ describe('the command that sets a block’s language', () => {
     t.editor.view.dispatch(t.editor.state.tr.setSelection(TextSelection.create(t.doc, from, to)));
     t.run((editor) => editor.commands.setBlockLanguage('it'));
     expect(blocks(t.doc).map(([, , lang]) => lang)).toEqual(['it', 'it', 'it']);
-    t.run((editor) => editor.commands.setBlockLanguage('xx' as never));
-    expect(blocks(t.doc).map(([, , lang]) => lang)).toEqual([null, null, null]);
+    // A value outside the list is refused, and writes nothing: it is not "Automatic".
+    expect(t.run((editor) => editor.commands.setBlockLanguage('xx' as never))).toBe(false);
+    expect(blocks(t.doc).map(([, , lang]) => lang)).toEqual(['it', 'it', 'it']);
+  });
+
+  it.each([
+    ['all four cells of a 2 by 2 table', 'a1', 'b2', { a1: 'el', b1: 'el', a2: 'el', b2: 'el' }],
+    ['the cells of one column', 'b1', 'b2', { a1: null, b1: 'el', a2: null, b2: 'el' }],
+  ])('sets every cell of a choice of cells: %s', (_name, from, to, expected) => {
+    const t = opened(
+      grid([
+        ['a1', 'b1'],
+        ['a2', 'b2'],
+      ]),
+    );
+    const cellAt = (words: string) => {
+      let at = -1;
+      t.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableCell' && node.textContent === words) at = pos;
+      });
+      return at;
+    };
+    t.editor.view.dispatch(
+      t.editor.state.tr.setSelection(CellSelection.create(t.doc, cellAt(from), cellAt(to))),
+    );
+    expect(t.run((editor) => editor.commands.setBlockLanguage('el'))).toBe(true);
+    const held = Object.fromEntries(
+      blocks(t.doc)
+        .filter(([kind, words]) => kind === 'paragraph' && words)
+        .map(([, words, lang]) => [words, lang]),
+    );
+    expect(held).toEqual(expected);
   });
 });
 
@@ -281,6 +327,19 @@ describe('what is drawn', () => {
       t.write(step);
       expect(drawn(t.editor.state), name).toEqual(whole(t.editor.state));
     }
+  });
+
+  it('reads again only the block that changed when another writer’s change replaces the whole text', () => {
+    const t = opened(p(GREEK), p('English'), p(POLYTONIC));
+    const { state } = t.editor;
+    // As the binding applies a remote change: one replace of everything, the unchanged blocks the same nodes.
+    const changed = state.schema.nodeFromJSON(p(`${GREEK} και άλλα`));
+    const content = Fragment.from([state.doc.child(0), changed, state.doc.child(2)]);
+    const tr = state.tr.replaceWith(0, state.doc.content.size, content);
+    // Nothing drawn before: whatever is drawn after was read again.
+    const next = nextLanguages(tr, { language: null, decorations: DecorationSet.empty }, null);
+    const read = next.decorations.find().map((mark) => tr.doc.nodeAt(mark.from)!.textContent);
+    expect(read).toEqual([`${GREEK} και άλλα`]);
   });
 
   it('writes the document’s language on the root, or "" where it has none, and spellcheck only where it is asked for', () => {

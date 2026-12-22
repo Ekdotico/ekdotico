@@ -113,6 +113,35 @@ describe('setting the language of a document (D658)', () => {
     expect(after.updatedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
   });
 
+  it('writes nothing, and tells no tab, when the language asked for is the one already set', async () => {
+    const owner = await person();
+    const id = await documentOf(owner.id);
+    expect((await put(id, owner.cookie, { language: 'el' })).status).toBe(200);
+    const before = (await row(id)).updatedAt;
+    const channel = await listen();
+    try {
+      for (const language of ['el', 'el'] as const) {
+        const again = await put(id, owner.cookie, { language });
+        expect(again.status).toBe(200);
+        expect(await again.json()).toEqual({ language });
+      }
+      // Not an edit: the documents list keeps its order.
+      expect((await row(id)).updatedAt).toEqual(before);
+      await channel.quiet();
+      expect(channel.about(id)).toEqual([]);
+      // A real change is still told.
+      expect((await put(id, owner.cookie, { language: null })).status).toBe(200);
+      await until(() => channel.about(id).length === 1);
+      expect((await row(id)).updatedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+      // And null asked for again is the same: nothing written.
+      const cleared = (await row(id)).updatedAt;
+      expect(await (await put(id, owner.cookie, { language: null })).json()).toEqual({ language: null });
+      expect((await row(id)).updatedAt).toEqual(cleared);
+    } finally {
+      channel.stop();
+    }
+  });
+
   it('is refused without a session, before anything else', async () => {
     const owner = await person();
     const id = await documentOf(owner.id);
@@ -229,7 +258,7 @@ describe('setting the language of a document (D658)', () => {
     // An Editor who may not rename the document may not set its language here either.
     expect(await setDocumentLanguage(id, 'el', editor.id)).toBe(false);
     await editorsRename(id, true);
-    expect(await setDocumentLanguage(id, 'el', editor.id)).toBe(true);
+    expect(await setDocumentLanguage(id, 'el', editor.id)).toBe('written');
     // Between an authorisation and the write: the Owner took the renaming back from Editors; the Editor became a
     // Viewer; the Editor was removed.
     await editorsRename(id, false);
@@ -247,7 +276,17 @@ describe('setting the language of a document (D658)', () => {
     const set = defaultPermissionSet() as Record<string, Record<string, unknown>>;
     set['document.rename']!.owner = false;
     await db().document.update({ where: { id }, data: { permissionSet: set as never } });
-    expect(await setDocumentLanguage(id, 'de', owner.id)).toBe(true);
+    expect(await setDocumentLanguage(id, 'de', owner.id)).toBe('written');
+  });
+
+  it('is not written to a document that entered a clearing or was deleted after the authorisation', async () => {
+    const owner = await person();
+    const id = await documentOf(owner.id);
+    await db().document.update({ where: { id }, data: { clearingAt: new Date() } });
+    expect(await setDocumentLanguage(id, 'el', owner.id)).toBe(false);
+    await db().document.update({ where: { id }, data: { clearingAt: null, deletedAt: new Date() } });
+    expect(await setDocumentLanguage(id, 'el', owner.id)).toBe(false);
+    expect((await row(id)).language).toBeNull();
   });
 
   it('is held to the list by the database as well', async () => {
