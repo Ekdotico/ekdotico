@@ -268,6 +268,9 @@ test('under 760px the menus stand in the category Text, which opens with the key
     const box = (await panel(page, name).boundingBox())!;
     expect(box.x, name).toBeGreaterThanOrEqual(-0.5);
     expect(box.x + box.width, name).toBeLessThanOrEqual(320.5);
+    // Whole in the window's height too: not cut off by its foot, where the row is low in the window.
+    expect(box.y, name).toBeGreaterThanOrEqual(-0.5);
+    expect(box.y + box.height, name).toBeLessThanOrEqual(700.5);
     await expectNoSidewaysScroll(page);
     await tool(page, name).click();
     await expect(panel(page, name)).toHaveCount(0);

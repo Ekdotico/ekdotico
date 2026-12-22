@@ -52,9 +52,16 @@ export function useTextMenus(holder: RefObject<HTMLElement | null>): (name: stri
     const panel = row?.querySelector<HTMLElement>('[data-toolbar-panel]');
     if (!open || !row || !panel) return;
     const put = () => {
-      if (row.dataset.below !== undefined) return setSide('below');
       const gap = parseFloat(getComputedStyle(row).marginBlockEnd) || 0;
-      const roomAbove = row.getBoundingClientRect().top - Math.max(0, SCROLL_THRESHOLD.top);
+      const at = row.getBoundingClientRect();
+      const roomAbove = at.top - Math.max(0, SCROLL_THRESHOLD.top);
+      if (row.dataset.below !== undefined) {
+        // The row stands under the selection, and the panel under it unless the window's foot (and the status line)
+        // cuts it off there and the room above the row holds it: then it covers the selection and is whole.
+        const roomBelow = window.innerHeight - SCROLL_THRESHOLD.bottom - at.bottom;
+        const need = panel.offsetHeight + gap;
+        return setSide(roomBelow >= need || roomAbove < need ? 'below' : 'above');
+      }
       setSide(toolbarSide(roomAbove, panel.offsetHeight, gap));
     };
     put();
@@ -139,6 +146,9 @@ export function TextMenu({
     else if (left < rowRect.left) by = rowRect.left - left;
     else if (right > rowRect.right) by = rowRect.right - right;
     put(by);
+    // Under the row near the window's foot, the panel would stand under the status line: the page is brought to it,
+    // as far as the bars' room (`keepClearOfBars`) allows.
+    box.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [open, side]);
   return (
     <div className={styles.holder}>
