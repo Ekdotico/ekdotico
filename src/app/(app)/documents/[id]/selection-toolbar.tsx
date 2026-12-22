@@ -25,6 +25,7 @@ import {
 import { shortcutAria } from '@ekdotico/domico/a11y';
 import {
   BallpenIcon,
+  EllipsisIcon,
   BoldIcon,
   CodeIcon,
   HighlighterIcon,
@@ -349,9 +350,7 @@ export function SelectionToolbar({
               { tool: tool('highlight') },
               {
                 label: 'More',
-                // The word and no picture: the package has no ellipsis, and its toggle holds "one icon or a
-                // short word".
-                icon: 'More',
+                icon: <EllipsisIcon />,
                 tools: (
                   <>
                     {tool('code')}

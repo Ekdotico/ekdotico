@@ -19,7 +19,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 import { createPortal } from 'react-dom';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
-import { Button, Dialog, Listbox, RadioGroup, TextField } from '@ekdotico/domico/components';
+import { Button, Dialog, Listbox, RadioGroup, TextArea } from '@ekdotico/domico/components';
 import { PanelRightCloseIcon, PanelRightOpenIcon, PanelTopIcon } from '@ekdotico/domico/icons';
 import { BORDER_ACTIONS, TABLE_ACTIONS, runTableAction } from './extensions.tsx';
 import { IMAGE_TEXT, IMAGE_WIDTHS, setImageAttributes } from './images.tsx';
@@ -204,9 +204,12 @@ function TableSettings({
 
 // ── An image ──
 
-// The alt text and the caption are the fields of the image's own controls, with the same words and the same limits:
-// one line each, written as it is typed. (/4's are two-row areas; the package's area has no limit but a counter that
-// speaks, a sentence the owner has not seen.)
+// The alt text and the caption are the fields of the image's own controls, with the same words and the same limits,
+// written as they are typed, and drawn as /4 draws them: two-row areas. The limit is the browser's own (`maxLength`),
+// which says nothing when it stops a key, so no sentence is added. They stay one line of text: a line break, typed
+// or pasted, is a space, as in the image's own controls.
+const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+
 function ImageSettings({ editor, image, level }: { editor: Editor; image: SelectedImage; level: Level }) {
   const widths = [...new Set([...IMAGE_WIDTHS, image.width])].sort((a, b) => a - b);
   return (
@@ -215,18 +218,22 @@ function ImageSettings({ editor, image, level }: { editor: Editor; image: Select
         {INSPECTOR_TEXT.image}
       </Heading>
       <div className={styles.fields}>
-        <TextField
+        <TextArea
           label={IMAGE_TEXT.altLabel}
           hint={IMAGE_TEXT.altHint}
+          rows={2}
           value={image.alt}
           maxLength={IMAGE_ALT_MOST}
-          onChange={(event) => setImageAttributes(editor, image.pos, { alt: event.target.value })}
+          onChange={(event) => setImageAttributes(editor, image.pos, { alt: oneLine(event.target.value) })}
         />
-        <TextField
+        <TextArea
           label={IMAGE_TEXT.captionLabel}
+          rows={2}
           value={image.caption}
           maxLength={IMAGE_CAPTION_MOST}
-          onChange={(event) => setImageAttributes(editor, image.pos, { caption: event.target.value })}
+          onChange={(event) =>
+            setImageAttributes(editor, image.pos, { caption: oneLine(event.target.value) })
+          }
         />
         <Listbox
           label={IMAGE_TEXT.widthLabel}

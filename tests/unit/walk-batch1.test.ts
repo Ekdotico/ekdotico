@@ -18,8 +18,9 @@ describe('live walk, batch 1', () => {
   it('W-2: above the selection the toolbar tooltips open downwards, off "Choose an image"', () => {
     const toolbar = read('src/app/(app)/documents/[id]/selection-toolbar.tsx');
     expect(toolbar).toContain("const side = place?.below ? 'top' : 'bottom';");
-    // The tools' tooltips and, under 760px, those of the category buttons and Back.
-    expect(toolbar).toMatch(/placement=\{side\}/);
+    // The side is said once, on the Toolbar, which (Domico 0.55.0) gives it to every tool's tooltip and to those of
+    // the category buttons and Back; no tool's own Tooltip repeats it.
     expect(toolbar).toContain('tooltipPlacement={side}');
+    expect(toolbar).not.toMatch(/<Tooltip\s+placement=/);
   });
 });
