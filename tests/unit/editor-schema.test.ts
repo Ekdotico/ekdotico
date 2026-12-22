@@ -3900,7 +3900,8 @@ describe('the attributes and marks of the /4 adoption (rows v4-table-lines, v4-t
 });
 
 describe('only the controls of the slices that have them set these (row v4-rollout-two-releases), as far as a test can say', () => {
-  const ADDING = ['textAlign', 'textTone', 'textFont', 'textSize', 'languages'];
+  // The languages have their controls from slice A10 (./inspector.tsx), and are tested below.
+  const ADDING = ['textAlign', 'textTone', 'textFont', 'textSize'];
   const made = () =>
     new Editor({
       element: null,
@@ -3958,28 +3959,54 @@ describe('only the controls of the slices that have them set these (row v4-rollo
   // The lines of a table have their controls from slice A4 (./table-toolbar.tsx), and are tested below.
   it('no file of the application names a layout, a tone or a language outside the schema, and none writes one', () => {
     const NAMES =
-      /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight|languageTag|LANGUAGE_TAGS)\b/;
+      /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight)\b/;
     // Slice B2 (./text-colours.ts) sets the text's tone and the highlight's, and is the one file that does.
     const COLOURS = join(DOCUMENT, 'text-colours.ts');
     // The schema, and the files of the layout menus (slice B1: ./text-layout.ts holds their commands, which are tested
     // in tests/unit/text-layout.test.ts, and ./text-layout-menus.tsx their panels).
-    const SCHEMA = [
-      'extensions.tsx',
-      'text-style.ts',
-      'languages.ts',
-      'text-layout.ts',
-      'text-layout-menus.tsx',
-    ].map((file) => join(DOCUMENT, file));
+    const SCHEMA = ['extensions.tsx', 'text-style.ts', 'text-layout.ts', 'text-layout-menus.tsx'].map(
+      (file) => join(DOCUMENT, file),
+    );
     const naming = sources().filter((file) => NAMES.test(readFileSync(file, 'utf8')));
     expect(naming.sort()).toEqual([...SCHEMA, COLOURS].sort());
-    const NAMED =
-      /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textTone|textFont|textSize|tone)\b/;
+    // A block's `lang` is written by slice A10 alone, which the tests below hold to.
+    const NAMED = /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|textTone|textFont|textSize|tone)\b/;
     const found = writes(NAMED);
     expect(found.filter((write) => write.file !== COLOURS)).toEqual([]);
     // What ./text-colours.ts is let write is the tone of the text and of the highlight: a line of it that writes any
     // other setting is found, though the file is the one that may name a tone.
     const OTHERS = /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textFont|textSize)\b/;
     expect(found.filter((write) => write.file === COLOURS && OTHERS.test(write.text))).toEqual([]);
+  });
+});
+
+describe('the language of a block (slice A10, D658): one place writes it', () => {
+  it('writes a block’s `lang` only in the command of languages.ts', () => {
+    expect(writes(/\blang\b/).map(({ file }) => file)).toEqual([join(DOCUMENT, 'languages.ts')]);
+  });
+
+  it('names the list of languages only where it is kept, drawn, offered and checked', () => {
+    // The generated client of the database is left out: it carries the schema's comments.
+    const naming = sources()
+      .filter((file) => !file.startsWith('src/generated/'))
+      .filter((file) => /\b(languageTag|LANGUAGE_TAGS)\b/.test(readFileSync(file, 'utf8')));
+    expect(naming.sort()).toEqual(
+      [
+        'src/lib/documents/language-tags.ts',
+        'src/app/api/documents/[id]/language/route.ts',
+        join(DOCUMENT, 'page.tsx'),
+        join(DOCUMENT, 'extensions.tsx'),
+        join(DOCUMENT, 'languages.ts'),
+        join(DOCUMENT, 'inspector.tsx'),
+      ].sort(),
+    );
+  });
+
+  it('keeps the list in a module that imports nothing, since the editor in the browser reads it', () => {
+    // An import of the database client there breaks the build of the page (it did once, in this slice).
+    expect(readFileSync('src/lib/documents/language-tags.ts', 'utf8')).not.toMatch(
+      /^\s*(import|export .* from)\b/m,
+    );
   });
 });
 

@@ -160,6 +160,47 @@ test('the Font and size menu sets the face and the size of the chosen words, and
   await expect(menu.getByRole('radio', { name: 'Serif' })).toBeChecked();
 });
 
+test('Font and size draws what it sets: a Sans run in another face, a Larger run at 1.45 of the text', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await opened(page, 'Plain words and more words.');
+  // "Plain", chosen through the editor: no key of one system's.
+  await text(page).evaluate((element) =>
+    (
+      element as unknown as {
+        editor: { chain(): { focus(): { setTextSelection(range: object): { run(): boolean } } } };
+      }
+    ).editor
+      .chain()
+      .focus()
+      .setTextSelection({ from: 1, to: 6 })
+      .run(),
+  );
+  await expect(toolbar(page)).toBeVisible();
+  await tool(page, 'Font and size').click();
+  const menu = panel(page, 'Font and size');
+  await menu.getByRole('radio', { name: 'Sans' }).locator('xpath=ancestor::label').click();
+  await menu.getByRole('radio', { name: 'Larger' }).locator('xpath=ancestor::label').click();
+  const sans = text(page).locator('span[data-text-font][data-font="sans"]');
+  const larger = text(page).locator('span[data-text-size][data-size="larger"]');
+  await expect(sans).toHaveText('Plain');
+  await expect(larger).toHaveText('Plain');
+
+  // Drawn by Domico 0.56.0: the face and the size the paragraph round the run does not have.
+  const round = await text(page)
+    .locator('p')
+    .first()
+    .evaluate((p) => ({
+      family: getComputedStyle(p).fontFamily,
+      size: parseFloat(getComputedStyle(p).fontSize),
+    }));
+  expect(await sans.evaluate((run) => getComputedStyle(run).fontFamily)).not.toBe(round.family);
+  const size = await larger.evaluate((run) => parseFloat(getComputedStyle(run).fontSize));
+  expect(size / round.size).toBeCloseTo(1.45, 2);
+});
+
 test('the Paragraph menu sets spacing, space after, indent and first-line indent, steps the indent and says it', async ({
   page,
 }) => {

@@ -173,6 +173,15 @@ const CASES: Case[] = [
     status: 200,
   },
   {
+    // D658: the document's language.
+    handler: 'src/app/api/documents/[id]/language/route.ts PUT',
+    body: { language: 'el' },
+    arrange: live,
+    path: (id) => `/api/documents/${id}/language`,
+    state: async (_, id) => (await row(id)).language,
+    status: 200,
+  },
+  {
     // It reads no body: nothing but the origin tells this request from another site's.
     handler: 'src/app/api/documents/[id]/route.ts DELETE',
     arrange: live,

@@ -214,7 +214,7 @@ export interface ListedDocument extends DocumentSummary {
  *
  * `updatedAt` is when a document was last edited, and the model does not move
  * it by itself (prisma/schema.prisma): the writes that are edits set it, and
- * they are three, this one, the creation above, and the store of the state
+ * they are four, this one, the creation above, the language (./language.ts), and the store of the state
  * (src/lib/collab/state.ts). The deletion, the restore, and the claim of the
  * permanent deletion and its release are not edits, and do not name the column.
  */

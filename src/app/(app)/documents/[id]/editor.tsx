@@ -36,6 +36,7 @@ import { BLOCK_CONTROLS, Editable, SLASH_HINT, copyText, extensions } from './ex
 import { FindBar } from './find-bar.tsx';
 import { Inspector } from './inspector.tsx';
 import { useLineFocus } from './line-focus.ts';
+import type { LanguageTag } from './languages.ts';
 import { useKeptReadings, useReading } from './readings.ts';
 import { IMAGE_TEXT } from './images.tsx';
 import { MARKDOWN_INPUT } from './input-rules.ts';
@@ -210,6 +211,8 @@ function Text({
   reads,
   role,
   clearing,
+  language,
+  setsLanguage,
   onEditor,
   onUnshown,
   onUnrepairable,
@@ -228,6 +231,10 @@ function Text({
   role: DocumentRole;
   /** A clearing is under way, which takes the editing from every role and says so itself (FR-AU-91). */
   clearing: boolean;
+  /** D658: the document's language as the server holds it, or null where none is set. */
+  language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`). */
+  setsLanguage: boolean;
   /** Told that the document cannot be built here: the text goes, and the page says so. */
   onUnshown: () => void;
   /** Told that a repair was not written because it would pass 5 MB: the text is read-only (D180). */
@@ -342,6 +349,13 @@ function Text({
   const [focusReading] = useReading('focus');
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const tick = useLineFocus(editor, editable && !reads && focusReading === 'on', frame);
+  // D658, D657: the document's language on the text's root, and the browser's spelling check where it can be
+  // written in, by the reader's own setting (./languages.ts).
+  const [spelling] = useReading('spelling');
+  const writes = editable && !reads;
+  useEffect(() => {
+    editor?.commands.setDocumentLanguage({ language, spellcheck: writes ? spelling === 'on' : null });
+  }, [editor, language, spelling, writes]);
   const surfaceRef = useCallback((element: HTMLDivElement | null) => {
     surface.current = element;
     setFrame(element);
@@ -491,7 +505,14 @@ function Text({
         </div>
         {/* D652: the settings box, after the text in the Tab order. Outside the surface, so that the focus in it is
             not the text's; it draws nothing under 1100px. */}
-        {editor ? <Inspector editor={editor} /> : null}
+        {editor ? (
+          <Inspector
+            editor={editor}
+            documentId={documentId}
+            language={language}
+            setsLanguage={setsLanguage}
+          />
+        ) : null}
       </div>
     </Editable.Provider>
   );
@@ -603,6 +624,8 @@ function OpenDocument({
   imageDays,
   deletedOn: initialDeletedOn,
   alreadyDeleted,
+  language,
+  setsLanguage,
 }: {
   connection: DocumentConnection;
   role: DocumentRole;
@@ -611,6 +634,9 @@ function OpenDocument({
   imageDays: number;
   deletedOn: string | null;
   alreadyDeleted: boolean;
+  language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`). */
+  setsLanguage: boolean;
 }) {
   const state = useSyncExternalStore(connection.subscribe, connection.getState, connection.getState);
   // FR-ED-40 (b), (g): the server told this tab that its role, or what its role may do, changed. The page keeps
@@ -621,6 +647,10 @@ function OpenDocument({
   useEffect(() => {
     if (toldOfChange) router.refresh();
   }, [toldOfChange, state.permissions, router]);
+  // D658: the document's language changed, here or in another tab: the page reads it again from the server.
+  useEffect(() => {
+    if (state.languageChanges) router.refresh();
+  }, [state.languageChanges, router]);
   const syncHelp = useId();
   const [check, setCheck] = useState<'checking' | 'in-sync' | 'unconfirmed' | null>(null);
   // Which check the dialog is showing. An answer to a check whose dialog was
@@ -786,6 +816,8 @@ function OpenDocument({
           reads={!mayEdit}
           role={state.notice?.role ?? state.permissions?.role ?? openedAs}
           clearing={deletedOn !== null}
+          language={language}
+          setsLanguage={setsLanguage}
           onEditor={keep}
           onUnshown={fail}
           onUnrepairable={unrepairable}
@@ -813,6 +845,8 @@ export default function Editor({
   imageDays,
   deletedOn,
   alreadyDeleted,
+  language,
+  setsLanguage,
 }: {
   documentId: string;
   role: DocumentRole;
@@ -823,6 +857,10 @@ export default function Editor({
   deletedOn: string | null;
   /** The document had been deleted by its Owner before the clearing: the statement of the period says so. */
   alreadyDeleted: boolean;
+  /** D658: the document's language, read from its row each time the page is, or null where none is set. */
+  language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`). */
+  setsLanguage: boolean;
 }) {
   // This module is loaded in the browser alone (./document-view.tsx), so the
   // page's own address is there to read.
@@ -857,6 +895,8 @@ export default function Editor({
       imageDays={imageDays}
       deletedOn={deletedOn}
       alreadyDeleted={alreadyDeleted}
+      language={language}
+      setsLanguage={setsLanguage}
     />
   );
 }

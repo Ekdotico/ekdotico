@@ -60,6 +60,7 @@ import {
   pinAwareness,
 } from '../lib/collab/presence.ts';
 import {
+  languageNotice,
   LIMIT_REFUSAL,
   peopleNotice,
   permissionsNotice,
@@ -845,10 +846,25 @@ export function createCollabServer(store: ServerSettings, options: CollabOptions
     }
   }
 
-  /** What this instance does for each event of the channel: one case for each kind of FR-ED-40 that is built. */
+  /**
+   * D658: every open connection to the document is told to read its page again, where the language is read from
+   * the row. The event is not obeyed for anything it says: a forged one makes the tabs of a document read their
+   * page once more, and changes nothing. Never throws, as `tellStore`.
+   */
+  function tellLanguage(documentId: string): void {
+    try {
+      const document = server.hocuspocus.documents.get(documentId);
+      for (const to of document?.getConnections() ?? []) to.sendStateless(languageNotice());
+    } catch (error) {
+      console.error(`collab: language not told for document ${documentId} (${faultOf(error)})`);
+    }
+  }
+
+  /** What this instance does for each event of the channel: one case for each kind of FR-ED-40 that is built, and the language. */
   async function onEvent(event: CollabEvent): Promise<void> {
     if (stopping) return;
-    if (event.kind === 'document-deleted') await endDocument(event.documentId);
+    if (event.kind === 'document-language-changed') tellLanguage(event.documentId);
+    else if (event.kind === 'document-deleted') await endDocument(event.documentId);
     else if (event.kind === 'collaborator-changed') await look(pairKey(event.documentId, event.userId));
     else if (event.kind === 'permission-set-changed' || event.kind === 'clearing-changed')
       await look(documentKey(event.documentId));

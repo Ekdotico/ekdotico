@@ -16,6 +16,8 @@ import { notFound } from 'next/navigation';
 import { Tooltip } from '@ekdotico/domico/components';
 import { noticeRuns } from '../../../../lib/clearing/period.ts';
 import { authorise } from '../../../../lib/documents/access.ts';
+import { languageTag } from '../../../../lib/documents/language-tags.ts';
+import { SETS_LANGUAGE } from '../../../../lib/documents/language.ts';
 import { holds } from '../../../../lib/documents/permissions.ts';
 import { settings } from '../../../../lib/settings.ts';
 import { reading } from '../../../page-fault.ts';
@@ -63,6 +65,8 @@ export default async function DocumentPage({ params }: Props) {
   // `document.view` is held by every role (FR-ED-44), so there is no 403 here.
   if (access.outcome !== 'allowed') notFound();
   const { document, role } = access;
+  // A document deleted or in a clearing is renamed by no one, and its language is set by no one.
+  const writable = document.deletedAt === null && document.clearingAt === null;
   return (
     <>
       {/* The sheet the title and the text stand on is the design package's (`ekd-sheet`). It sets the writing serif,
@@ -75,11 +79,8 @@ export default async function DocumentPage({ params }: Props) {
           <DocumentTitle
             documentId={document.id}
             title={document.title}
-            canRename={
-              holds(document.permissionSet, role, 'document.rename') &&
-              document.deletedAt === null &&
-              document.clearingAt === null
-            }
+            language={languageTag(document.language)}
+            canRename={holds(document.permissionSet, role, 'document.rename') && writable}
           />
           {/* What the export says: above the row and not in it, since the row stays over the text as it scrolls. */}
           <div id={EXPORT_SAYS} className={editor.says} />
@@ -131,6 +132,11 @@ export default async function DocumentPage({ params }: Props) {
               // FR-AU-91: the page is opened already read-only, with the fixed statement, for a document in a clearing.
               deletedOn={document.clearingAt?.toISOString() ?? null}
               alreadyDeleted={document.deletedAt !== null}
+              // D658: read from the row each time the page is; a tab is told to read the page again when it changes.
+              language={languageTag(document.language)}
+              // Whoever may rename the document sets it; others see it. The page is read again when the role or the
+              // permissions change (FR-ED-40 (g)), so the control follows them.
+              setsLanguage={holds(document.permissionSet, role, SETS_LANGUAGE) && writable}
             />
           </div>
         </div>

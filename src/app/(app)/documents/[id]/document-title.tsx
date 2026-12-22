@@ -21,10 +21,13 @@ const HEARD_AFTER_MS = 100;
 export function DocumentTitle({
   documentId,
   title,
+  language,
   canRename,
 }: {
   documentId: string;
   title: string;
+  /** D658: the document's language, which its title is written in; "" where none is set, as on the text (./languages.ts). */
+  language: string | null;
   canRename: boolean;
 }) {
   const router = useRouter();
@@ -42,8 +45,14 @@ export function DocumentTitle({
     return () => clearTimeout(timer);
   }, [said]);
 
-  // The title is text, whatever it holds (NFR-SE-08).
-  if (!canRename) return <PageHeading className={TITLE}>{title}</PageHeading>;
+  // The title is text, whatever it holds (NFR-SE-08). It is the document's, so it reads in the document's language,
+  // in the field of a person who may rename it as in the heading of one who may not; "" where none is set.
+  if (!canRename)
+    return (
+      <PageHeading className={TITLE} lang={language ?? ''}>
+        {title}
+      </PageHeading>
+    );
 
   async function save(next: string) {
     setPending(true);
@@ -69,6 +78,7 @@ export function DocumentTitle({
         onSave={save}
         pending={pending}
         error={error}
+        lang={language ?? ''}
         className={TITLE}
       />
       <span ref={region} role="status" className="sr-only" data-heard="title" />

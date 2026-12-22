@@ -15,15 +15,44 @@
 // from the text, so a pointer keeps the cursor. Escape in the box returns to the text.
 'use client';
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { useRouter } from 'next/navigation';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
-import { Button, Dialog, Listbox, RadioGroup, TextArea } from '@ekdotico/domico/components';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  KeyValue,
+  KeyValueList,
+  Listbox,
+  RadioGroup,
+  TextArea,
+} from '@ekdotico/domico/components';
 import { PanelRightCloseIcon, PanelRightOpenIcon, PanelTopIcon } from '@ekdotico/domico/icons';
+import { send } from '../../../../components/send.ts';
 import { BORDER_ACTIONS, TABLE_ACTIONS, runTableAction } from './extensions.tsx';
+import { Heard } from './heard.tsx';
 import { IMAGE_TEXT, IMAGE_WIDTHS, setImageAttributes } from './images.tsx';
 import { IMAGE_ALT_MOST, IMAGE_CAPTION_MOST, IMAGE_WIDTH_MOST } from '../../../../lib/images/node.ts';
+import {
+  LANGUAGE_NAMES,
+  LANGUAGE_TAGS,
+  detectLanguage,
+  languageBlocks,
+  languageTag,
+  type LANGUAGE_BLOCKS,
+  type LanguageTag,
+} from './languages.ts';
 import { INSPECTOR_SLOT } from './people-slot.ts';
 import { READINGS, useReading, type ReadingName } from './readings.ts';
 import { TABLE_ICONS, TABLE_TOOLBAR_TEXT, TableLinesChoices, tableNow } from './table-toolbar.tsx';
@@ -44,7 +73,9 @@ export const INSPECTOR_TEXT = {
 } as const;
 
 /** The reading settings: each one's words and the words of its options. */
-export const READING_TEXT: Record<ReadingName, { legend: string; options: Record<string, string> }> = {
+/** The reading settings drawn as a choice of options: the spelling check is a box of its own, in the language section. */
+export type ChosenReading = Exclude<ReadingName, 'spelling'>;
+export const READING_TEXT: Record<ChosenReading, { legend: string; options: Record<string, string> }> = {
   leading: { legend: 'Line spacing', options: { tight: 'Tight', normal: 'Normal', loose: 'Loose' } },
   size: { legend: 'Text size', options: { small: 'Small', normal: 'Normal', large: 'Large' } },
   notes: { legend: 'Footnotes in the margin', options: { shown: 'Shown', hidden: 'Hidden' } },
@@ -140,10 +171,12 @@ function Heading({
 function TableSettings({
   editor,
   table,
+  page,
   level,
 }: {
   editor: Editor;
   table: NonNullable<ReturnType<typeof tableNow>>;
+  page: DocumentLanguage;
   level: Level;
 }) {
   const ids = useId();
@@ -198,6 +231,10 @@ function TableSettings({
           ) : null}
         </section>
       ))}
+      {/* D658: a cell's paragraph and the caption hold a language too, and in a table this panel stands in for the
+          document's, so the block's language is offered here (/4 offers none in a table). The panel is only drawn
+          for a person who may write (`tableNow`). */}
+      <LanguageSection editor={editor} page={page} whole={false} level={level === 2 ? 3 : 4} />
     </div>
   );
 }
@@ -295,7 +332,7 @@ const READING_ICONS: Partial<Record<ReadingName, Record<string, ReactNode>>> = {
   notes: { shown: <Notes hidden={false} />, hidden: <Notes hidden /> },
 };
 
-function ReadingChoice({ name }: { name: ReadingName }) {
+function ReadingChoice({ name }: { name: ChosenReading }) {
   const [value, choose] = useReading(name);
   const text = READING_TEXT[name];
   return (
@@ -316,7 +353,174 @@ function ReadingChoice({ name }: { name: ReadingName }) {
   );
 }
 
-function DocumentSettings({ editable, level }: { editable: boolean; level: Level }) {
+// ── Language (D658) ──
+
+/** The words of the language section. */
+export const LANGUAGE_TEXT = {
+  name: 'Language',
+  document: 'Document language',
+  notSet: 'Not set',
+  block: { paragraph: 'This paragraph', heading: 'This heading', tableCaption: 'This caption' },
+  automatic: 'Automatic',
+  spelling: 'Check spelling',
+} as const;
+
+/** What the page holds of the document's language, and where to set it. */
+export interface DocumentLanguage {
+  documentId: string;
+  language: LanguageTag | null;
+  /**
+   * Whether this account may set it: whoever may rename the document (`document.rename`). An account that may edit
+   * the text and not rename it is shown the language as the title is shown to it, as words with no control, and
+   * still sets the language of a block, which is part of the text.
+   */
+  setsLanguage: boolean;
+}
+
+const LANGUAGE_OPTIONS = LANGUAGE_TAGS.map((tag) => ({ value: tag, label: LANGUAGE_NAMES[tag] }));
+
+/** "Automatic", with what it reads the block in where that is a language: Greek by its letters, else the document's. */
+export const automaticLabel = (detected: LanguageTag | null, language: LanguageTag | null) => {
+  const found = detected ?? language;
+  return found ? `${LANGUAGE_TEXT.automatic} (${LANGUAGE_NAMES[found]})` : LANGUAGE_TEXT.automatic;
+};
+
+/** Where the blocks of the selection differ: no option of the list is shown as theirs. */
+const MIXED = 'mixed';
+/** The one value of a list, or MIXED where they differ. */
+const settle = <T,>(seen: readonly T[]): T | typeof MIXED =>
+  seen.every((each) => each === seen[0]) ? seen[0]! : MIXED;
+
+/**
+ * The blocks of the selection that can hold a language, as the command reads them (`languageBlocks`): the kind of
+ * the first, their own choice, and what detection finds, each MIXED where they differ.
+ */
+function useLanguageBlock(editor: Editor) {
+  return useEditorState({
+    editor,
+    selector: ({ editor: now }) => {
+      const found = languageBlocks(now.state);
+      if (found.length === 0) return null;
+      return {
+        kind: found[0]!.node.type.name as (typeof LANGUAGE_BLOCKS)[number],
+        chosen: settle(found.map(({ node }) => languageTag(node.attrs.lang))),
+        detected: settle(found.map(({ node }) => detectLanguage(node.textContent))),
+      };
+    },
+    equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+}
+
+/**
+ * The document's language (kept on the server, and set through its route), the language of the block the cursor is
+ * in (an attribute of the block, set by the editor's command), and the browser's spelling check (a reading setting,
+ * kept in this browser). `whole` is false in a table's panel, which offers the block's language alone. Drawn only
+ * for a person who may write: nothing here is a reader's.
+ */
+function LanguageSection({
+  editor,
+  page,
+  whole,
+  level,
+}: {
+  editor: Editor;
+  page: DocumentLanguage;
+  whole: boolean;
+  level: 3 | 4;
+}) {
+  const ids = useId();
+  const router = useRouter();
+  const block = useLanguageBlock(editor);
+  const [spelling, chooseSpelling] = useReading('spelling');
+  // The language asked for while the server is asked, so that the box shows the choice at once.
+  const [asked, setAsked] = useState<string | null>(null);
+  const [fault, setFault] = useState<{ words: string; times: number } | null>(null);
+  const stored = page.language ?? '';
+
+  const chooseDocument = async (value: string) => {
+    setAsked(value);
+    setFault(null);
+    const refused = await send(
+      `/api/documents/${page.documentId}/language`,
+      { language: languageTag(value) },
+      'PUT',
+    );
+    // Once the server has answered, the box shows what is stored, whoever's choice landed last. The page is read
+    // again in the same transition, so the box keeps the choice until the stored language arrives with it.
+    startTransition(() => {
+      setAsked(null);
+      // The page reads the language again; the other tabs are told by the server.
+      if (!refused) router.refresh();
+    });
+    if (refused) setFault((was) => ({ words: refused.message, times: (was?.times ?? 0) + 1 }));
+  };
+
+  if (!whole && !block) return null;
+  return (
+    <section className={styles.group} aria-labelledby={`${ids}-name`}>
+      <Heading level={level} id={`${ids}-name`} className={styles.groupName}>
+        {LANGUAGE_TEXT.name}
+      </Heading>
+      {whole && page.setsLanguage ? (
+        <>
+          <Listbox
+            label={LANGUAGE_TEXT.document}
+            value={asked ?? stored}
+            options={[{ value: '', label: LANGUAGE_TEXT.notSet }, ...LANGUAGE_OPTIONS]}
+            onChange={(value) => void chooseDocument(value)}
+            error={fault?.words}
+          />
+          <Heard kind="language" words={fault?.words ?? ''} again={String(fault?.times ?? 0)} />
+        </>
+      ) : whole ? (
+        <KeyValueList variant="inline">
+          <KeyValue label={LANGUAGE_TEXT.document}>
+            {page.language ? LANGUAGE_NAMES[page.language] : LANGUAGE_TEXT.notSet}
+          </KeyValue>
+        </KeyValueList>
+      ) : null}
+      {block ? (
+        <Listbox
+          label={LANGUAGE_TEXT.block[block.kind]}
+          // Blocks that differ show no option as theirs, so that every option, "Automatic" too, sets them all.
+          value={block.chosen === MIXED ? MIXED : (block.chosen ?? '')}
+          options={[
+            {
+              value: '',
+              // Blocks that detection reads differently are named by no one language.
+              label:
+                block.detected === MIXED
+                  ? LANGUAGE_TEXT.automatic
+                  : automaticLabel(block.detected, page.language),
+            },
+            ...LANGUAGE_OPTIONS,
+          ]}
+          // The cursor's block keeps the cursor: the command is run without taking the focus from the list.
+          onChange={(value) => editor.chain().setBlockLanguage(languageTag(value)).run()}
+        />
+      ) : null}
+      {whole ? (
+        <Checkbox
+          label={LANGUAGE_TEXT.spelling}
+          checked={spelling === 'on'}
+          onChange={(event) => chooseSpelling(event.target.checked ? 'on' : 'off')}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function DocumentSettings({
+  editor,
+  editable,
+  page,
+  level,
+}: {
+  editor: Editor;
+  editable: boolean;
+  page: DocumentLanguage;
+  level: Level;
+}) {
   return (
     <div className={styles.panel}>
       <Heading level={level} className={styles.heading}>
@@ -327,6 +531,8 @@ function DocumentSettings({ editable, level }: { editable: boolean; level: Level
       <ReadingChoice name="notes" />
       {/* Typing is what it answers: a person who cannot type has no use for the switch. */}
       {editable ? <ReadingChoice name="focus" /> : null}
+      {/* D658: the language section follows the readings, as on /4. A reader sees none of it. */}
+      {editable ? <LanguageSection editor={editor} page={page} whole level={level === 2 ? 3 : 4} /> : null}
     </div>
   );
 }
@@ -340,20 +546,22 @@ function Sections({
   editable,
   table,
   image,
+  page,
   level,
 }: {
   editor: Editor;
   editable: boolean;
   table: ReturnType<typeof tableNow>;
   image: SelectedImage | null;
+  page: DocumentLanguage;
   level: Level;
 }) {
   return table ? (
-    <TableSettings editor={editor} table={table} level={level} />
+    <TableSettings editor={editor} table={table} page={page} level={level} />
   ) : image ? (
     <ImageSettings editor={editor} image={image} level={level} />
   ) : (
-    <DocumentSettings editable={editable} level={level} />
+    <DocumentSettings editor={editor} editable={editable} page={page} level={level} />
   );
 }
 
@@ -426,7 +634,7 @@ function Resize({ box, most }: { box: React.RefObject<HTMLElement | null>; most:
  * desk, only when asked, closed on every load, never of itself, and at its least width. It stands over nothing of the
  * text's measure (e2e measures it), moves nothing and does not change the sheet's width.
  */
-export function Inspector({ editor }: { editor: Editor }) {
+export function Inspector({ editor, ...page }: { editor: Editor } & DocumentLanguage) {
   const wide = useSyncExternalStore(
     watchWide,
     () => window.matchMedia(INSPECTOR_QUERY).matches,
@@ -587,7 +795,14 @@ export function Inspector({ editor }: { editor: Editor }) {
                 if (docked && event.key === 'Escape' && !event.defaultPrevented) editor.commands.focus();
               }}
             >
-              <Sections editor={editor} editable={editable} table={table} image={image} level={2} />
+              <Sections
+                editor={editor}
+                editable={editable}
+                table={table}
+                image={image}
+                page={page}
+                level={2}
+              />
             </aside>
           </>
         ) : null}
@@ -619,7 +834,7 @@ export function Inspector({ editor }: { editor: Editor }) {
             title={INSPECTOR_TEXT.name}
             closeLabel={INSPECTOR_TEXT.hide}
           >
-            <Sections editor={editor} editable={editable} table={table} image={image} level={3} />
+            <Sections editor={editor} editable={editable} table={table} image={image} page={page} level={3} />
           </Dialog>
         </>
       ) : null}

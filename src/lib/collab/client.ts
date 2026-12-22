@@ -17,6 +17,7 @@ import * as Y from 'yjs';
 import {
   documentName,
   FRAGMENT_NAME,
+  isLanguageNotice,
   LIMIT_REFUSAL,
   readPeopleNotice,
   readStoreNotice,
@@ -104,6 +105,8 @@ export interface ConnectionState {
    * the role changes: that statement says what the new role may do.
    */
   permissions?: { role: RoleNotice['role']; changes: number };
+  /** D658: how many times the server told this client that the document's language changed. Absent until once. */
+  languageChanges?: number;
   /**
    * Whether this connection may edit, as the server last said: its scope at
    * every handshake, and the role it tells of after. It is read at each
@@ -452,6 +455,11 @@ export class DocumentConnection {
       this.set({
         permissions: { role: permissions.role, changes: (this.state.permissions?.changes ?? 0) + 1 },
       });
+      return;
+    }
+    if (isLanguageNotice(payload)) {
+      // D658: the page reads the language again (src/app/(app)/documents/[id]/editor.tsx).
+      this.set({ languageChanges: (this.state.languageChanges ?? 0) + 1 });
       return;
     }
     const store = readStoreNotice(payload);

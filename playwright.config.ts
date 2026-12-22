@@ -85,6 +85,7 @@ export default defineConfig({
         '**/inspector.spec.ts',
         '**/text-menus.spec.ts',
         '**/text-colours.spec.ts',
+        '**/languages.spec.ts',
       ],
     },
     { name: 'editor', use: { ...devices['Desktop Chrome'] }, testMatch: '**/editor.spec.ts' },
@@ -154,6 +155,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/text-colours.spec.ts',
       dependencies: ['text-menus'],
+    },
+    {
+      // Languages (slice A10). Starts the collaboration server of its own too, so it waits for the last.
+      name: 'languages',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/languages.spec.ts',
+      dependencies: ['colours'],
     },
     // Find in WebKit, for a machine that has it (`playwright install webkit`) and asks (E2E_WEBKIT=1, with
     // `--project=find-webkit --no-deps`). CI does not: the suite covers the other browsers of NFR-IC-05 later.

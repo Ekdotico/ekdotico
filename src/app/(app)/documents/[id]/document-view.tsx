@@ -7,6 +7,7 @@
 import dynamic from 'next/dynamic';
 import type { DocumentRole } from '../../../../lib/documents/permissions.ts';
 import pageStyles from '../../../pages.module.css';
+import type { LanguageTag } from './languages.ts';
 
 const Editor = dynamic(() => import('./editor.tsx'), {
   // There is no document on the server to render: its state arrives over the connection.
@@ -30,6 +31,10 @@ export function DocumentView(props: {
   deletedOn: string | null;
   /** The document was deleted by its Owner before the clearing (a former collaborator reads it in the period). */
   alreadyDeleted: boolean;
+  /** D658: the document's language, or null where none is set. */
+  language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`); others see it and do not set it. */
+  setsLanguage: boolean;
 }) {
   return <Editor {...props} />;
 }
