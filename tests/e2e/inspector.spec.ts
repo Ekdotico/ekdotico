@@ -4,6 +4,7 @@
 // and no key of one system's is asserted: the box's place is read from what is drawn, and the keys are Tab, Enter and
 // Escape.
 import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import * as Y from 'yjs';
 import { expect, test } from './fixtures.ts';
 import { newPerson, signUp, type Person } from './account.ts';
@@ -111,7 +112,11 @@ test('the box opens and folds beside the sheet from 1100px, and the editor is ne
   expect(await marked(page)).toBe(true);
   await page.setViewportSize({ width: 1099, height: 900 });
   await expect(box(page)).toHaveCount(0);
-  await expect(show(page)).toBeHidden();
+  // The button stands in the row under the title instead, and opens the same settings in a dialog (the tests below).
+  await expect(show(page)).toBeVisible();
+  await expect(
+    page.locator('[data-working-row]').getByRole('button', { name: 'Show inspector' }),
+  ).toBeVisible();
   expect(await marked(page)).toBe(true);
   await page.setViewportSize({ width: 760, height: 900 });
   expect(await marked(page)).toBe(true);
@@ -518,14 +523,243 @@ test('focus on the line: the text steps back while one types, and the way back i
   await expect(text(page)).not.toHaveAttribute('data-line-focus', '');
 });
 
-test('at 320px nothing of the box is drawn and the page does not scroll sideways', async ({ page }) => {
+test('at 320px the box is not drawn, its button is in the row, and the page does not scroll sideways', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await enter(page);
   await opened(page);
   await expect(box(page)).toHaveCount(0);
+  await expect(show(page)).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
   ).toBe(true);
+});
+
+// ── Under 1100px: the same button in the row under the title, and the same sections in the package's dialog ──
+// (the Open Questions answer of 22 December 2026, row v4a6-readings-narrow)
+
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Inspector' });
+
+test('under 1100px the button opens the reading settings in a dialog, kept after a reload, and focus returns', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await enter(page);
+  await opened(page);
+  await text(page).click();
+  await page.keyboard.type('A line to read.');
+  await expect(status(page, 'In sync')).toBeVisible();
+  const before = await text(page).evaluate((element) =>
+    (element as unknown as { editor: { getJSON(): unknown } }).editor.getJSON(),
+  );
+  const scale = () =>
+    page.evaluate(() => document.documentElement.style.getPropertyValue('--ekd-text-scale'));
+
+  for (const width of [1000, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(show(page)).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    await show(page).click();
+    await expect(dialog(page)).toBeVisible();
+    // The sections of the box, under the dialog's title: the four reading settings, whatever the margin's width.
+    await expect(dialog(page).getByRole('heading', { level: 2, name: 'Inspector' })).toBeVisible();
+    await expect(dialog(page).getByRole('heading', { level: 3, name: 'Document' })).toBeVisible();
+    for (const legend of ['Line spacing', 'Text size', 'Footnotes in the margin', 'Focus on the line']) {
+      await expect(dialog(page).getByRole('group', { name: legend })).toBeVisible();
+    }
+    // No resize strip in it.
+    await expect(page.getByRole('separator', { name: 'Resize inspector' })).toHaveCount(0);
+    const large = width === 1000;
+    await dialog(page)
+      .getByRole('radio', { name: large ? 'Large' : 'Small' })
+      .check({ force: true });
+    expect(await scale()).toBe(large ? '1.15' : '0.9');
+    // Escape closes it, and the focus is on the button that opened it.
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(show(page)).toBeFocused();
+    // The button of the dialog's own, named for what the box's button says when it is open.
+    await show(page).click();
+    await expect(dialog(page)).toBeVisible();
+    await dialog(page).getByRole('button', { name: 'Hide inspector' }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(show(page)).toBeFocused();
+  }
+  // Kept in this browser as the box keeps it, and the document is what it was.
+  expect(
+    await page.evaluate(() => [
+      localStorage.getItem('ekd:reading:size'),
+      localStorage.getItem('ekd:inspector'),
+    ]),
+  ).toEqual(['small', null]);
+  expect(
+    await text(page).evaluate((element) =>
+      (element as unknown as { editor: { getJSON(): unknown } }).editor.getJSON(),
+    ),
+  ).toEqual(before);
+  await page.reload();
+  await expect(text(page)).toBeVisible();
+  expect(await scale()).toBe('0.9');
+  await show(page).click();
+  await expect(dialog(page).getByRole('radio', { name: 'Small' })).toBeChecked();
+});
+
+test('a table action pressed in the dialog acts on the cell the cursor was in, and the selection survives', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await enter(page);
+  await opened(page);
+  await withTable(page);
+  await text(page).locator('td', { hasText: 'b2' }).click();
+  await show(page).click();
+  await expect(dialog(page).getByRole('heading', { level: 3, name: 'Table' })).toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Add row below' }).click();
+  await expect(text(page).locator('tr')).toHaveCount(4);
+  // The new row is under the row of b2, and above the row of a3.
+  const rows = await text(page)
+    .locator('tr')
+    .evaluateAll((all) => all.map((row) => row.textContent?.trim() ?? ''));
+  expect(rows.map((row) => row.includes('b2'))).toEqual([false, true, false, false]);
+  expect(rows[2]).toBe('');
+  expect(rows[3]).toContain('a3');
+  // The dialog is still open, and its way out puts the focus on the button.
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(show(page)).toBeFocused();
+  // The cursor is where it was in the text (the text is not focused: Tab or a press returns to it).
+  const inB2 = await text(page).evaluate((element) => {
+    const editor = (
+      element as unknown as {
+        editor: { state: { selection: { $from: { parent: { textContent: string } } } } };
+      }
+    ).editor;
+    return editor.state.selection.$from.parent.textContent;
+  });
+  expect(inB2).toBe('b2');
+});
+
+test('a person who may only read has the reading settings alone in the dialog', async ({ page, browser }) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  const id = await shareNew(page);
+  await page.goto(`/documents/${id}`);
+  await expect(status(page, 'In sync')).toBeVisible();
+  await text(page).click();
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a1');
+  await expect(status(page, 'In sync')).toBeVisible();
+  await page.goto(`/documents/${id}/sharing`);
+  const viewer = newPerson();
+  const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+  try {
+    const theirs = await context.newPage();
+    await enter(theirs, viewer);
+    await invite(page, [viewer.email], 'Viewer');
+    await accept(theirs, viewer.email, id);
+    await expect(status(theirs, 'In sync')).toBeVisible();
+    await expect(text(theirs)).toHaveAttribute('aria-readonly', 'true');
+    await text(theirs).locator('td').first().click();
+    await show(theirs).click();
+    await expect(dialog(theirs).getByRole('heading', { level: 3, name: 'Document' })).toBeVisible();
+    for (const legend of ['Line spacing', 'Text size', 'Footnotes in the margin']) {
+      await expect(dialog(theirs).getByRole('group', { name: legend })).toBeVisible();
+    }
+    await expect(dialog(theirs).getByRole('group', { name: 'Focus on the line' })).toHaveCount(0);
+    await expect(dialog(theirs).getByRole('heading', { name: 'Table' })).toHaveCount(0);
+    // Only the dialog's own way out is a button in it.
+    await expect(dialog(theirs).getByRole('button')).toHaveCount(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test('crossing 1100px with the dialog open closes it and leaves nothing open or trapped', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await enter(page);
+  await opened(page);
+  // To the over-the-margin form, and to the docked one.
+  for (const width of [1280, WIDE]) {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await show(page).click();
+    await expect(dialog(page)).toBeVisible();
+    await page.setViewportSize({ width, height: 900 });
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    // The box is as it is at that width (this page was loaded narrow, so it is folded): the button is its own.
+    await expect(box(page)).toHaveCount(0);
+    await expect(show(page)).toBeVisible();
+    await expect(
+      page.locator('[data-working-row]').getByRole('button', { name: 'Show inspector' }),
+    ).toHaveCount(0);
+    // Nothing is inert: the text takes a click and writes.
+    await text(page).click();
+    await page.keyboard.type('x');
+    await expect(text(page)).toContainText('x');
+  }
+});
+
+test('the row under the title keeps Sharing, Export, Find and the inspector in reach at 320 and 375px', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  for (const width of [320, 375, 768, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await opened(page);
+    const row = page.locator('[data-working-row]');
+    for (const name of ['Sharing', /^Export/, 'Find', 'Show inspector']) {
+      const control = row.getByRole(typeof name === 'string' && name === 'Sharing' ? 'link' : 'button', {
+        name,
+      });
+      await expect(control, `${width}: ${String(name)}`).toBeVisible();
+      const at = (await control.boundingBox())!;
+      expect(at.x, `${width}: ${String(name)} starts inside the window`).toBeGreaterThanOrEqual(0);
+      expect(at.x + at.width, `${width}: ${String(name)} ends inside the window`).toBeLessThanOrEqual(width);
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+      `${width}: no sideways scroll`,
+    ).toBe(true);
+    // And it opens at each.
+    await row.getByRole('button', { name: 'Show inspector' }).click();
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Documents' }).click();
+    await expect(page).toHaveURL(/\/$/);
+  }
+});
+
+test('axe finds nothing on the open dialog, in either scheme', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await enter(page);
+  await opened(page);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await show(page).click();
+    await expect(dialog(page)).toBeVisible();
+    await page.waitForFunction(() => document.getAnimations().every((each) => each.playState !== 'running'));
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(
+      violations.map((each) => `${each.id}: ${each.nodes.map((node) => node.target.join(' ')).join(', ')}`),
+      scheme,
+    ).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+  }
 });
 
 test('the box’s choice of open or folded is the browser’s own', async ({ page }) => {

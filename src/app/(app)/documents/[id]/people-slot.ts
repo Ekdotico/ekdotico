@@ -7,6 +7,9 @@ export const PEOPLE_SLOT = 'people-present';
 // The button that opens find and replace, in the row under the title (./find-bar.tsx).
 export const FIND_SLOT = 'find-slot';
 
+// The button that opens the inspector's dialog under 1100px, last in the same row (./inspector.tsx).
+export const INSPECTOR_SLOT = 'inspector-slot';
+
 // What the export says, between the title and the row under it (./export-draft.tsx).
 export const EXPORT_SAYS = 'export-says';
 

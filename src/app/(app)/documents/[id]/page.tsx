@@ -30,6 +30,7 @@ import {
   COUNTS_SLOT,
   EXPORT_SAYS,
   FIND_SLOT,
+  INSPECTOR_SLOT,
   PEOPLE_SLOT,
   STATUS_LINE,
   STATUS_ROOM,
@@ -103,6 +104,8 @@ export default async function DocumentPage({ params }: Props) {
               {/* FR-ED-50: the button that opens find and replace, which the editor draws here once it is mounted.
                   Last, so that the Tab order of the row that stood before it is as it was. */}
               <span id={FIND_SLOT} />
+              {/* The inspector's button under 1100px, which the editor draws here (./inspector.tsx). Last. */}
+              <span id={INSPECTOR_SLOT} />
             </div>
           </div>
           {/* D646: the status line, fixed to the foot of the window. It stands here in the page so that the status
