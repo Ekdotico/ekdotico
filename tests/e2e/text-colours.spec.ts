@@ -371,6 +371,27 @@ test('forced colours: a swatch has no colour to show, so its name is written, an
   );
 });
 
+test('forced colours in a short window: the keyboard reaches every swatch, though one may be drawn under the working row', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await enter(page);
+  await opened(page);
+  await withWords(page);
+  await page.emulateMedia({ forcedColors: 'active' });
+
+  await menuButton(page, 'Text colour').focus();
+  await page.keyboard.press('Enter');
+  await expect(panel(page, 'Text colour')).toBeVisible();
+  for (const name of ['Default colour', ...TEXT_COLOURS]) {
+    await page.keyboard.press('Tab');
+    await expect(panel(page, 'Text colour').getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  // The last swatch, Grey, has the focus: Enter chooses it.
+  await page.keyboard.press('Enter');
+  await expect(text(page).locator('span[data-text-tone][data-tone="grey"]')).toHaveText('Words');
+});
+
 test('a reader sees the colours and has no menu to change them', async ({ page, browser }) => {
   test.slow();
   await enter(page);
