@@ -32,6 +32,12 @@ const documentOf = async (userId: string) => (await createDocument(userId)).id;
 const share = (documentId: string, userId: string, role: 'EDITOR' | 'REVIEWER' | 'VIEWER') =>
   db().documentCollaborator.create({ data: { documentId, userId, role } });
 const row = (id: string) => db().document.findUniqueOrThrow({ where: { id } });
+/** The Owner lets Editors rename the document, or takes it back: off by default (FR-ED-44). */
+async function editorsRename(id: string, on: boolean) {
+  const set = defaultPermissionSet() as Record<string, Record<string, unknown>>;
+  set['document.rename']!.editor = on;
+  await db().document.update({ where: { id }, data: { permissionSet: set as never } });
+}
 
 /** A PUT as a page sends it: JSON, from the application's origin, unless a test says otherwise. */
 function put(
@@ -76,11 +82,13 @@ describe('a document has no language until a writer sets one (Q106)', () => {
 });
 
 describe('setting the language of a document (D658)', () => {
-  it('is done by the Owner and by an Editor, to any of the six, and taken away with null', async () => {
+  // Whoever may rename the document (the owner's answer of 22 December 2026, `v4a10-who-sets-language`).
+  it('is done by the Owner, and by an Editor the Owner lets rename, to any of the six, and taken away with null', async () => {
     const owner = await person();
     const editor = await person();
     const id = await documentOf(owner.id);
     await share(id, editor.id, 'EDITOR');
+    await editorsRename(id, true);
     for (const [who, language] of [
       [owner, 'el'],
       [editor, 'fr'],
@@ -124,20 +132,33 @@ describe('setting the language of a document (D658)', () => {
     expect((await row(id)).language).toBeNull();
   });
 
-  it('is refused to a Reviewer and a Viewer, who may not edit the document, whatever the body', async () => {
+  it('is refused to an Editor who may not rename the document, and to a Reviewer and a Viewer, whatever the body', async () => {
     const owner = await person();
+    const editor = await person();
     const reviewer = await person();
     const viewer = await person();
     const id = await documentOf(owner.id);
+    await share(id, editor.id, 'EDITOR');
     await share(id, reviewer.id, 'REVIEWER');
     await share(id, viewer.id, 'VIEWER');
-    for (const who of [reviewer, viewer]) {
-      await refused(await put(id, who.cookie, { language: 'el' }), 403);
+    // Editors may edit the text and, by default, not rename the document: no language either.
+    for (const who of [editor, reviewer, viewer]) {
+      const error = await refused(await put(id, who.cookie, { language: 'el' }), 403);
+      expect(error.code).toBe('forbidden');
       // Authorisation before validation: nothing is said of a body to a caller who may not.
       await refused(await put(id, who.cookie, 'not json'), 403);
       await refused(await put(id, who.cookie, { language: 'el' }, { type: 'text/plain' }), 403);
+      await refused(await put(id, who.cookie, { language: 'xx' }), 403);
     }
     expect((await row(id)).language).toBeNull();
+    // Let Editors rename: the Editor sets it, the Reviewer and the Viewer still may not (their cell is "never").
+    await editorsRename(id, true);
+    expect((await put(id, editor.cookie, { language: 'el' })).status).toBe(200);
+    for (const who of [reviewer, viewer]) await refused(await put(id, who.cookie, { language: 'fr' }), 403);
+    // Taken back: refused again, and nothing changes.
+    await editorsRename(id, false);
+    await refused(await put(id, editor.cookie, { language: 'fr' }), 403);
+    expect((await row(id)).language).toBe('el');
   });
 
   it('answers another account’s document as one that does not exist, and changes nothing', async () => {
@@ -205,8 +226,15 @@ describe('setting the language of a document (D658)', () => {
     const editor = await person();
     const id = await documentOf(owner.id);
     await share(id, editor.id, 'EDITOR');
+    // An Editor who may not rename the document may not set its language here either.
+    expect(await setDocumentLanguage(id, 'el', editor.id)).toBe(false);
+    await editorsRename(id, true);
     expect(await setDocumentLanguage(id, 'el', editor.id)).toBe(true);
-    // The Editor became a Viewer, then was removed, between an authorisation and the write.
+    // Between an authorisation and the write: the Owner took the renaming back from Editors; the Editor became a
+    // Viewer; the Editor was removed.
+    await editorsRename(id, false);
+    expect(await setDocumentLanguage(id, 'fr', editor.id)).toBe(false);
+    await editorsRename(id, true);
     await db().documentCollaborator.updateMany({
       where: { documentId: id, userId: editor.id },
       data: { role: 'VIEWER' },
@@ -215,9 +243,9 @@ describe('setting the language of a document (D658)', () => {
     await db().documentCollaborator.deleteMany({ where: { documentId: id, userId: editor.id } });
     expect(await setDocumentLanguage(id, 'fr', editor.id)).toBe(false);
     expect((await row(id)).language).toBe('el');
-    // The content permission is fixed by role (FR-ED-44): no permission set takes it from the Owner.
+    // The Owner's renaming is not adjustable (FR-ED-44): no permission set takes it from the Owner.
     const set = defaultPermissionSet() as Record<string, Record<string, unknown>>;
-    set['document.content.edit']!.owner = false;
+    set['document.rename']!.owner = false;
     await db().document.update({ where: { id }, data: { permissionSet: set as never } });
     expect(await setDocumentLanguage(id, 'de', owner.id)).toBe(true);
   });

@@ -20,7 +20,16 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
-import { Button, Checkbox, Dialog, Listbox, RadioGroup, TextArea } from '@ekdotico/domico/components';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  KeyValue,
+  KeyValueList,
+  Listbox,
+  RadioGroup,
+  TextArea,
+} from '@ekdotico/domico/components';
 import { PanelRightCloseIcon, PanelRightOpenIcon, PanelTopIcon } from '@ekdotico/domico/icons';
 import { send } from '../../../../components/send.ts';
 import { BORDER_ACTIONS, TABLE_ACTIONS, runTableAction } from './extensions.tsx';
@@ -352,6 +361,12 @@ export const LANGUAGE_TEXT = {
 export interface DocumentLanguage {
   documentId: string;
   language: LanguageTag | null;
+  /**
+   * Whether this account may set it: whoever may rename the document (`document.rename`). An account that may edit
+   * the text and not rename it is shown the language as the title is shown to it, as words with no control, and
+   * still sets the language of a block, which is part of the text.
+   */
+  setsLanguage: boolean;
 }
 
 const LANGUAGE_OPTIONS = LANGUAGE_TAGS.map((tag) => ({ value: tag, label: LANGUAGE_NAMES[tag] }));
@@ -429,16 +444,24 @@ function LanguageSection({
       <Heading level={level} id={`${ids}-name`} className={styles.groupName}>
         {LANGUAGE_TEXT.name}
       </Heading>
-      {whole ? (
-        <Listbox
-          label={LANGUAGE_TEXT.document}
-          value={asked ?? stored}
-          options={[{ value: '', label: LANGUAGE_TEXT.notSet }, ...LANGUAGE_OPTIONS]}
-          onChange={(value) => void chooseDocument(value)}
-          error={fault?.words}
-        />
+      {whole && page.setsLanguage ? (
+        <>
+          <Listbox
+            label={LANGUAGE_TEXT.document}
+            value={asked ?? stored}
+            options={[{ value: '', label: LANGUAGE_TEXT.notSet }, ...LANGUAGE_OPTIONS]}
+            onChange={(value) => void chooseDocument(value)}
+            error={fault?.words}
+          />
+          <Heard kind="language" words={fault?.words ?? ''} again={String(fault?.times ?? 0)} />
+        </>
+      ) : whole ? (
+        <KeyValueList variant="inline">
+          <KeyValue label={LANGUAGE_TEXT.document}>
+            {page.language ? LANGUAGE_NAMES[page.language] : LANGUAGE_TEXT.notSet}
+          </KeyValue>
+        </KeyValueList>
       ) : null}
-      {whole ? <Heard kind="language" words={fault?.words ?? ''} again={String(fault?.times ?? 0)} /> : null}
       {block ? (
         <Listbox
           label={LANGUAGE_TEXT.block[block.kind]}

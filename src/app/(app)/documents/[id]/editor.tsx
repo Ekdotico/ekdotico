@@ -212,6 +212,7 @@ function Text({
   role,
   clearing,
   language,
+  setsLanguage,
   onEditor,
   onUnshown,
   onUnrepairable,
@@ -232,6 +233,8 @@ function Text({
   clearing: boolean;
   /** D658: the document's language as the server holds it, or null where none is set. */
   language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`). */
+  setsLanguage: boolean;
   /** Told that the document cannot be built here: the text goes, and the page says so. */
   onUnshown: () => void;
   /** Told that a repair was not written because it would pass 5 MB: the text is read-only (D180). */
@@ -502,7 +505,14 @@ function Text({
         </div>
         {/* D652: the settings box, after the text in the Tab order. Outside the surface, so that the focus in it is
             not the text's; it draws nothing under 1100px. */}
-        {editor ? <Inspector editor={editor} documentId={documentId} language={language} /> : null}
+        {editor ? (
+          <Inspector
+            editor={editor}
+            documentId={documentId}
+            language={language}
+            setsLanguage={setsLanguage}
+          />
+        ) : null}
       </div>
     </Editable.Provider>
   );
@@ -615,6 +625,7 @@ function OpenDocument({
   deletedOn: initialDeletedOn,
   alreadyDeleted,
   language,
+  setsLanguage,
 }: {
   connection: DocumentConnection;
   role: DocumentRole;
@@ -624,6 +635,8 @@ function OpenDocument({
   deletedOn: string | null;
   alreadyDeleted: boolean;
   language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`). */
+  setsLanguage: boolean;
 }) {
   const state = useSyncExternalStore(connection.subscribe, connection.getState, connection.getState);
   // FR-ED-40 (b), (g): the server told this tab that its role, or what its role may do, changed. The page keeps
@@ -804,6 +817,7 @@ function OpenDocument({
           role={state.notice?.role ?? state.permissions?.role ?? openedAs}
           clearing={deletedOn !== null}
           language={language}
+          setsLanguage={setsLanguage}
           onEditor={keep}
           onUnshown={fail}
           onUnrepairable={unrepairable}
@@ -832,6 +846,7 @@ export default function Editor({
   deletedOn,
   alreadyDeleted,
   language,
+  setsLanguage,
 }: {
   documentId: string;
   role: DocumentRole;
@@ -844,6 +859,8 @@ export default function Editor({
   alreadyDeleted: boolean;
   /** D658: the document's language, read from its row each time the page is, or null where none is set. */
   language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`). */
+  setsLanguage: boolean;
 }) {
   // This module is loaded in the browser alone (./document-view.tsx), so the
   // page's own address is there to read.
@@ -879,6 +896,7 @@ export default function Editor({
       deletedOn={deletedOn}
       alreadyDeleted={alreadyDeleted}
       language={language}
+      setsLanguage={setsLanguage}
     />
   );
 }

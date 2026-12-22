@@ -190,6 +190,55 @@ test('another open tab takes the language of the document without a reload, and 
   }
 });
 
+test('an Editor who may not rename the document sees its language as words, and still sets a paragraph’s', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  const id = await shareNew(page);
+  await page.goto(`/documents/${id}`);
+  await expect(status(page, 'In sync')).toBeVisible();
+  await write(page);
+
+  const editor = newPerson();
+  const context = await browser.newContext({ viewport: { width: WIDE, height: 900 } });
+  try {
+    const theirs = await context.newPage();
+    await enter(theirs, editor);
+    await page.goto(`/documents/${id}/sharing`);
+    // An Editor, who by default may not rename the document (FR-ED-44), and so may not set its language.
+    await invite(page, [editor.email], 'Editor');
+    await accept(theirs, editor.email, id);
+    await expect(status(theirs, 'In sync')).toBeVisible();
+    await expect(text(theirs)).not.toHaveAttribute('aria-readonly', 'true');
+    await page.goto(`/documents/${id}`);
+    await expect(status(page, 'In sync')).toBeVisible();
+    await ensureOpen(theirs);
+    const section = language(box(theirs));
+    // Shown as the title is shown to them: words, and no control that would fail on a press.
+    await expect(section.getByRole('term')).toHaveText('Document language');
+    await expect(section.getByRole('definition')).toHaveText('Not set');
+    await expect(section.getByRole('combobox', { name: 'Document language' })).toHaveCount(0);
+    await expect(section.getByRole('checkbox', { name: 'Check spelling' })).toBeVisible();
+
+    // The language of a paragraph is part of the text, which they edit.
+    await paragraph(theirs, ENGLISH).click();
+    await choose(box(theirs), theirs, 'This paragraph', 'German');
+    await expect(paragraph(theirs, ENGLISH)).toHaveAttribute('lang', 'de');
+    await expect(paragraph(page, ENGLISH)).toHaveAttribute('lang', 'de');
+
+    // The Owner sets the document's language: the Editor's words follow, without a reload.
+    await ensureOpen(page);
+    await choose(box(page), page, 'Document language', 'French');
+    await expect(text(theirs)).toHaveAttribute('lang', 'fr');
+    await expect(section.getByRole('definition')).toHaveText('French');
+  } finally {
+    await context.close();
+  }
+});
+
 test('under 1100px the dialog holds the same Language section, and axe finds nothing on it in either scheme', async ({
   page,
 }) => {

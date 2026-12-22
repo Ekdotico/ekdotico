@@ -33,6 +33,8 @@ export function DocumentView(props: {
   alreadyDeleted: boolean;
   /** D658: the document's language, or null where none is set. */
   language: LanguageTag | null;
+  /** Whether this account may set the document's language (`document.rename`); others see it and do not set it. */
+  setsLanguage: boolean;
 }) {
   return <Editor {...props} />;
 }
