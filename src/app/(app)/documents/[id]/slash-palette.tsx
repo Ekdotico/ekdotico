@@ -30,6 +30,7 @@ import { useEditorState } from '@tiptap/react';
 import type { ReactNode } from 'react';
 import { exitSuggestion, Suggestion } from '@tiptap/suggestion';
 import { ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap';
+import type * as Y from 'yjs';
 import {
   OptionList,
   optionListAttributes,
@@ -132,8 +133,34 @@ const SLASH = new PluginKey<Suggesting>('slashPalette');
  */
 interface Untyped extends Range {
   query: string;
-  /** The words of the block the cursor stood in when the list opened, to know that block again after a change of another writer's. */
+  /**
+   * The shared document's own element of the block the cursor stood in when the list opened, to know that
+   * block again after a change of another writer's (`anchorOf`). Null where there is no shared document.
+   */
+  anchor: Y.XmlElement | null;
+  /** The words of that block: how it is known again where there is no `anchor`. */
   block: string;
+}
+
+/**
+ * The element of the shared document that the block at `$at` is made from, found by the block's place among its
+ * siblings at each depth. The binding makes the whole text again from the shared document at every change of
+ * another writer's, so the nodes are new each time and no position maps through; the element is the same for
+ * as long as the block is, whatever is typed in it, and an empty block is told from another empty block. Where
+ * the block has been taken away, the same place holds another element or none.
+ */
+function anchorOf(state: EditorState, $at: ResolvedPos): Y.XmlElement | null {
+  const fragment = (ySyncPluginKey.getState(state) as { type?: Y.XmlFragment } | undefined)?.type;
+  if (!fragment) return null;
+  // By what the elements have, not by `instanceof`: two copies of the library in a page would not agree on it.
+  let found: unknown = fragment;
+  for (let depth = 0; depth < $at.depth; depth++) {
+    found = (found as { get?: (index: number) => unknown } | undefined)?.get?.($at.index(depth));
+  }
+  // A block is an element with a name; text and a fragment have none.
+  return typeof (found as { nodeName?: unknown } | undefined)?.nodeName === 'string'
+    ? (found as Y.XmlElement)
+    : null;
 }
 
 /** Whether `before` is still in `after`, in its order, with only letters added between: what a writer typing in the same block does. */
@@ -146,6 +173,30 @@ function keeps(before: string, after: string): boolean {
   return at === before.length && (before.length > 0 || after.length === 0);
 }
 const UNTYPED = new PluginKey<Untyped | null>('slashPaletteUntyped');
+
+/** Sets what the untyped list holds (null closes it): a transaction of this view's state alone. */
+const holdUntyped = (view: EditorView, next: Untyped | null) =>
+  view.dispatch(view.state.tr.setMeta(UNTYPED, next));
+
+/**
+ * A letter, or some letters, typed while the untyped list is open: they filter the list and are not written.
+ * White space and a `/` end it, as they end a typed command (D142): the list closes and what was typed is
+ * written. True where the list took it.
+ */
+function typeIn(view: EditorView, held: Untyped, text: string): boolean {
+  if (/[\s/]/u.test(text)) {
+    holdUntyped(view, null);
+    return false;
+  }
+  holdUntyped(view, { ...held, query: held.query + text });
+  return true;
+}
+
+/** Backspace takes a letter off the filter; with none, it closes the list and deletes nothing. Always the list's. */
+function deleteBack(view: EditorView, held: Untyped): true {
+  holdUntyped(view, held.query ? { ...held, query: held.query.slice(0, -1) } : null);
+  return true;
+}
 
 /** A command as it stood: where its `/` was, its text, and the blocks it stood in. */
 interface Command {
@@ -382,10 +433,18 @@ export function openSlashPalette(editor: Editor): boolean {
   if ($at.parentOffset === 0 && $at.parent.content.size > 0) return false;
   const range = { from: at, to: at };
   if (offered(state, range, SLASH_COMMANDS).length === 0) return false;
+  // Setting a selection clears what the caret carries for the next letter (bold pressed at an empty caret, a
+  // font or a size chosen there), though it is the selection that was there: it is put back.
   editor.view.dispatch(
     state.tr
       .setSelection(Selection.near($at))
-      .setMeta(UNTYPED, { ...range, query: '', block: $at.parent.textContent } satisfies Untyped),
+      .setStoredMarks(state.storedMarks)
+      .setMeta(UNTYPED, {
+        ...range,
+        query: '',
+        anchor: anchorOf(state, $at),
+        block: $at.parent.textContent,
+      } satisfies Untyped),
   );
   return slashPalette(editor.state).open;
 }
@@ -565,6 +624,10 @@ export function previewOf(name: string, state: EditorState): HTMLElement {
     // search of the page and a copy of the text, though a screen reader is told nothing of it.
     const drawn = DOMSerializer.fromSchema(state.schema).serializeNode(type.create());
     drawn.textContent = '';
+    // The page break is a line, its words and a line: the words' room is kept, empty, so that it is as long as
+    // the block it stands for.
+    if (name === 'page-break' && drawn instanceof HTMLElement)
+      drawn.append(Object.assign(document.createElement('span'), { className: styles.previewWords }));
     root.append(drawn);
     return root;
   }
@@ -620,7 +683,7 @@ export const SlashPalette = Extension.create({
         key: UNTYPED,
         state: {
           init: () => null,
-          apply(transaction, was) {
+          apply(transaction, was, before) {
             const set = transaction.getMeta(UNTYPED) as Untyped | null | undefined;
             if (set !== undefined) return set;
             if (transaction.getMeta(CHOSEN)) return null;
@@ -634,12 +697,17 @@ export const SlashPalette = Extension.create({
               if (arrived?.isUndoRedoOperation) return null;
               // The binding rewrites the document whole and puts the cursor back: the list follows the cursor,
               // and only while the block the cursor stands in is the block the list opened in, with what
-              // another writer has typed in it. A change that took the block away closes it.
+              // another writer has typed in it. A change that took the block away closes it, and so does
+              // one that leaves the cursor in another block, an empty one as well (its element of the shared
+              // document says so, where there is one). And one that writes into the empty block it was
+              // opened in does: the words are another writer's own.
               const at = transaction.selection.to;
               const $at = at <= transaction.doc.content.size ? transaction.doc.resolve(at) : null;
-              return $at?.parent.isTextblock && keeps(was.block, $at.parent.textContent)
-                ? { ...was, from: at, to: at, block: $at.parent.textContent }
-                : null;
+              if (!$at?.parent.isTextblock) return null;
+              const same =
+                keeps(was.block, $at.parent.textContent) &&
+                (!was.anchor || !arrived || anchorOf(before, $at) === was.anchor);
+              return same ? { ...was, from: at, to: at, block: $at.parent.textContent } : null;
             }
             return was && (transaction.docChanged || transaction.selectionSet) ? null : was;
           },
@@ -649,27 +717,38 @@ export const SlashPalette = Extension.create({
             const held = UNTYPED.getState(view.state);
             // An input method that is composing is not a key of the list's.
             if (!held || view.composing || event.isComposing) return false;
-            const hold = (next: Untyped | null) => view.dispatch(view.state.tr.setMeta(UNTYPED, next));
             if (event.key === 'Escape') {
-              hold(null);
+              holdUntyped(view, null);
               return true;
             }
-            // Backspace takes a letter off the filter; with none, it closes the list and does nothing else.
-            if (event.key === 'Backspace') {
-              hold(held.query ? { ...held, query: held.query.slice(0, -1) } : null);
-              return true;
-            }
-            // A letter filters the list and is not written. White space and a `/` end it, as they end a typed
-            // command (D142): the list closes and the key is typed.
+            if (event.key === 'Backspace') return deleteBack(view, held);
             if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-              if (/[\s/]/u.test(event.key)) {
-                hold(null);
-                return false;
-              }
-              hold({ ...held, query: held.query + event.key });
-              return true;
+              return typeIn(view, held, event.key);
             }
             return key(editor, view, event);
+          },
+          // Where a keyboard does not say which key it pressed (Android's, whose `keydown` is "Unidentified")
+          // the letter reaches the editor as text, not as a key: it is the list's all the same, and is not written.
+          handleTextInput(view, _from, _to, text) {
+            const held = UNTYPED.getState(view.state);
+            return held ? typeIn(view, held, text) : false;
+          },
+          handleDOMEvents: {
+            // The same keyboards delete by an input event, not by Backspace. Only one that may be cancelled is
+            // the list's: a composition's cannot be, and is the input method's own.
+            beforeinput(view, event) {
+              const held = UNTYPED.getState(view.state);
+              if (!held || !event.cancelable || event.isComposing) return false;
+              if (event.inputType === 'deleteContentBackward') {
+                event.preventDefault();
+                return deleteBack(view, held);
+              }
+              if (event.inputType === 'insertText' && event.data && typeIn(view, held, event.data)) {
+                event.preventDefault();
+                return true;
+              }
+              return false;
+            },
           },
         },
       }),

@@ -59,6 +59,15 @@ function write({ editor, ydoc }: Writer) {
 }
 
 /**
+ * The other writer takes one particular block away: the shared document's element at `index` is deleted (as
+ * the binding deletes the one the writer removed; `write` leaves the choice among blocks that are alike to its
+ * own comparison, which would take the last of three empty paragraphs whichever was removed).
+ */
+function dropBlock({ ydoc }: Writer, index: number) {
+  ydoc.transact(() => ydoc.getXmlFragment(FRAGMENT_NAME).delete(index, 1), 'binding');
+}
+
+/**
  * A change that arrives from the shared document, as the binding applies it: the whole text made again, in one
  * step, the cursor put back (here: where the test says), and the binding's mark on the transaction.
  */
@@ -276,6 +285,31 @@ describe('the list stays with the cursor while another writer changes the docume
     arrive(ada, 1);
     expect(ada.editor.state.doc.textContent).toBe('Hello');
     expect(slashPalette(ada.editor.state).open).toBe(false);
+  });
+
+  it('closes where the other writer takes away the empty block it was opened in, and the cursor lands in another empty one', () => {
+    // Empty blocks are not told apart by their words, only by the shared document's own elements.
+    const { ada, cy } = pair([paragraph('One'), paragraph(), paragraph()]);
+    // The second paragraph: 'One' fills 0 to 5, the second begins at 5, so its inside is 6.
+    ada.editor.commands.setTextSelection(6);
+    openSlashPalette(ada.editor);
+    expect(slashPalette(ada.editor.state).open).toBe(true);
+    dropBlock(cy, 1);
+    // The binding puts the cursor back at 6, which is now inside the third paragraph, also empty.
+    arrive(ada, 6);
+    expect(ada.editor.getJSON().content?.map(({ type }) => type)).toEqual(['paragraph', 'paragraph']);
+    expect(ada.editor.state.selection.$to.parent.content.size).toBe(0);
+    expect(slashPalette(ada.editor.state).open).toBe(false);
+  });
+
+  it('stays open where the other writer takes away another empty block and the cursor stays in its own', () => {
+    const { ada, cy } = pair([paragraph('One'), paragraph(), paragraph()]);
+    ada.editor.commands.setTextSelection(8);
+    openSlashPalette(ada.editor);
+    dropBlock(cy, 1);
+    // Ada's own paragraph is now the second, and the binding puts the cursor in it.
+    arrive(ada, 6);
+    expect(slashPalette(ada.editor.state).open).toBe(true);
   });
 
   it('an undo closes it', () => {

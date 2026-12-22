@@ -540,6 +540,12 @@
   margin-inline: 0;
 }
 
+/* The room of the words "Page break" between the two dashed lines, with no words in it. */
+.previewWords {
+  display: block;
+  inline-size: 5em;
+}
+
 @media print {
   .preview {
     display: none;

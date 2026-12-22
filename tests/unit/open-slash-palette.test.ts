@@ -209,6 +209,115 @@ describe('typing while it is open filters the list and writes nothing', () => {
   });
 });
 
+describe('what the caret carries for the next letter survives the list', () => {
+  it('keeps bold pressed at an empty caret through opening, moving, filtering and Escape', () => {
+    const editor = editorOf([paragraph()], 1);
+    editor.commands.setBold();
+    const carried = () => (editor.state.storedMarks ?? []).map(({ type }) => type.name);
+    expect(carried()).toEqual(['bold']);
+    expect(openSlashPalette(editor)).toBe(true);
+    expect(carried()).toEqual(['bold']);
+    press(editor, 'ArrowDown');
+    press(editor, 'h');
+    press(editor, 'Backspace');
+    expect(carried()).toEqual(['bold']);
+    press(editor, 'Escape');
+    expect(slashPalette(editor.state).open).toBe(false);
+    expect(carried()).toEqual(['bold']);
+    // And what is typed next is bold.
+    editor.view.dispatch(editor.state.tr.insertText('x', 1));
+    expect(editor.getJSON().content?.[0]?.content?.[0]?.marks?.map(({ type }) => type)).toEqual(['bold']);
+  });
+
+  it('carries nothing that was not carried', () => {
+    const editor = editorOf([paragraph('word')], 5);
+    openSlashPalette(editor);
+    expect(editor.state.storedMarks).toBeNull();
+  });
+});
+
+describe('text that arrives as input, not as keys (a keyboard whose keydown is "Unidentified")', () => {
+  const plugin = (editor: Editor) =>
+    editor.state.plugins.find((each) =>
+      (each as unknown as { key: string }).key.startsWith('slashPaletteUntyped$'),
+    )!;
+  const typed = (editor: Editor, text: string) =>
+    plugin(editor).props.handleTextInput!.call(
+      plugin(editor),
+      editor.view,
+      1,
+      1,
+      text,
+      () => editor.state.tr,
+    );
+  const input = (editor: Editor, inputType: string, data: string | null = null, more: object = {}) => {
+    let prevented = false;
+    const taken = plugin(editor).props.handleDOMEvents!.beforeinput!.call(plugin(editor), editor.view, {
+      inputType,
+      data,
+      cancelable: true,
+      isComposing: false,
+      preventDefault: () => (prevented = true),
+      ...more,
+    } as unknown as InputEvent);
+    return { taken, prevented };
+  };
+
+  it('a letter filters the list and is not written', () => {
+    const editor = editorOf([paragraph()], 1);
+    openSlashPalette(editor);
+    const seen = recording(editor);
+    expect(typed(editor, 'h')).toBe(true);
+    expect(listed(editor)).toEqual(['h1', 'h2', 'h3', 'divider']);
+    expect(typed(editor, 'e')).toBe(true);
+    expect(slashPalette(editor.state).query).toBe('he');
+    expect(editor.state.doc.textContent).toBe('');
+    expect(seen.some((each) => each.docChanged)).toBe(false);
+  });
+
+  it('a space or a slash closes the list and is left to be typed; with the list closed nothing is taken', () => {
+    for (const text of [' ', '/', 'a b']) {
+      const editor = editorOf([paragraph('word')], 5);
+      openSlashPalette(editor);
+      expect(typed(editor, text), text).toBe(false);
+      expect(slashPalette(editor.state).open).toBe(false);
+    }
+    const closed = editorOf([paragraph('word')], 5);
+    expect(typed(closed, 'h')).toBe(false);
+    expect(input(closed, 'deleteContentBackward')).toEqual({ taken: false, prevented: false });
+  });
+
+  it('a delete by input takes a letter off the filter, then closes the list, and deletes no character', () => {
+    const editor = editorOf([paragraph('word')], 5);
+    openSlashPalette(editor);
+    typed(editor, 'h');
+    const seen = recording(editor);
+    expect(input(editor, 'deleteContentBackward')).toEqual({ taken: true, prevented: true });
+    expect(slashPalette(editor.state).query).toBe('');
+    expect(slashPalette(editor.state).open).toBe(true);
+    expect(input(editor, 'deleteContentBackward')).toEqual({ taken: true, prevented: true });
+    expect(slashPalette(editor.state).open).toBe(false);
+    expect(editor.state.doc.textContent).toBe('word');
+    expect(seen.some((each) => each.docChanged)).toBe(false);
+  });
+
+  it('a letter by input is taken too, but a composition’s input, which cannot be cancelled, is the input method’s', () => {
+    const editor = editorOf([paragraph()], 1);
+    openSlashPalette(editor);
+    expect(input(editor, 'insertText', 'h')).toEqual({ taken: true, prevented: true });
+    expect(slashPalette(editor.state).query).toBe('h');
+    expect(input(editor, 'insertText', 'e', { cancelable: false })).toEqual({
+      taken: false,
+      prevented: false,
+    });
+    expect(input(editor, 'deleteContentBackward', null, { isComposing: true })).toEqual({
+      taken: false,
+      prevented: false,
+    });
+    expect(slashPalette(editor.state).query).toBe('h');
+  });
+});
+
 describe('choosing a row from it', () => {
   it('in an empty block replaces the block, as a typed command alone in its block does', () => {
     const editor = editorOf([paragraph()], 1);

@@ -214,7 +214,12 @@ describe('the Markdown input (FR-ED-14)', () => {
       if (end < 0 && node.type.name === at) end = pos + node.nodeSize - 1;
     });
     made.commands.setTextSelection(end);
-    const rules = made.state.plugins.find((plugin) => plugin.props.handleTextInput)!;
+    // The input rules' plugin, and not the untyped block list's, which also takes text input while it is open.
+    const rules = made.state.plugins.find(
+      (plugin) =>
+        plugin.props.handleTextInput &&
+        !(plugin as unknown as { key: string }).key.startsWith('slashPalette'),
+    )!;
     /** Types one character at the cursor. True where a rule took it. */
     const key = (character: string) => {
       const { from, to } = made.state.selection;

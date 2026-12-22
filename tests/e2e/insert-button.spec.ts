@@ -442,6 +442,114 @@ test('the preview follows the marked row, is drawn where the block would go, and
   await expect(preview(page)).toHaveCount(0);
 });
 
+test('opening the list, and moving through it, scrolls nothing: the window and the cursor stay where they were', async ({
+  page,
+}, info) => {
+  info.setTimeout(120_000);
+  await enter(page);
+  await shareNew(page);
+  await page.goBack();
+  await expect(text(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'In sync' })).toBeVisible();
+  const lines = Array.from({ length: 45 }, (_, line) => `Line ${line + 1}`);
+  await text(page).pressSequentially(lines.join('\n'));
+  const button = page.getByRole('button', { name: NAME });
+  const where = (line: number) =>
+    page.evaluate((nth) => {
+      const paragraph = document.querySelectorAll('[aria-label="Document text"] > p')[nth]!;
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      return { scrollY: window.scrollY, caret: range.getBoundingClientRect().top };
+    }, line);
+  const stands: string[] = [];
+  // A line high in the window, one in the middle and one low, each from a different scroll: the browser's
+  // own scroll to a caret (WebKit's, at some openings) would show in all three.
+  for (const [line, place] of [
+    [10, 'high'],
+    [24, 'middle'],
+    [38, 'low'],
+    [24, 'middle again'],
+    [10, 'high again'],
+  ] as const) {
+    const paragraph = text(page).locator(':scope > p').nth(line);
+    await paragraph.scrollIntoViewIfNeeded();
+    // The cursor at the end of the line: a click at its start, and the arrow key once for each letter.
+    await paragraph.click({ position: { x: 1, y: 8 } });
+    for (let letter = 0; letter < (await paragraph.textContent())!.length; letter += 1) {
+      await page.keyboard.press('ArrowRight');
+    }
+    // The press is a pointer's, at the button's middle, once the control stands at the caret's line. The test
+    // runner's own `click` would scroll the control into view where it still stood at the last line, and the
+    // window would move before the page had opened anything: what is measured here is only what the page does.
+    // The control stands at the caret's line once the cursor has moved there (until then it is still at the last one).
+    const standing = async () =>
+      Math.abs(((await button.boundingBox())?.y ?? Infinity) - (await where(line)).caret) < 20;
+    await expect.poll(standing).toBe(true);
+    const before = await where(line);
+    const at = (await button.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(palette(page)).toBeVisible();
+    await expect(preview(page)).toHaveCount(1);
+    // After the line the cursor is in, and no other.
+    await expect(preview(page).locator('xpath=preceding-sibling::*[1]')).toHaveText(`Line ${line + 1}`);
+    // The scroll that a browser makes after a frame or two is still to come: wait for them.
+    await page.waitForTimeout(400);
+    expect(await where(line), `opened at the ${place} line (${line})`).toEqual(before);
+    for (let step = 0; step < 4; step++) {
+      await page.keyboard.press('ArrowDown');
+      await expect(preview(page)).toHaveCount(1);
+      await page.waitForTimeout(100);
+      stands.push(`${place} ${line} step ${step + 1}`);
+      expect((await where(line)).caret, stands.at(-1)).toBe(before.caret);
+      expect((await where(line)).scrollY, stands.at(-1)).toBe(before.scrollY);
+    }
+    await page.keyboard.press('Escape');
+    await expect(palette(page)).toBeHidden();
+    expect(await where(line), `closed at the ${place} line`).toEqual(before);
+  }
+});
+
+test('the page break’s preview keeps the room of its words, empty, so that it is as long as the block it stands for', async ({
+  page,
+}) => {
+  await twoLines(page);
+  await page.getByRole('button', { name: NAME }).click();
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.type('page');
+  await expect(preview(page)).toHaveAttribute('data-block', 'page-break');
+  const room = await preview(page)
+    .locator('.ekd-page-break > span')
+    .evaluate((span) => span.getBoundingClientRect().width);
+  await page.keyboard.press('Enter');
+  const words = await text(page)
+    .locator('.ekd-page-break')
+    .evaluate((block) => {
+      const range = document.createRange();
+      range.selectNodeContents(block);
+      return range.getBoundingClientRect().width;
+    });
+  expect(words).toBeGreaterThan(30);
+  // Within a few pixels: the words are set in the page's own type, the room in a length of its own.
+  expect(Math.abs(room - words)).toBeLessThanOrEqual(6);
+});
+
+test('opening the list and closing it keeps what the caret carries for the next letter', async ({ page }) => {
+  await enter(page);
+  await shareNew(page);
+  await page.goBack();
+  await expect(text(page)).toBeVisible();
+  await text(page).click();
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.getByRole('button', { name: NAME }).click();
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await page.keyboard.type('bold');
+  await expect(text(page).locator('strong')).toHaveText('bold');
+});
+
 test('where the person asks for less movement the list opens and nothing of the preview is drawn', async ({
   page,
 }) => {
