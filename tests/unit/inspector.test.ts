@@ -4,6 +4,7 @@
 import { Editor, type JSONContent } from '@tiptap/core';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
 import type { DecorationSet } from '@tiptap/pm/view';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -274,5 +275,23 @@ describe('focus on the line', () => {
     expect((plugin.props.decorations as (state: EditorState) => DecorationSet)(base).find()).toHaveLength(0);
     const typing = base.apply(base.tr.setMeta(lineFocusKey, true));
     expect(typing.doc.eq(base.doc)).toBe(true);
+  });
+});
+
+describe('under 1100px (the Open Questions answer of 22 December 2026, row v4a6-readings-narrow)', () => {
+  const source = readFileSync('src/app/(app)/documents/[id]/inspector.tsx', 'utf8');
+  const page = readFileSync('src/app/(app)/documents/[id]/page.tsx', 'utf8');
+
+  it('has one implementation of the sections, used by the box and by the dialog', () => {
+    // The three panels are composed in one place; the box and the dialog each hold that component and no panel.
+    expect(source.match(/<TableSettings\b/g)).toHaveLength(1);
+    expect(source.match(/<ImageSettings\b/g)).toHaveLength(1);
+    expect(source.match(/<DocumentSettings\b/g)).toHaveLength(1);
+    expect(source.match(/<Sections\b/g)).toHaveLength(2);
+  });
+
+  it('has the page make the place for the button, last in the row under the title', () => {
+    expect(page.indexOf('id={INSPECTOR_SLOT}')).toBeGreaterThan(page.indexOf('id={FIND_SLOT}'));
+    expect(page.indexOf('id={INSPECTOR_SLOT}')).toBeLessThan(page.indexOf('id={STATUS_LINE}'));
   });
 });

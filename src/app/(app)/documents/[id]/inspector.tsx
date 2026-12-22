@@ -4,21 +4,27 @@
 // controls), and otherwise how the page reads for this person (./readings.ts). A person who may only read has the
 // reading settings alone: nothing here writes to the document for them.
 //
-// The box is a second route to settings that the blocks' own controls and the table's toolbar keep offering: under
-// 1100px it is not drawn, and those are the way (./editor.module.css; `data-open` and the width are this file's).
+// The box is a second route to settings that the blocks' own controls and the table's toolbar keep offering. Under
+// 1100px it is not drawn; the same button stands in the row under the title (./people-slot.ts) and opens the same
+// sections in the design package's dialog (the Open Questions answer of 22 December 2026, row v4a6-readings-narrow):
+// the four reading settings have no other home there, and 1100px is measured in the text's size, so a person at
+// 200% on a wide screen, or on a phone, would lose them (WCAG 1.4.4). The sections are one implementation, used by
+// both (`Sections`).
 //
 // Keyboard: its controls come after the text in the Tab order. A press on a table's action does not take the focus
 // from the text, so a pointer keeps the cursor. Escape in the box returns to the text.
 'use client';
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
-import { Button, Listbox, RadioGroup, TextField } from '@ekdotico/domico/components';
+import { Button, Dialog, Listbox, RadioGroup, TextField } from '@ekdotico/domico/components';
 import { PanelRightCloseIcon, PanelRightOpenIcon, PanelTopIcon } from '@ekdotico/domico/icons';
 import { BORDER_ACTIONS, TABLE_ACTIONS, runTableAction } from './extensions.tsx';
 import { IMAGE_TEXT, IMAGE_WIDTHS, setImageAttributes } from './images.tsx';
 import { IMAGE_ALT_MOST, IMAGE_CAPTION_MOST, IMAGE_WIDTH_MOST } from '../../../../lib/images/node.ts';
+import { INSPECTOR_SLOT } from './people-slot.ts';
 import { READINGS, useReading, type ReadingName } from './readings.ts';
 import { TABLE_ICONS, TABLE_TOOLBAR_TEXT, TableLinesChoices, tableNow } from './table-toolbar.tsx';
 import styles from './inspector.module.css';
@@ -117,29 +123,45 @@ export const TABLE_GROUPS: readonly { name: string; keys: readonly string[] }[] 
   { name: TABLE_TOOLBAR_TEXT.borders, keys: BORDER_ACTIONS.map(([key]) => key) },
 ];
 
+/** The level of a section's heading: under the box's own name (the aside) it is 2; under a dialog's title, 3. */
+type Level = 2 | 3;
+function Heading({
+  level,
+  ...rest
+}: {
+  level: 2 | 3 | 4;
+  id?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return level === 2 ? <h2 {...rest} /> : level === 3 ? <h3 {...rest} /> : <h4 {...rest} />;
+}
+
 function TableSettings({
   editor,
   table,
+  level,
 }: {
   editor: Editor;
   table: NonNullable<ReturnType<typeof tableNow>>;
+  level: Level;
 }) {
   const ids = useId();
   return (
     <div className={styles.panel}>
-      <h2 className={styles.heading}>
+      <Heading level={level} className={styles.heading}>
         {INSPECTOR_TEXT.table}
         {table.caption ? (
           <span className={styles.caption}>
             <bdi>{table.caption}</bdi>
           </span>
         ) : null}
-      </h2>
+      </Heading>
       {TABLE_GROUPS.map((group, at) => (
         <section key={group.name} className={styles.group} aria-labelledby={`${ids}-${at}`}>
-          <h3 id={`${ids}-${at}`} className={styles.groupName}>
+          <Heading level={level + 1 === 3 ? 3 : 4} id={`${ids}-${at}`} className={styles.groupName}>
             {group.name}
-          </h3>
+          </Heading>
           <ul className={styles.actions}>
             {group.keys.map((key) => {
               const index = TABLE_ACTIONS.findIndex(([command]) => command === key);
@@ -184,11 +206,13 @@ function TableSettings({
 // The alt text and the caption are the fields of the image's own controls, with the same words and the same limits:
 // one line each, written as it is typed. (/4's are two-row areas; the package's area has no limit but a counter that
 // speaks, a sentence the owner has not seen.)
-function ImageSettings({ editor, image }: { editor: Editor; image: SelectedImage }) {
+function ImageSettings({ editor, image, level }: { editor: Editor; image: SelectedImage; level: Level }) {
   const widths = [...new Set([...IMAGE_WIDTHS, image.width])].sort((a, b) => a - b);
   return (
     <div className={styles.panel}>
-      <h2 className={styles.heading}>{INSPECTOR_TEXT.image}</h2>
+      <Heading level={level} className={styles.heading}>
+        {INSPECTOR_TEXT.image}
+      </Heading>
       <div className={styles.fields}>
         <TextField
           label={IMAGE_TEXT.altLabel}
@@ -284,16 +308,44 @@ function ReadingChoice({ name }: { name: ReadingName }) {
   );
 }
 
-function DocumentSettings({ editable }: { editable: boolean }) {
+function DocumentSettings({ editable, level }: { editable: boolean; level: Level }) {
   return (
     <div className={styles.panel}>
-      <h2 className={styles.heading}>{INSPECTOR_TEXT.document}</h2>
+      <Heading level={level} className={styles.heading}>
+        {INSPECTOR_TEXT.document}
+      </Heading>
       <ReadingChoice name="leading" />
       <ReadingChoice name="size" />
       <ReadingChoice name="notes" />
       {/* Typing is what it answers: a person who cannot type has no use for the switch. */}
       {editable ? <ReadingChoice name="focus" /> : null}
     </div>
+  );
+}
+
+/**
+ * The settings of what the cursor is in: a table's, a chosen image's, or otherwise how the page reads. The box and the
+ * dialog hold this and nothing of their own, so that the two cannot differ.
+ */
+function Sections({
+  editor,
+  editable,
+  table,
+  image,
+  level,
+}: {
+  editor: Editor;
+  editable: boolean;
+  table: ReturnType<typeof tableNow>;
+  image: SelectedImage | null;
+  level: Level;
+}) {
+  return table ? (
+    <TableSettings editor={editor} table={table} level={level} />
+  ) : image ? (
+    <ImageSettings editor={editor} image={image} level={level} />
+  ) : (
+    <DocumentSettings editable={editable} level={level} />
   );
 }
 
@@ -380,6 +432,12 @@ export function Inspector({ editor }: { editor: Editor }) {
   });
   // The other form's open or closed: never kept, so it is closed on every load whatever was kept for the docked one.
   const [over, setOver] = useState(false);
+  // Under 1100px: the dialog's open or closed, never kept. Where the window grows past the line it is closed, so that
+  // nothing is left open or trapped (the dialog is not drawn from there on).
+  const [asked, setAsked] = useState(false);
+  if (wide && asked) setAsked(false);
+  // The place in the row under the title, where the button stands under 1100px (the page makes it).
+  const [slot] = useState(() => document.getElementById(INSPECTOR_SLOT));
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   const editable = useEditorState({ editor, selector: ({ editor: now }) => now.isEditable });
@@ -484,52 +542,79 @@ export function Inspector({ editor }: { editor: Editor }) {
   };
 
   return (
-    <div
-      ref={root}
-      className={styles.side}
-      data-form={room === null ? undefined : docked ? 'docked' : 'over'}
-      data-open={shown ? '' : undefined}
-      onKeyDown={(event) => {
-        // Over the sheet: Escape closes it and focus is on the button that opened it.
-        if (event.key !== 'Escape' || event.defaultPrevented || docked || !over) return;
-        setOver(false);
-        root.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
-      }}
-    >
-      {room !== null ? (
-        <Button
-          variant="quiet"
-          className={styles.toggle}
-          icon={shown ? PanelRightCloseIcon : PanelRightOpenIcon}
-          label={shown ? INSPECTOR_TEXT.hide : INSPECTOR_TEXT.show}
-          aria-expanded={shown}
-          aria-controls={shown ? id : undefined}
-          onClick={toggle}
-        />
-      ) : null}
-      {shown && wide ? (
+    <>
+      <div
+        ref={root}
+        className={styles.side}
+        data-form={room === null ? undefined : docked ? 'docked' : 'over'}
+        data-open={shown ? '' : undefined}
+        onKeyDown={(event) => {
+          // Over the sheet: Escape closes it and focus is on the button that opened it.
+          if (event.key !== 'Escape' || event.defaultPrevented || docked || !over) return;
+          setOver(false);
+          root.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
+        }}
+      >
+        {room !== null ? (
+          <Button
+            variant="quiet"
+            className={styles.toggle}
+            icon={shown ? PanelRightCloseIcon : PanelRightOpenIcon}
+            label={shown ? INSPECTOR_TEXT.hide : INSPECTOR_TEXT.show}
+            aria-expanded={shown}
+            aria-controls={shown ? id : undefined}
+            onClick={toggle}
+          />
+        ) : null}
+        {shown && wide ? (
+          <>
+            {docked ? <Resize box={box} most={most} /> : null}
+            <aside
+              ref={box}
+              id={id}
+              className={styles.box}
+              aria-label={INSPECTOR_TEXT.name}
+              onKeyDown={(event) => {
+                // Docked: back to the text, unless a control used the key itself (a list closing).
+                if (docked && event.key === 'Escape' && !event.defaultPrevented) editor.commands.focus();
+              }}
+            >
+              <Sections editor={editor} editable={editable} table={table} image={image} level={2} />
+            </aside>
+          </>
+        ) : null}
+      </div>
+      {/* Outside the shell, which is not drawn under 1100px (./inspector.module.css): a dialog in it would not be either. */}
+      {!wide ? (
         <>
-          {docked ? <Resize box={box} most={most} /> : null}
-          <aside
-            ref={box}
-            id={id}
-            className={styles.box}
-            aria-label={INSPECTOR_TEXT.name}
-            onKeyDown={(event) => {
-              // Docked: back to the text, unless a control used the key itself (a list closing).
-              if (docked && event.key === 'Escape' && !event.defaultPrevented) editor.commands.focus();
-            }}
+          {slot
+            ? createPortal(
+                <Button
+                  variant="quiet"
+                  icon={PanelRightOpenIcon}
+                  label={INSPECTOR_TEXT.show}
+                  aria-haspopup="dialog"
+                  // Safari does not focus a button that is pressed, and the dialog returns the focus to it.
+                  onClick={(event) => {
+                    event.currentTarget.focus();
+                    setAsked(true);
+                  }}
+                />,
+                slot,
+              )
+            : null}
+          {/* The design package's dialog as it is. Its way out is the box's own word for it. The text keeps its
+              selection while it is open, so a table's action pressed here acts where the cursor was. */}
+          <Dialog
+            open={asked}
+            onClose={() => setAsked(false)}
+            title={INSPECTOR_TEXT.name}
+            closeLabel={INSPECTOR_TEXT.hide}
           >
-            {table ? (
-              <TableSettings editor={editor} table={table} />
-            ) : image ? (
-              <ImageSettings editor={editor} image={image} />
-            ) : (
-              <DocumentSettings editable={editable} />
-            )}
-          </aside>
+            <Sections editor={editor} editable={editable} table={table} image={image} level={3} />
+          </Dialog>
         </>
       ) : null}
-    </div>
+    </>
   );
 }
