@@ -244,6 +244,67 @@ test('the Paragraph menu sets spacing, space after, indent and first-line indent
   await expect(text(page).locator('p[data-spacing], p[data-after], p[data-indent]')).toHaveCount(0);
 });
 
+test('the first-line indent button is mixed over paragraphs that differ, and a press sets all of them', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await opened(page, 'One.', 'Two.');
+
+  // Indent the first paragraph only.
+  await text(page).click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('Shift+End');
+  await expect(toolbar(page)).toBeVisible();
+  const menuButton = tool(page, 'Paragraph spacing and indent');
+  await menuButton.click();
+  const menu = panel(page, 'Paragraph spacing and indent');
+  const first = menu.getByRole('button', { name: 'First-line indent' });
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await first.click();
+  await expect(text(page).locator('p[data-first-line="indent"]')).toHaveCount(1);
+
+  // Both chosen: one has it and one has not, which a screen reader is told as mixed and not as off.
+  // By the keyboard: the row stands over the text now, and a click on the text would land on it.
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  if ((await menuButton.getAttribute('aria-expanded')) !== 'true') await menuButton.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'mixed');
+  // The name stays the same: the state is told by the pressed value and no new word.
+  await expect(menu.getByRole('button', { name: 'First-line indent' })).toHaveCount(1);
+
+  // A press sets it on all of them, and the next press clears all of it.
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(text(page).locator('p[data-first-line="indent"]')).toHaveCount(2);
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await expect(text(page).locator('p[data-first-line]')).toHaveCount(0);
+});
+
+test('the menu buttons carry their own chevron and take the open wash only while their panel is open', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await opened(page, 'One.');
+  await chooseAll(page);
+  const button = tool(page, 'Alignment');
+  // The chevron is the package's, drawn after the face and hidden from a screen reader; the name is the label alone.
+  const chevron = button.locator('svg').last();
+  await expect(chevron).toHaveAttribute('aria-hidden', 'true');
+  await expect(button).toHaveAttribute('data-chevron', /.*/);
+  const closed = await button.evaluate((each) => getComputedStyle(each).backgroundColor);
+  await button.click();
+  await page.mouse.move(0, 0);
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => button.evaluate((each) => getComputedStyle(each).backgroundColor)).not.toBe(closed);
+  await button.click();
+  await page.mouse.move(0, 0);
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(() => button.evaluate((each) => getComputedStyle(each).backgroundColor)).toBe(closed);
+});
+
 test('a heading takes the layout, and print keeps it and shows no menu', async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1280, height: 800 });

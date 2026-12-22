@@ -540,24 +540,52 @@ test('every block and every mark, the controls inside each block, and the toolba
   await expect(doc.locator('tr')).toHaveCount(3);
 });
 
-/** Longer than the 500ms in which the editor counts presses as one double or triple click. */
-const CLICK_WINDOW = 600;
+/**
+ * The time, in milliseconds, within which ProseMirror counts a press as the next click of a double or triple click
+ * (`handlers.mousedown` in prosemirror-view: a press less than 500 ms after the last one and within 10 px of it), and
+ * a few more, because the page below notes a press a moment before the editor does.
+ */
+const CLICK_WINDOW = 550;
+
+/**
+ * Notes the time of every press of the pointer in the page, from now on. Called before the first press of a test that
+ * then waits with `afterClickWindow`: a press that came before the call is not known.
+ */
+async function notePresses(page: Page) {
+  await page.evaluate(() => {
+    const noted = window as unknown as { lastPress: number };
+    noted.lastPress = 0;
+    document.addEventListener('mousedown', () => (noted.lastPress = Date.now()), true);
+  });
+}
+
+/**
+ * Waits until the last press is further back than the click window, so that the next one is a click of its own and
+ * not the second or third of a multiple click: the wait is what is left of the window, and none when it has passed.
+ */
+async function afterClickWindow(page: Page) {
+  await page.waitForFunction(
+    (window_) => Date.now() - (window as unknown as { lastPress: number }).lastPress >= window_,
+    CLICK_WINDOW,
+  );
+}
 
 test('the toolbar on the selection opens when the selecting ends: at the release of the pointer, or at once from the keyboard', async ({
   page,
 }) => {
   await enter(page);
   await openNew(page);
+  await notePresses(page);
   await text(page).click();
   await page.keyboard.type('Selected by a drag of the pointer.');
   const words = text(page).locator('p').first();
   const box = (await words.boundingBox())!;
   const y = box.y + box.height / 2;
 
-  // Hidden while the button is held, however far the selection has gone. The press waits out the click window first:
-  // typed quickly, the line above can end within it of the click that began it, and the press may then count as the
-  // next click of a double or triple click (without the wait the drag sometimes selected nothing).
-  await page.waitForTimeout(CLICK_WINDOW);
+  // Hidden while the button is held, however far the selection has gone. Each gesture here waits until the click
+  // window since the last press has passed (`afterClickWindow`): a press inside it can count as the next click of a
+  // double or triple click, and the gesture then selects a word or the paragraph and not what it was meant to.
+  await afterClickWindow(page);
   await page.mouse.move(box.x + 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, y, { steps: 5 });
@@ -579,15 +607,13 @@ test('the toolbar on the selection opens when the selecting ends: at the release
     const word = range.getBoundingClientRect();
     return { x: word.left + word.width / 2, y: word.top + word.height / 2 };
   });
-  // A press within half a second of the last is counted by the editor as the next click of a double or
-  // triple click, so each gesture here waits that long first, as a person's separate gestures do.
-  await page.waitForTimeout(CLICK_WINDOW);
+  await afterClickWindow(page);
   await page.mouse.dblclick(first.x, first.y);
   await expect.poll(() => page.evaluate(() => window.getSelection()!.toString().trim())).toBe('Selected');
   await expect(toolbar(page)).toBeVisible();
 
   // The keyboard: a press in the text closes it, and Shift and an arrow open it at once.
-  await page.waitForTimeout(CLICK_WINDOW);
+  await afterClickWindow(page);
   await page.mouse.click(box.x + box.width - 2, y);
   await expect(toolbar(page)).toHaveCount(0);
   await page.keyboard.press('Shift+ArrowLeft');
@@ -4331,9 +4357,12 @@ test('a code block of 200 KB is coloured where it is scrolled to, and keeps its 
   }
 
   // Typed in there: the keys answer, the new code is coloured, and the colours around it stay.
-  const box = (await block.evaluate((element) => element.getBoundingClientRect().toJSON())) as DOMRect;
-  await page.mouse.click(box.left + 200, (await page.evaluate(() => window.innerHeight)) / 2);
-  await page.keyboard.press('End');
+  const pre = (await block.evaluate((element) =>
+    element.closest('pre')!.getBoundingClientRect().toJSON(),
+  )) as DOMRect;
+  // A click past the end of a line puts the caret at its end, as a person's does. The End key does not on every
+  // machine (on macOS it scrolls and leaves the caret where it was), so it is not used.
+  await page.mouse.click(pre.right - 12, (await page.evaluate(() => window.innerHeight)) / 2);
   await page.keyboard.type(' // typed-here');
   const times = await keyTimes(page, 'xyz');
   console.log(`a key in a block of 200 KB: ${times.join(', ')} ms`);
@@ -6784,6 +6813,154 @@ test('a slow server, answering each message 400 ms late, does not bring the unse
   ).toEqual([]);
   expect([...new Set(seen.map(([, height]) => height))]).toHaveLength(1);
 });
+
+// FR-ED-18, the owner's answer `v4a2b-short-words`, a: in a window less than 30 lines of text tall the foot line shows
+// its mark and two words, one state at a time; a press opens the Sync status box, which then also holds the whole
+// sentence and the five counts; a screen reader is told the whole sentence at each change.
+//
+// The browser's own text size is what "lines of text" is measured in, so it is set as a person sets it, over the
+// protocol (the page's own `font-size` does not move a `rem` in a media query).
+async function setTextSize(page: Page, pixels: number) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.enable');
+  await session.send('Page.setFontSizes', { fontSizes: { standard: pixels, fixed: pixels } });
+}
+
+/** Where the connection between the page and the collaboration server is held, or cut, by the test. */
+async function holdConnection(page: Page) {
+  const control = { held: false, down: false, routes: [] as WebSocketRoute[] };
+  const waiting: (string | Buffer)[] = [];
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      if (control.down) return void socket.close();
+      const server = socket.connectToServer();
+      socket.onMessage((message) => (control.held ? waiting.push(message) : server.send(message)));
+      server.onMessage((message) => socket.send(message));
+      control.routes.push(socket);
+      Object.assign(control, { release: () => waiting.splice(0).forEach((message) => server.send(message)) });
+    },
+  );
+  return control as typeof control & { release: () => void };
+}
+
+const SENTENCE_UNSENT = 'Syncing. Changes that are not yet sent are lost if this tab is closed.';
+const labelOf = (page: Page) => page.locator('#sync-status .ekd-sync-label');
+const heardOf = (page: Page) => page.locator('#sync-status .ekd-sync-announce');
+
+for (const [name, viewport, size] of [
+  ['a phone 640px tall with its text at 200%', { width: 360, height: 640 }, 32],
+  ['a phone held sideways', { width: 812, height: 375 }, 16],
+] as const) {
+  test(`${name}: the foot line shows its short form, one row high in every state, and a press opens the box with the sentence and the counts`, async ({
+    page,
+  }) => {
+    await setTextSize(page, size);
+    await page.setViewportSize(viewport);
+    const control = await holdConnection(page);
+    await enter(page);
+    await openNew(page);
+    await text(page).click();
+    const line = page.locator('#status-line');
+    const oneRow = (await line.boundingBox())!.height;
+    // The counts are not on the line: the box holds them.
+    await expect(page.locator('#document-counts')).toBeHidden();
+    await expect(labelOf(page)).toHaveText('In sync');
+
+    // A change on its way: "Syncing." at once, "Not sent" once it has stood unsent for a second.
+    control.held = true;
+    await page.keyboard.type('Five words typed here.');
+    await expect(labelOf(page)).toHaveText('Syncing.');
+    expect((await line.boundingBox())!.height).toBe(oneRow);
+    await expect(labelOf(page)).toHaveText('Not sent', { timeout: 5000 });
+    expect((await line.boundingBox())!.height).toBe(oneRow);
+    // A screen reader is told the whole sentence, and the button's name holds the words that are drawn and then the
+    // sentence (WCAG 2.5.3).
+    await expect(heardOf(page)).toHaveText(SENTENCE_UNSENT, { timeout: 5000 });
+    await expect(status(page, `Not sent ${SENTENCE_UNSENT}`)).toBeVisible();
+
+    // A press opens the Sync status box that is there today, which also holds the sentence and the five counts.
+    await status(page, /^Not sent/).click();
+    const box = page.getByRole('dialog', { name: 'Sync status' });
+    await expect(box).toBeVisible();
+    await expect(box.getByText(SENTENCE_UNSENT, { exact: true })).toBeVisible();
+    await expect(box.getByRole('listitem')).toHaveText([
+      '4 words',
+      '1 min read',
+      '0 tables',
+      '0 images',
+      '0 footnotes',
+    ]);
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+
+    control.held = false;
+    control.release();
+    await expect(labelOf(page)).toHaveText('In sync');
+    expect((await line.boundingBox())!.height).toBe(oneRow);
+  });
+}
+
+test('a phone 640px tall with its text at 200%: a lost connection and its return keep the line one row high, with the short words', async ({
+  page,
+}) => {
+  await setTextSize(page, 32);
+  await page.setViewportSize({ width: 360, height: 640 });
+  const control = await holdConnection(page);
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  const line = page.locator('#status-line');
+  const oneRow = (await line.boundingBox())!.height;
+  await page.keyboard.type('One two.');
+  await expect(labelOf(page)).toHaveText('In sync');
+  control.down = true;
+  for (const route of control.routes.splice(0)) await route.close();
+  await expect(labelOf(page)).toHaveText('Restoring connection');
+  expect((await line.boundingBox())!.height).toBe(oneRow);
+  // The name is the words that are drawn and then the whole sentence: "Restoring connection" is not the start of it.
+  await expect(
+    status(page, /^Restoring connection Restoring the connection\. Ekdotico keeps changes in this tab/),
+  ).toBeVisible();
+  // Typed meanwhile: still one state at a time, and the sentence that says the change is unsent is heard, not drawn.
+  await page.keyboard.type(' More.');
+  await expect(labelOf(page)).toHaveText('Not connected', { timeout: 20_000 });
+  expect((await line.boundingBox())!.height).toBe(oneRow);
+  await expect(heardOf(page)).toContainText('lost if this tab is closed', { timeout: 5000 });
+  // The package draws the words and adds the rest of the sentence after them, and a browser puts a space between
+  // the two, before the full stop.
+  await expect(
+    status(page, /^Not connected ?\. The document is read-only.* lost if this tab is closed\.$/),
+  ).toBeVisible();
+});
+
+for (const [name, viewport] of [
+  ['a laptop', { width: 1280, height: 720 }],
+  ['a phone held upright', { width: 390, height: 844 }],
+] as const) {
+  test(`${name}: the foot line keeps its sentence and its counts, and the box holds neither`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const control = await holdConnection(page);
+    await enter(page);
+    await openNew(page);
+    await text(page).click();
+    await page.keyboard.type('Five words typed here.');
+    await expect(page.locator('#document-counts')).toBeVisible();
+    control.held = true;
+    await page.keyboard.type(' More.');
+    await expect(labelOf(page)).toHaveText(SENTENCE_UNSENT, { timeout: 5000 });
+    // A press opens the box as it did, and it holds the check alone.
+    await status(page, SENTENCE_UNSENT).click();
+    const box = page.getByRole('dialog', { name: 'Sync status' });
+    await expect(box).toBeVisible();
+    await expect(box.getByRole('listitem')).toHaveCount(0);
+    await expect(box.getByText(SENTENCE_UNSENT, { exact: true })).toHaveCount(0);
+    control.held = false;
+    control.release();
+  });
+}
 
 // /4 adoption A3: on paper the page has no padding, and the package's editable title hangs its box 5px past the
 // text on each side. The page clips it, so that the paper is not made wider than its own width.

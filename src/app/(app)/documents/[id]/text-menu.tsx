@@ -5,10 +5,17 @@
 // it, and the panel stands above the row where there is room under the top bar and under it otherwise.
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import type { Editor } from '@tiptap/react';
 import { Tooltip, ToggleButton } from '@ekdotico/domico/components';
-import { ChevronDownIcon } from '@ekdotico/domico/icons';
 import { toolbarSide } from '../../../../lib/editor/toolbar-side.ts';
 import { SCROLL_THRESHOLD } from './status-room.ts';
 import { afterChange, afterEscape, afterPress, type OpenMenu } from './text-menu-state.ts';
@@ -54,7 +61,15 @@ export function useTextMenus(holder: RefObject<HTMLElement | null>): (name: stri
     const put = () => {
       const gap = parseFloat(getComputedStyle(row).marginBlockEnd) || 0;
       const at = row.getBoundingClientRect();
-      const roomAbove = at.top - Math.max(0, SCROLL_THRESHOLD.top);
+      // What lies over the panel above the row: the top bar, and the page's working row, which stays under it once the
+      // page is scrolled to it (SCROLL_THRESHOLD counts it there) but before that stands where it is in the page, over
+      // whatever is drawn across it, a swatch of the panel among them.
+      const working = document.querySelector<HTMLElement>('[data-working-row]');
+      const workingEnd =
+        working && getComputedStyle(working).position === 'sticky'
+          ? working.getBoundingClientRect().bottom
+          : 0;
+      const roomAbove = at.top - Math.max(0, SCROLL_THRESHOLD.top, workingEnd);
       if (row.dataset.below !== undefined) {
         // The row stands under the selection, and the panel under it unless the window's foot (and the status line)
         // cuts it off there and the room above the row holds it: then it covers the selection and is whole.
@@ -155,8 +170,8 @@ export function TextMenu({
       <Tooltip content={label}>
         <ToggleButton
           pressed={null}
+          chevron
           label={label}
-          className={styles.tool}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
@@ -166,7 +181,6 @@ export function TextMenu({
           <span className={styles.face} aria-hidden="true">
             {face}
           </span>
-          <ChevronDownIcon size={10} />
         </ToggleButton>
       </Tooltip>
       {open ? (
@@ -177,7 +191,14 @@ export function TextMenu({
           data-toolbar-panel=""
           ref={panel}
           data-side={side}
-          style={shift ? { translate: `${shift}px 0` } : undefined}
+          style={
+            {
+              ...(shift ? { translate: `${shift}px 0` } : null),
+              // The room the status line takes at the window's foot, which the page is given beyond the panel (the
+              // stylesheet), so that it can be scrolled clear of the line where it stands under the row.
+              '--clear-below': `${SCROLL_THRESHOLD.bottom}px`,
+            } as CSSProperties
+          }
           className={styles.panel}
           // A press on the panel leaves the selection in the text, as a press on a tool of the row does. A field
           // that takes typing is left alone, since it needs the focus; a radio or a box does not, and takes its

@@ -249,9 +249,17 @@ test('an Editor who may not rename the document sees its language as words, and 
     await ensureOpen(theirs);
     const section = language(box(theirs));
     // Shown as the title is shown to them: words, and no control that would fail on a press.
-    await expect(section.getByRole('term')).toHaveText('Document language');
-    await expect(section.getByRole('definition')).toHaveText('Not set');
+    // A group named by its label, holding the value as text: the package's read-only field, drawn as the lists beside it.
+    const shown = section.getByRole('group', { name: 'Document language' });
+    await expect(shown).toHaveText('Document languageNot set');
+    await expect(shown.locator('input, select, textarea, button, a[href], [tabindex], [role]')).toHaveCount(
+      0,
+    );
     await expect(section.getByRole('combobox', { name: 'Document language' })).toHaveCount(0);
+    await expect(section.getByRole('textbox', { name: 'Document language' })).toHaveCount(0);
+    await expect(section.getByRole('term')).toHaveCount(0);
+    // Drawn as the read-only field is: a dashed boundary, as tall as the lists beside it.
+    await expect(shown.getByText('Not set', { exact: true })).toHaveCSS('border-top-style', 'dashed');
     await expect(section.getByRole('checkbox', { name: 'Check spelling' })).toBeVisible();
 
     // The language of a paragraph is part of the text, which they edit.
@@ -264,7 +272,9 @@ test('an Editor who may not rename the document sees its language as words, and 
     await ensureOpen(page);
     await choose(box(page), page, 'Document language', 'French');
     await expect(text(theirs)).toHaveAttribute('lang', 'fr');
-    await expect(section.getByRole('definition')).toHaveText('French');
+    await expect(section.getByRole('group', { name: 'Document language' })).toHaveText(
+      'Document languageFrench',
+    );
   } finally {
     await context.close();
   }

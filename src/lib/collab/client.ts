@@ -833,3 +833,26 @@ export function syncStatus({ phase, unsent, unsentWarned, unstored, heard }: Con
       };
   }
 }
+
+/**
+ * The short words of the indicator, drawn in place of `syncStatus`'s sentence in a window too short for it, one state
+ * at a time (the owner's answer `v4a2b-short-words`, a, of 14 December 2026). "In sync", "Syncing." and "Not
+ * connected" were approved with the full sentences; "Not sent", "Opening document", "Not saved" and "Restoring
+ * connection" are the four the answer added. Each state of `syncStatus` has one, in the same order of precedence, and
+ * `SyncStatus` of the package has a screen reader hear the whole sentence after them.
+ */
+export function syncShort({ phase, unsent, unsentWarned, unstored, heard }: ConnectionState): string {
+  switch (phase) {
+    case 'connected':
+      if (unstored) return 'Not saved';
+      if (heard === false) return 'Opening document';
+      if (!unsent) return 'In sync';
+      return unsentWarned ? 'Not sent' : 'Syncing.';
+    case 'opening':
+      return 'Opening document';
+    case 'lost':
+      return 'Not connected';
+    default:
+      return 'Restoring connection';
+  }
+}

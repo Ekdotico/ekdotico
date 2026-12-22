@@ -112,6 +112,27 @@
   }
 }
 
+/* A window less than 30 lines of text tall (./short-window.ts, which asks the same question): the line shows its mark
+   and two words, one state at a time, so it is one row in every state. The five counts do not fit beside them and are
+   in the box that a press on the line opens (./editor.tsx). `display: none` takes them from a screen reader too,
+   and the box is where it finds them. */
+@media (height < 30rem) {
+  .counts {
+    display: none;
+  }
+
+  .inner {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .sync,
+  .sync:has([data-state='synced']) {
+    flex: 0 1 auto;
+    margin-inline-start: auto;
+  }
+}
+
 /* `.room` is the empty box after the document that keeps the line's height (./status-room.ts): none on paper. */
 @media print {
   .line,
