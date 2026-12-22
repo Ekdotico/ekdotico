@@ -6,7 +6,8 @@ Branch for the pictures of the pull request; delete it when the pull request mer
   (the words chosen), each menu open (`highlight-open`, `text-colour-open`), and each swatch chosen once
   (`highlight-00-no-highlight` to `-05-orange-highlight`, `text-colour-00-default-colour` to `-06-grey`). Under 760px
   the five menus stand inside the category "Text" (the row is opened on it first). These were retaken on 22 December
-  with all five menus in /4's order, after B1's menus joined the row. One document is used for all of them, so the
+  after the review fixes: the swatches are the design package's toggle buttons (32px, 44px under 760px), with all five
+  menus in /4's order. One document is used for all of them, so the
   chosen words carry the last colour chosen in the picture before. `app-320-*` is the window at 320 by 640 (light and
   dark): `categories` (Emphasis, Text, More, Link), `text-category` (the way back and the five menus), and each of the two
   panels open; the Highlight panel, in two rows of swatches, stands above the row and clear of the status line, on a
