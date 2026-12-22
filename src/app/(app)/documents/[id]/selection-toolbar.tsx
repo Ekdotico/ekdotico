@@ -52,7 +52,8 @@ import {
   TextColourPanel,
 } from './text-colours.tsx';
 import { textColoursAt } from './text-colours.ts';
-import { TextMenu, useTextMenus } from './text-menu.tsx';
+import { TEXT_LAYOUT_MENUS } from './text-layout-menus.tsx';
+import { TextMenu, useTextMenus, type TextMenuEntry } from './text-menu.tsx';
 
 // The marks of FR-ED-02 that a button turns on and off, by their name in the schema: the name of the
 // control, its icon, and the chord ./shortcuts.ts gives it, which the compiler
@@ -84,22 +85,15 @@ const keysOf = (chord: string) => ({
 });
 
 /**
- * A menu of the row (./text-menu.tsx): its name, the words of its button, what the button shows of the selection, and
- * what its panel holds. Both are components, so that each reads the selection for itself.
- */
-type TextMenuEntry = {
-  name: string;
-  label: string;
-  Face: (props: { editor: Editor }) => ReactNode;
-  Panel: (props: { editor: Editor }) => ReactNode;
-};
-
-/**
  * The menus, in the order of /4's row: Font and size, Highlight, Text colour, Alignment, Paragraph spacing and indent.
  * They stand in the category "Text", after Emphasis and before More. A slice that adds a menu adds its entry here, in
  * that order; with none the category is not in the row.
  */
-const TEXT_MENUS: readonly TextMenuEntry[] = [];
+const TEXT_MENUS: readonly TextMenuEntry[] = [
+  TEXT_LAYOUT_MENUS.font,
+  TEXT_LAYOUT_MENUS.align,
+  TEXT_LAYOUT_MENUS.paragraph,
+];
 
 /**
  * The two menus of the colour of the text and of its highlight (slice B2), in a category of their own, "Colour", after

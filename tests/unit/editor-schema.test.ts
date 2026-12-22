@@ -3899,7 +3899,7 @@ describe('the attributes and marks of the /4 adoption (rows v4-table-lines, v4-t
   });
 });
 
-describe('no control of this release sets them (row v4-rollout-two-releases), as far as a test can say', () => {
+describe('only the controls of the slices that have them set these (row v4-rollout-two-releases), as far as a test can say', () => {
   const ADDING = ['textAlign', 'textTone', 'textFont', 'textSize', 'languages'];
   const made = () =>
     new Editor({
@@ -3961,7 +3961,15 @@ describe('no control of this release sets them (row v4-rollout-two-releases), as
       /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight|languageTag|LANGUAGE_TAGS)\b/;
     // Slice B2 (./text-colours.ts) sets the text's tone and the highlight's, and is the one file that does.
     const COLOURS = join(DOCUMENT, 'text-colours.ts');
-    const SCHEMA = ['extensions.tsx', 'text-style.ts', 'languages.ts'].map((file) => join(DOCUMENT, file));
+    // The schema, and the files of the layout menus (slice B1: ./text-layout.ts holds their commands, which are tested
+    // in tests/unit/text-layout.test.ts, and ./text-layout-menus.tsx their panels).
+    const SCHEMA = [
+      'extensions.tsx',
+      'text-style.ts',
+      'languages.ts',
+      'text-layout.ts',
+      'text-layout-menus.tsx',
+    ].map((file) => join(DOCUMENT, file));
     const naming = sources().filter((file) => NAMES.test(readFileSync(file, 'utf8')));
     expect(naming.sort()).toEqual([...SCHEMA, COLOURS].sort());
     const NAMED =

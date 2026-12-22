@@ -203,7 +203,8 @@ test('one menu is open at a time, Escape closes it from the panel and gives its 
   await select(page, 1, 6);
   await page.keyboard.press('Alt+F10');
   await expect(menuButton(page, 'Bold')).toBeFocused();
-  for (let step = 0; step < 4; step += 1) await page.keyboard.press('ArrowRight');
+  // Italic, Underline, Strikethrough, then B1's three menus, then Highlight.
+  for (let step = 0; step < 7; step += 1) await page.keyboard.press('ArrowRight');
   await expect(menuButton(page, 'Highlight')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(panel(page, 'Highlight')).toBeVisible();
@@ -260,12 +261,16 @@ test('every swatch is 40px, and 44px under 760px, with a ring that shows, and th
 
   // Under 760px: a category at a time, "Colour" holding the two menus, and larger targets.
   await page.setViewportSize({ width: 375, height: 812 });
-  await text(page).click();
+  // The panel of the wide check is still open: Escape closes it, and the next one returns to the text. (A press in the
+  // text itself would land on the insert control, which stands over the line at this width.)
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await select(page, 1, 6);
   const row = toolbar(page).getByRole('button');
-  await expect(row).toHaveCount(4);
-  await expect(row.nth(1)).toHaveAccessibleName('Colour');
-  await row.nth(1).click();
+  // Emphasis, Text (B1's menus), Colour, More, Link.
+  await expect(row).toHaveCount(5);
+  await expect(row.nth(2)).toHaveAccessibleName('Colour');
+  await row.nth(2).click();
   await expect(row).toHaveCount(3);
   await expect(row.nth(0)).toHaveAccessibleName('Back');
   await expect(row.nth(1)).toHaveAccessibleName('Highlight');

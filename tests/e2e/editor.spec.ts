@@ -465,9 +465,10 @@ test('every block and every mark, the controls inside each block, and the toolba
   await expect(toolbar(page)).toHaveCount(0);
   await doc.getByText('Last paragraph.').click({ clickCount: 3 });
   await expect(toolbar(page)).toBeVisible();
-  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Highlight', 'Text colour', 'Inline code'];
+  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Font and size', 'Alignment'];
+  names.push('Paragraph spacing and indent', 'Highlight', 'Text colour', 'Inline code');
   names.push('Superscript', 'Subscript', 'Link');
-  await expect(toolbar(page).getByRole('button')).toHaveCount(10);
+  await expect(toolbar(page).getByRole('button')).toHaveCount(13);
   for (const [index, name] of names.entries()) {
     await expect(toolbar(page).getByRole('button').nth(index)).toHaveAccessibleName(name);
   }
@@ -658,13 +659,16 @@ const EVERY_TOOL = [
   'Italic',
   'Underline',
   'Strikethrough',
+  'Font and size',
+  'Alignment',
+  'Paragraph spacing and indent',
   'Highlight',
   'Text colour',
   'Inline code',
   'Superscript',
 ];
 EVERY_TOOL.push('Subscript', 'Link');
-const CATEGORIES = ['Emphasis', 'Colour', 'More', 'Link'];
+const CATEGORIES = ['Emphasis', 'Text', 'Colour', 'More', 'Link'];
 
 const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true });
 
@@ -880,6 +884,8 @@ test('in a narrow window a category is entered and left by keyboard and by point
   await pick(page, 10, 12);
   await page.keyboard.press('Alt+F10');
   await expect(tool(page, 'Emphasis')).toBeFocused();
+  // Text, Highlight, and then More.
+  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(tool(page, 'More')).toBeFocused();
@@ -914,10 +920,18 @@ test('the toolbar is placed again when a category widens it, so that it does not
   await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
   const width = () => toolbar(page).evaluate((row) => row.getBoundingClientRect().width);
   const closed = await width();
-  await tool(page, 'Emphasis').click();
-  // Wider than it was, or this test would hold nothing.
-  await expect.poll(width).toBeGreaterThan(closed);
-  await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
+  // The row with its five categories (Text is the new one) is now the widest state, so no category opened widens it
+  // and this test's first case does not arise: the row is held to the edge in every state, opened and closed, and a
+  // category that does widen it, as one may when a slice adds a tool, is covered by the same loop.
+  for (const category of ['Emphasis', 'Text', 'More']) {
+    await tool(page, category).click();
+    await expect(tool(page, 'Back')).toBeVisible();
+    await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
+    await tool(page, 'Back').click();
+    await expect(tool(page, category)).toBeVisible();
+    await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
+  }
+  expect(await width()).toBeLessThanOrEqual(closed + 0.5);
 });
 
 test('the field of a link and what is typed in it are kept when the window crosses 760px', async ({

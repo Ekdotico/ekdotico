@@ -6,6 +6,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { Editor } from '@tiptap/react';
 import { Tooltip, ToggleButton } from '@ekdotico/domico/components';
 import { ChevronDownIcon } from '@ekdotico/domico/icons';
 import { toolbarSide } from '../../../../lib/editor/toolbar-side.ts';
@@ -19,6 +20,17 @@ export type TextMenuState = {
   onOpenChange: (open: boolean) => void;
   /** Where the panel stands against the row. */
   side: 'above' | 'below';
+};
+
+/**
+ * A menu of the row: its name, the words of its button, what the button shows of the selection, and what its panel
+ * holds. Both are components, so that each reads the selection for itself.
+ */
+export type TextMenuEntry = {
+  name: string;
+  label: string;
+  Face: (props: { editor: Editor }) => ReactNode;
+  Panel: (props: { editor: Editor }) => ReactNode;
 };
 
 const panelId = (name: string) => `text-menu-${name}`;
@@ -40,9 +52,16 @@ export function useTextMenus(holder: RefObject<HTMLElement | null>): (name: stri
     const panel = row?.querySelector<HTMLElement>('[data-toolbar-panel]');
     if (!open || !row || !panel) return;
     const put = () => {
-      if (row.dataset.below !== undefined) return setSide('below');
       const gap = parseFloat(getComputedStyle(row).marginBlockEnd) || 0;
-      const roomAbove = row.getBoundingClientRect().top - Math.max(0, SCROLL_THRESHOLD.top);
+      const at = row.getBoundingClientRect();
+      const roomAbove = at.top - Math.max(0, SCROLL_THRESHOLD.top);
+      if (row.dataset.below !== undefined) {
+        // The row stands under the selection, and the panel under it unless the window's foot (and the status line)
+        // cuts it off there and the room above the row holds it: then it covers the selection and is whole.
+        const roomBelow = window.innerHeight - SCROLL_THRESHOLD.bottom - at.bottom;
+        const need = panel.offsetHeight + gap;
+        return setSide(roomBelow >= need || roomAbove < need ? 'below' : 'above');
+      }
       setSide(toolbarSide(roomAbove, panel.offsetHeight, gap));
     };
     put();
@@ -104,19 +123,32 @@ export function TextMenu({
 }) {
   const id = panelId(name);
   const panel = useRef<HTMLDivElement>(null);
-  // The panel's end edge is the button's. A menu near the row's start would put its panel past the row's start edge,
-  // so there it opens towards the row's middle instead.
-  const [align, setAlign] = useState<'start' | 'end'>('end');
+  // The panel's end edge is the button's. Where that puts an edge of the panel past the row's, it is moved along the
+  // row by what it overhangs, and a panel wider than the row has its start edge on the row's.
+  const [shift, setShift] = useState(0);
+  const shifted = useRef(0);
   useLayoutEffect(() => {
     const box = panel.current;
     const row = box?.closest('[role="toolbar"]');
     if (!open || !box || !row) return;
+    const put = (by: number) => {
+      shifted.current = by;
+      setShift(by);
+    };
     const rect = box.getBoundingClientRect();
     const rowRect = row.getBoundingClientRect();
     const rtl = getComputedStyle(box).direction === 'rtl';
-    setAlign(
-      rtl ? (rect.right > rowRect.right ? 'start' : 'end') : rect.left < rowRect.left ? 'start' : 'end',
-    );
+    // Where it stands with no shift.
+    const left = rect.left - shifted.current;
+    const right = rect.right - shifted.current;
+    let by = 0;
+    if (rect.width >= rowRect.width) by = rtl ? rowRect.right - right : rowRect.left - left;
+    else if (left < rowRect.left) by = rowRect.left - left;
+    else if (right > rowRect.right) by = rowRect.right - right;
+    put(by);
+    // Under the row near the window's foot, the panel would stand under the status line: the page is brought to it,
+    // as far as the bars' room (`keepClearOfBars`) allows.
+    box.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [open, side]);
   return (
     <div className={styles.holder}>
@@ -145,11 +177,24 @@ export function TextMenu({
           data-toolbar-panel=""
           ref={panel}
           data-side={side}
-          data-align={align}
+          style={shift ? { translate: `${shift}px 0` } : undefined}
           className={styles.panel}
-          // A press on the panel leaves the selection in the text, as a press on a tool of the row does.
+          // A press on the panel leaves the selection in the text, as a press on a tool of the row does. A field
+          // that takes typing is left alone, since it needs the focus; a radio or a box does not, and takes its
+          // click all the same.
           onMouseDown={(event) => {
-            if (!(event.target as HTMLElement).closest('input, select, textarea')) event.preventDefault();
+            const typed = 'input:not([type="radio"], [type="checkbox"], [type="button"]), select, textarea';
+            if (!(event.target as HTMLElement).closest(typed)) event.preventDefault();
+          }}
+          // A press on the label of a radio is passed on to the radio here. Chromium does not pass it on itself
+          // while a range of text is selected elsewhere in the page, as the writer's is while the panel is open,
+          // and the choice would be lost.
+          onClick={(event) => {
+            const target = event.target as HTMLElement;
+            const input = target.closest('label')?.querySelector<HTMLInputElement>('input[type="radio"]');
+            if (!input || target === input) return;
+            event.preventDefault();
+            input.click();
           }}
         >
           {children}
