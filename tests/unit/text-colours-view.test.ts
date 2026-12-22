@@ -74,14 +74,13 @@ describe('the swatches', () => {
     expect(buttons(washSwatches(null))).toHaveLength(HIGHLIGHT_TONES.length + 1);
   });
 
-  it('are two named groups, each name the words above its swatches, and their dots are no part of what is read', () => {
+  it('have the words above them once, as text and not as a group named the same as the panel, and their dots are no part of what is read', () => {
     const text = textSwatches(null);
-    expect(text).toMatch(
-      /role="group" aria-labelledby="([^"]+)"[^>]*><p class="[^"]*" id="\1">Text colour<\/p>/,
-    );
-    expect(washSwatches(null)).toMatch(
-      /aria-labelledby="([^"]+)"[^>]*><p class="[^"]*" id="\1">Highlight<\/p>/,
-    );
+    expect(text).toMatch(/<p class="[^"]*">Text colour<\/p>/);
+    expect(washSwatches(null)).toMatch(/<p class="[^"]*">Highlight<\/p>/);
+    // The panel is a dialog of the same name already: a group of it would be heard twice.
+    expect(text).not.toMatch(/role="group"|aria-labelledby/);
+    expect(washSwatches(null)).not.toMatch(/role="group"|aria-labelledby/);
     expect(text).not.toMatch(/<h\d/);
     const dots = [...text.matchAll(/<span class="[^"]*dot[^"]*"[^>]*>/g)];
     expect(dots).toHaveLength(7);
@@ -102,6 +101,19 @@ describe('the swatches', () => {
     const text = textSwatches('red');
     expect(text.match(/<button[^>]*type="button"/g)).toHaveLength(7);
     expect(text).not.toMatch(/style="[^"]*(color|background)/);
+  });
+
+  it('are the design package’s toggle buttons, each named by its colour, and draw no toggle of their own', () => {
+    for (const markup of [textSwatches('red'), washSwatches('pink')]) {
+      const found = [...markup.matchAll(/<button[^>]*>/g)].map((each) => each[0]);
+      expect(found.length).toBeGreaterThan(5);
+      for (const button of found) {
+        expect(button).toMatch(/class="ekd-toggle /);
+        expect(button).toMatch(/aria-label="[^"]+"/);
+      }
+    }
+    // The package draws the wash, the bar, the size and the ring; the swatch's stylesheet writes none of them.
+    expect(STYLES).not.toMatch(/aria-pressed|:focus-visible|:hover|outline|::after/);
   });
 });
 

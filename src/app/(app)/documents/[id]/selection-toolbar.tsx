@@ -219,7 +219,9 @@ export function SelectionToolbar({
           !(current.state.selection instanceof CellSelection),
         active: MARK_NAMES.filter((name) => current.isActive(name)),
         // The highlight and the text colour are menus (TEXT_MENUS), not marks of this list; the category that holds
-        // them says whether the words have either.
+        // them says whether the words have either. A face, a size or a layout does not light it: that would read the
+        // selection once more at each key (`textLayoutAt`: 6.9 ms over a whole document of 2,000 paragraphs, against
+        // 0.24 ms for the colours), where each menu's own face says it once the category is open.
         coloured: colours.tone !== null || colours.highlight !== null,
       };
     },

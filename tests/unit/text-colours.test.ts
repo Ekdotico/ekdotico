@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 import { extensions, holdBinding } from '../../src/app/(app)/documents/[id]/extensions.tsx';
 import {
   MIXED,
+  afterPress,
   setHighlightTone,
   setTextTone,
   textColoursAt,
@@ -279,6 +280,92 @@ describe('the highlight', () => {
     setTextTone(editor, null);
     setHighlightTone(editor, 'blue');
     expect(textColoursAt(editor)).toEqual({ tone: null, highlight: 'blue' });
+    editor.destroy();
+  });
+});
+
+// ── A press on a swatch, and the steps a command writes ────────────────
+
+/** The steps of the transactions that `act` dispatches. */
+function stepsOf(editor: Editor, act: () => void) {
+  let steps = 0;
+  const count = ({ transaction }: { transaction: Transaction }) => {
+    steps += transaction.steps.length;
+  };
+  editor.on('transaction', count);
+  act();
+  editor.off('transaction', count);
+  return steps;
+}
+
+describe('a press on a swatch', () => {
+  it('on the chosen colour clears it, in one step, so that the toggle toggles', () => {
+    const editor = made();
+    select(editor, 'first');
+    expect(stepsOf(editor, () => setTextTone(editor, afterPress(textColoursAt(editor).tone, 'red')))).toBe(1);
+    expect(textColoursAt(editor).tone).toBe('red');
+    expect(stepsOf(editor, () => setTextTone(editor, afterPress(textColoursAt(editor).tone, 'red')))).toBe(1);
+    expect(textColoursAt(editor).tone).toBeNull();
+    expect(runs(editor.state.doc).every((each) => each.tone === 'none')).toBe(true);
+    editor.destroy();
+  });
+
+  it('on the chosen highlight, yellow included, takes it away in one step', () => {
+    for (const tone of HIGHLIGHT_TONES) {
+      const editor = made();
+      select(editor, 'first');
+      setHighlightTone(editor, tone);
+      const steps = stepsOf(editor, () =>
+        setHighlightTone(editor, afterPress(textColoursAt(editor).highlight, tone)),
+      );
+      expect(steps, tone).toBe(1);
+      expect(textColoursAt(editor).highlight, tone).toBeNull();
+      expect(
+        runs(editor.state.doc).every((each) => each.wash === 'none'),
+        tone,
+      ).toBe(true);
+      editor.destroy();
+    }
+  });
+
+  it('on another colour writes that colour, and on any colour of a mix writes its own', () => {
+    expect(afterPress('red', 'blue')).toBe('blue');
+    expect(afterPress(MIXED, 'red')).toBe('red');
+    expect(afterPress(null, 'red')).toBe('red');
+    expect(afterPress('red', 'red')).toBeNull();
+  });
+
+  it('on the way back, where nothing is set, changes nothing and writes no step', () => {
+    const editor = made();
+    select(editor, 'first');
+    expect(stepsOf(editor, () => setTextTone(editor, null))).toBe(0);
+    expect(stepsOf(editor, () => setHighlightTone(editor, null))).toBe(0);
+    expect(runs(editor.state.doc)[0]).toMatchObject({ tone: 'none', wash: 'none' });
+    editor.destroy();
+  });
+
+  it('over text that is all inline code writes no step: no mark may stand with it', () => {
+    const editor = made();
+    select(editor, 'code');
+    expect(stepsOf(editor, () => setTextTone(editor, 'red'))).toBe(0);
+    expect(stepsOf(editor, () => setHighlightTone(editor, 'green'))).toBe(0);
+    expect(stepsOf(editor, () => setTextTone(editor, null))).toBe(0);
+    expect(runs(editor.state.doc).find((each) => each.text === 'code')!.marks).toEqual(['code']);
+    editor.destroy();
+  });
+
+  it('over code and words colours the words only, and a caret in code takes nothing for the next word', () => {
+    const editor = made();
+    select(editor, 'code', 'then', 4);
+    setTextTone(editor, 'green');
+    expect(runs(editor.state.doc).find((each) => each.text === 'code')!.marks).toEqual(['code']);
+    expect(runs(editor.state.doc).find((each) => each.text === ' then')!.tone).toBe('green');
+    select(editor, 'cod', 'cod', 2);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at(editor.state.doc, 'code') + 2)),
+    );
+    expect(stepsOf(editor, () => setTextTone(editor, 'red'))).toBe(0);
+    expect(editor.state.storedMarks?.some((mark) => mark.type.name === 'textTone') ?? false).toBe(false);
     editor.destroy();
   });
 });

@@ -132,6 +132,19 @@ test('the Highlight menu: its swatches by name, each of the five set by name, ye
   );
   await expect(box.getByRole('button', { name: 'Yellow highlight' })).toHaveAttribute('aria-pressed', 'true');
 
+  // The toggle toggles: a press on the chosen highlight (yellow here) takes it away (the one step it writes is counted in the unit tests).
+  await box.getByRole('button', { name: 'Yellow highlight' }).click();
+  await expect(text(page).locator('mark')).toHaveCount(0);
+  await expect(box.getByRole('button', { name: 'No highlight' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(box.getByRole('button', { name: 'Yellow highlight' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+
+  await box.getByRole('button', { name: 'No highlight' }).click();
+  await expect(text(page).locator('mark')).toHaveCount(0);
+  await expect(box.getByRole('button', { name: 'No highlight' })).toHaveAttribute('aria-pressed', 'true');
+  // A press on "No highlight" while it is chosen changes nothing.
   await box.getByRole('button', { name: 'No highlight' }).click();
   await expect(text(page).locator('mark')).toHaveCount(0);
   await expect(box.getByRole('button', { name: 'No highlight' })).toHaveAttribute('aria-pressed', 'true');
@@ -164,6 +177,21 @@ test('the Text colour menu: six colours by name set the text, the default gives 
     await expect(box.getByRole('button', { pressed: true })).toHaveCount(1);
     expect(await drawn(run, 'color')).toBe(await token(page, `--fg-mark-${tone}`, 'color'));
   }
+
+  // The toggle toggles: a press on the chosen colour (Grey, the last) clears it (the one step it writes is counted in the unit tests).
+  await box.getByRole('button', { name: 'Grey', exact: true }).click();
+  await expect(text(page).locator('span[data-text-tone]')).toHaveCount(0);
+  await expect(box.getByRole('button', { name: 'Default colour' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(box.getByRole('button', { name: 'Grey', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  // "Default colour" is the way back: it clears, and a press on it while it is chosen changes nothing.
+  await box.getByRole('button', { name: 'Default colour' }).click();
+  await expect(text(page).locator('span[data-text-tone]')).toHaveCount(0);
+  await box.getByRole('button', { name: 'Default colour' }).click();
+  await expect(box.getByRole('button', { name: 'Default colour' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(text(page).locator('span[data-text-tone]')).toHaveCount(0);
 
   // Coloured words over a highlight, and the colour inside a link, keep the colour of the text.
   await box.getByRole('button', { name: 'Blue', exact: true }).click();
@@ -229,7 +257,7 @@ test('one menu is open at a time, Escape closes it from the panel and gives its 
   await expect(text(page)).toBeFocused();
 });
 
-test('every swatch is 40px, and 44px under 760px, with a ring that shows, and the panel has no accessibility fault', async ({
+test('every swatch is the package’s toggle size, 32px, and 44px under 760px, with a ring that shows, and the panel has no accessibility fault', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -242,7 +270,7 @@ test('every swatch is 40px, and 44px under 760px, with a ring that shows, and th
   for (const size of await swatches.evaluateAll((all) =>
     all.map((each) => each.getBoundingClientRect().width),
   )) {
-    expect(size).toBeGreaterThanOrEqual(40);
+    expect(size).toBeGreaterThanOrEqual(32);
   }
   await swatches.nth(2).focus();
   await page.keyboard.press('Tab');
@@ -316,7 +344,9 @@ test('every swatch is 40px, and 44px under 760px, with a ring that shows, and th
 test('forced colours: a swatch has no colour to show, so its name is written, and the chosen one is told by its boundary', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // Tall enough that the column of seven rows opens under its button: where a window is short it stands above the
+  // row (./text-menu.tsx) and the page's working row is drawn over it, a finding of B1's piece named in the pull request.
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await enter(page);
   await opened(page);
   await withWords(page);

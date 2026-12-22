@@ -56,14 +56,56 @@ export function textColoursAt(editor: Editor): TextColours {
 }
 
 /**
+ * What a press on a swatch writes: its own tone, or none where it is the one the selection holds, so that the toggle
+ * toggles. A mix holds no swatch, so a press on any of them writes its own.
+ */
+export const afterPress = <Tone extends string>(held: Reading<Tone>, swatch: Tone): Tone | null =>
+  held === swatch ? null : swatch;
+
+/**
+ * Writes the mark `name` with `attrs` over the selected text, or takes the type from it (null). Text that cannot carry
+ * it (inline code, which no mark may stand with, or a block that holds no such mark) is left alone, and so is text that
+ * already has it exactly, so a press that changes nothing writes no step. A caret takes it for the next typed word.
+ */
+function writeMark(editor: Editor, name: string, attrs: Record<string, unknown> | null): boolean {
+  return editor
+    .chain()
+    .command(({ state, tr, dispatch }) => {
+      const type = state.schema.marks[name];
+      if (!type) return false;
+      if (!dispatch) return true;
+      const mark = attrs ? type.create(attrs) : null;
+      const { selection } = state;
+      if (selection.empty) {
+        const held = state.storedMarks ?? selection.$from.marks();
+        if (held.some((each) => each.type !== type && each.type.excludes(type))) return true;
+        const rest = held.filter((each) => each.type !== type);
+        tr.setStoredMarks(mark ? [...rest, mark] : rest);
+        return true;
+      }
+      for (const { $from, $to } of selection.ranges)
+        state.doc.nodesBetween($from.pos, $to.pos, (node, pos, parent) => {
+          if (!node.isText || !parent?.type.allowsMarkType(type)) return;
+          if (node.marks.some((each) => each.type !== type && each.type.excludes(type))) return;
+          const from = Math.max(pos, $from.pos);
+          const to = Math.min(pos + node.nodeSize, $to.pos);
+          if (mark) {
+            if (!mark.isInSet(node.marks)) tr.addMark(from, to, mark);
+          } else if (type.isInSet(node.marks)) tr.removeMark(from, to, type);
+        });
+      return true;
+    })
+    .run();
+}
+
+/**
  * Colours the selected text, or gives it back its own colour (null). Several blocks, a cell's text and a choice
  * of cells all take it, and it joins the marks the words already have.
  */
 export function setTextTone(editor: Editor, tone: TextTone | null): boolean {
   if (!editor.isEditable) return false;
   if (tone !== null && !TEXT_TONES.includes(tone)) return false;
-  const chain = editor.chain();
-  return (tone ? chain.setMark('textTone', { tone }) : chain.unsetMark('textTone')).run();
+  return writeMark(editor, 'textTone', tone ? { tone } : null);
 }
 
 /**
@@ -73,10 +115,5 @@ export function setTextTone(editor: Editor, tone: TextTone | null): boolean {
 export function setHighlightTone(editor: Editor, tone: HighlightTone | null): boolean {
   if (!editor.isEditable) return false;
   if (tone !== null && !HIGHLIGHT_TONES.includes(tone)) return false;
-  const chain = editor.chain();
-  return (
-    tone
-      ? chain.setMark('highlight', { tone: tone === 'yellow' ? null : tone })
-      : chain.unsetMark('highlight')
-  ).run();
+  return writeMark(editor, 'highlight', tone ? { tone: tone === 'yellow' ? null : tone } : null);
 }

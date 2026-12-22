@@ -3974,7 +3974,12 @@ describe('only the controls of the slices that have them set these (row v4-rollo
     expect(naming.sort()).toEqual([...SCHEMA, COLOURS].sort());
     const NAMED =
       /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textTone|textFont|textSize|tone)\b/;
-    expect(writes(NAMED).filter((write) => write.file !== COLOURS)).toEqual([]);
+    const found = writes(NAMED);
+    expect(found.filter((write) => write.file !== COLOURS)).toEqual([]);
+    // What ./text-colours.ts is let write is the tone of the text and of the highlight: a line of it that writes any
+    // other setting is found, though the file is the one that may name a tone.
+    const OTHERS = /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textFont|textSize)\b/;
+    expect(found.filter((write) => write.file === COLOURS && OTHERS.test(write.text))).toEqual([]);
   });
 });
 
