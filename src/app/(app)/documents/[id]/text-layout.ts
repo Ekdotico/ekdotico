@@ -122,6 +122,13 @@ export function textLayoutAt(state: EditorState): TextLayout {
 export const indentSteps = (reading: Reading<Indent>) =>
   reading === null || reading === MIXED ? 0 : Number(reading);
 
+/** What the first-line indent button says of itself: on, off, or `'mixed'` where only some of the paragraphs have it. */
+export const firstLinePressed = (reading: TextLayout['firstLine']) =>
+  reading === MIXED ? MIXED : reading === FIRST_LINES[0];
+
+/** What a press sets: on, unless every paragraph has it already. A mixed selection is set to on, all of it. */
+export const firstLineAfterPress = (reading: TextLayout['firstLine']) => reading !== FIRST_LINES[0];
+
 /**
  * Changes attributes of every block the selection touches, each from its own attributes. Nothing is written for a
  * block that already holds the value, so a press that changes nothing leaves the history alone.

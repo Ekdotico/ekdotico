@@ -11,7 +11,12 @@ import { ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { extensions, holdBinding } from '../../src/app/(app)/documents/[id]/extensions.tsx';
-import { MIXED, textLayoutAt } from '../../src/app/(app)/documents/[id]/text-layout.ts';
+import {
+  MIXED,
+  firstLineAfterPress,
+  firstLinePressed,
+  textLayoutAt,
+} from '../../src/app/(app)/documents/[id]/text-layout.ts';
 
 type Json = JSONContent;
 const p = (words: string, attrs: Record<string, unknown> = {}): Json => ({
@@ -388,6 +393,54 @@ describe('what the selection holds', () => {
     expect(textLayoutAt(a.editor.state).size).toBe(MIXED);
     select(inner, inner + 3);
     expect(textLayoutAt(a.editor.state).size).toBe('large');
+  });
+
+  it('tells the first-line button on, off or mixed, and a press on a mixed selection sets it on all of it', () => {
+    const a = opened([p('first', { firstLine: 'indent' }), p('second'), p('third', { firstLine: 'indent' })]);
+    // Every paragraph has it: on. None has it: off.
+    a.choose(['first'], ['first', 5]);
+    expect(firstLinePressed(textLayoutAt(a.editor.state).firstLine)).toBe(true);
+    a.choose(['second'], ['second', 6]);
+    expect(firstLinePressed(textLayoutAt(a.editor.state).firstLine)).toBe(false);
+    // Some have it: mixed, which a screen reader is told as `aria-pressed="mixed"` and not as off.
+    a.choose(['first'], ['third', 5]);
+    const mixed = textLayoutAt(a.editor.state).firstLine;
+    expect(mixed).toBe(MIXED);
+    expect(firstLinePressed(mixed)).toBe('mixed');
+    // A press sets it on every paragraph chosen, the one that had it and the one that had not.
+    expect(firstLineAfterPress(mixed)).toBe(true);
+    a.run((editor) => editor.commands.setFirstLine(firstLineAfterPress(mixed)));
+    expect(layouts(a.doc).map((each) => each.firstLine)).toEqual(['indent', 'indent', 'indent']);
+    const all = textLayoutAt(a.editor.state).firstLine;
+    expect(firstLinePressed(all)).toBe(true);
+    // The next press clears all of it.
+    expect(firstLineAfterPress(all)).toBe(false);
+    a.run((editor) => editor.commands.setFirstLine(firstLineAfterPress(all)));
+    expect(layouts(a.doc).map((each) => each.firstLine)).toEqual([null, null, null]);
+    expect(firstLinePressed(textLayoutAt(a.editor.state).firstLine)).toBe(false);
+  });
+
+  it('is mixed for the first-line button where a second writer indents one of the paragraphs chosen', () => {
+    const a = opened([p('first'), p('second')]);
+    const second = new Y.Doc();
+    a.run(() => true);
+    Y.applyUpdate(second, Y.encodeStateAsUpdate(a.document));
+    const b = client(second);
+    exchange(a, b);
+    a.choose(['first'], ['second', 6]);
+    expect(firstLinePressed(textLayoutAt(a.editor.state).firstLine)).toBe(false);
+    b.choose(['second'], ['second', 6]);
+    b.run((editor) => editor.commands.setFirstLine(true));
+    exchange(a, b);
+    // The first writer's own selection is unchanged, and now holds one paragraph with it and one without.
+    expect(firstLinePressed(textLayoutAt(a.editor.state).firstLine)).toBe('mixed');
+    // Their press, from the state they read, sets both: the paragraph the other writer indented stays so.
+    a.run((editor) =>
+      editor.commands.setFirstLine(firstLineAfterPress(textLayoutAt(a.editor.state).firstLine)),
+    );
+    exchange(a, b);
+    expect(layouts(a.doc).map((each) => each.firstLine)).toEqual(['indent', 'indent']);
+    expect(layouts(b.doc).map((each) => each.firstLine)).toEqual(['indent', 'indent']);
   });
 
   it('does not count a code block’s text as text without a font', () => {

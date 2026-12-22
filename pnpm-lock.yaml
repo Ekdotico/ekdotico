@@ -27,8 +27,8 @@ importers:
         specifier: 3.1169.0
         version: 3.1169.0
       '@ekdotico/domico':
-        specifier: 0.56.0
-        version: 0.56.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.57.0
+        version: 0.57.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@hocuspocus/provider':
         specifier: 4.8.0
         version: 4.8.0(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
@@ -396,8 +396,8 @@ packages:
   '@better-fetch/fetch@1.3.3':
     resolution: {integrity: sha512-U6SlDt/GUWtK2JAxS/NhdoYTEim+EL1G5byz2TUj83KjLZBUpYzb5SmX0aXaCnbGkAjFKnV/o/0+cyXMbEcqqg==}
 
-  '@ekdotico/domico@0.56.0':
-    resolution: {integrity: sha512-QTFtwVjT2dTJndcUgGjVjz246rc+03SAu80Z2b0crixwID0+xqOnerMvapHJCz/6baSdX05e9OzMuosEvtxKXw==, tarball: https://npm.pkg.github.com/download/@ekdotico/domico/0.56.0/a6b227e1223cc8090239f95fce60fe099cfe1ce3}
+  '@ekdotico/domico@0.57.0':
+    resolution: {integrity: sha512-5l4/taR7tXIJfbWxmo8O5ucF73Vb22v3mdWOoqUKCwMeUchIsowutVPnTp+1GLEqFNZoTw60P/+d4ZxPlH71Yw==, tarball: https://npm.pkg.github.com/download/@ekdotico/domico/0.57.0/ec381d6b88fdae7dd23883e44ca947cc3affb4a8}
     engines: {node: '>=24 <27'}
     hasBin: true
     peerDependencies:
@@ -3933,7 +3933,7 @@ snapshots:
 
   '@better-fetch/fetch@1.3.3': {}
 
-  '@ekdotico/domico@0.56.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@ekdotico/domico@0.57.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)

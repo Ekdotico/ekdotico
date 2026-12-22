@@ -32,10 +32,9 @@ import {
   Button,
   Checkbox,
   Dialog,
-  KeyValue,
-  KeyValueList,
   Listbox,
   RadioGroup,
+  ReadOnlyField,
   TextArea,
 } from '@ekdotico/domico/components';
 import { PanelRightCloseIcon, PanelRightOpenIcon, PanelTopIcon } from '@ekdotico/domico/icons';
@@ -473,11 +472,9 @@ function LanguageSection({
           <Heard kind="language" words={fault?.words ?? ''} again={String(fault?.times ?? 0)} />
         </>
       ) : whole ? (
-        <KeyValueList variant="inline">
-          <KeyValue label={LANGUAGE_TEXT.document}>
-            {page.language ? LANGUAGE_NAMES[page.language] : LANGUAGE_TEXT.notSet}
-          </KeyValue>
-        </KeyValueList>
+        <ReadOnlyField label={LANGUAGE_TEXT.document}>
+          {page.language ? LANGUAGE_NAMES[page.language] : LANGUAGE_TEXT.notSet}
+        </ReadOnlyField>
       ) : null}
       {block ? (
         <Listbox

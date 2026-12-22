@@ -23,6 +23,8 @@ import {
 import {
   INDENT_MOST,
   MIXED,
+  firstLineAfterPress,
+  firstLinePressed,
   indentSteps,
   textLayoutAt,
   type Reading,
@@ -264,9 +266,10 @@ function ParagraphPanel({ editor }: { editor: Editor }) {
           </Tooltip>
           <Tooltip content={T.firstLine}>
             <ToggleButton
-              pressed={at.firstLine === 'indent'}
+              pressed={firstLinePressed(at.firstLine)}
               label={T.firstLine}
-              onClick={() => editor.commands.setFirstLine(at.firstLine !== 'indent')}
+              // Over paragraphs that differ a press sets the indent on all of them (the usual rule for a mixed toggle).
+              onClick={() => editor.commands.setFirstLine(firstLineAfterPress(at.firstLine))}
             >
               <TextWrapIcon />
             </ToggleButton>

@@ -371,9 +371,10 @@ test('forced colours: a swatch has no colour to show, so its name is written, an
   );
 });
 
-test('forced colours in a short window: the keyboard reaches every swatch, though one may be drawn under the working row', async ({
+test('forced colours in a short window: the keyboard reaches every swatch, and every swatch is drawn on top', async ({
   page,
 }) => {
+  test.slow();
   await page.setViewportSize({ width: 1280, height: 800 });
   await enter(page);
   await opened(page);
@@ -390,6 +391,32 @@ test('forced colours in a short window: the keyboard reaches every swatch, thoug
   // The last swatch, Grey, has the focus: Enter chooses it.
   await page.keyboard.press('Enter');
   await expect(text(page).locator('span[data-text-tone][data-tone="grey"]')).toHaveText('Words');
+
+  // The column of seven rows stands above or under the row by the room there is, and in no window of 600 to 1000px is
+  // a swatch under the page's working row or the status line: what is on top where its middle is, is the swatch.
+  for (const height of [600, 700, 800, 850, 900, 1000]) {
+    await page.setViewportSize({ width: 1280, height });
+    await withWords(page);
+    await menuButton(page, 'Text colour').click();
+    const box = panel(page, 'Text colour');
+    await expect(box).toBeVisible();
+    for (const name of ['Default colour', ...TEXT_COLOURS]) {
+      const swatch = box.getByRole('button', { name, exact: true });
+      await expect
+        .poll(
+          () =>
+            swatch.evaluate((each) => {
+              const at = each.getBoundingClientRect();
+              const on = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+              return `${each.contains(on) ? 'on top' : (on?.closest('[data-working-row], #status-line, header')?.tagName ?? 'covered')}`;
+            }),
+          { message: `${name}, in a window ${height}px tall` },
+        )
+        .toBe('on top');
+    }
+    await menuButton(page, 'Text colour').click();
+    await expect(box).toHaveCount(0);
+  }
 });
 
 test('a reader sees the colours and has no menu to change them', async ({ page, browser }) => {
