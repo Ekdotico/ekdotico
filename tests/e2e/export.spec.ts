@@ -36,6 +36,12 @@ const NOTE = 'Draft export — not a provenance-sealed document.';
 const text = (page: Page) => page.getByRole('textbox', { name: 'Document text' });
 const inSync = (page: Page) => expect(page.getByRole('button', { name: 'In sync' })).toBeVisible();
 const exportButton = (page: Page) => page.getByRole('button', { name: EXPORT });
+/**
+ * The line that says "Image added" beside the picker. The words are on the page twice: in this paragraph, and in the
+ * region a screen reader hears them from (`<span role="status" data-heard="upload">`, with the same words), so
+ * `getByText` finds two elements and a strict `expect` throws. The paragraph is the one these tests mean.
+ */
+const imageAdded = (page: Page) => page.locator('p', { hasText: 'Image added' });
 
 async function enter(page: Page, person: Person = newPerson()) {
   await signUp(page, person);
@@ -106,7 +112,7 @@ test('exports what was written, reloaded: an archive named from the title, with 
   await page.keyboard.type(`Note: ${EVERYTHING}`);
   const picture = png();
   await choose(page, { name: 'plate.png', mimeType: 'image/png', buffer: picture });
-  await expect(page.getByText('Image added')).toBeVisible();
+  await expect(imageAdded(page)).toBeVisible();
   await page.getByRole('textbox', { name: 'Alt text' }).fill(`Alt: ${EVERYTHING}`);
   await page.getByRole('textbox', { name: 'Caption (optional)' }).fill(`Caption: ${EVERYTHING}`);
   await inSync(page);
@@ -215,7 +221,7 @@ test('a download that fails midway is a failed download, and the next export is 
   await text(page).click();
   await page.keyboard.type('Before the image. ');
   await choose(page, { name: 'plate.png', mimeType: 'image/png', buffer: png() });
-  await expect(page.getByText('Image added')).toBeVisible();
+  await expect(imageAdded(page)).toBeVisible();
   await inSync(page);
   await expect
     .poll(async () => (await archiveBy(page, id)).body.includes(Buffer.from('images/001.png')), {
@@ -276,7 +282,7 @@ test('a client that stops reading does not hold the export: its resources go at 
   await enter(page);
   const id = await openNew(page);
   await choose(page, { name: 'big.png', mimeType: 'image/png', buffer: bigPng(14 * 1024 * 1024) });
-  await expect(page.getByText('Image added')).toBeVisible({ timeout: 60_000 });
+  await expect(imageAdded(page)).toBeVisible({ timeout: 60_000 });
   await inSync(page);
   await expect
     .poll(async () => (await archiveBy(page, id)).body.length > 10_000_000, {

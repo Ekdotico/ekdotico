@@ -540,24 +540,52 @@ test('every block and every mark, the controls inside each block, and the toolba
   await expect(doc.locator('tr')).toHaveCount(3);
 });
 
-/** Longer than the 500ms in which the editor counts presses as one double or triple click. */
-const CLICK_WINDOW = 600;
+/**
+ * The time, in milliseconds, within which ProseMirror counts a press as the next click of a double or triple click
+ * (`handlers.mousedown` in prosemirror-view: a press less than 500 ms after the last one and within 10 px of it), and
+ * a few more, because the page below notes a press a moment before the editor does.
+ */
+const CLICK_WINDOW = 550;
+
+/**
+ * Notes the time of every press of the pointer in the page, from now on. Called before the first press of a test that
+ * then waits with `afterClickWindow`: a press that came before the call is not known.
+ */
+async function notePresses(page: Page) {
+  await page.evaluate(() => {
+    const noted = window as unknown as { lastPress: number };
+    noted.lastPress = 0;
+    document.addEventListener('mousedown', () => (noted.lastPress = Date.now()), true);
+  });
+}
+
+/**
+ * Waits until the last press is further back than the click window, so that the next one is a click of its own and
+ * not the second or third of a multiple click: the wait is what is left of the window, and none when it has passed.
+ */
+async function afterClickWindow(page: Page) {
+  await page.waitForFunction(
+    (window_) => Date.now() - (window as unknown as { lastPress: number }).lastPress >= window_,
+    CLICK_WINDOW,
+  );
+}
 
 test('the toolbar on the selection opens when the selecting ends: at the release of the pointer, or at once from the keyboard', async ({
   page,
 }) => {
   await enter(page);
   await openNew(page);
+  await notePresses(page);
   await text(page).click();
   await page.keyboard.type('Selected by a drag of the pointer.');
   const words = text(page).locator('p').first();
   const box = (await words.boundingBox())!;
   const y = box.y + box.height / 2;
 
-  // Hidden while the button is held, however far the selection has gone. The press waits out the click window first:
-  // typed quickly, the line above can end within it of the click that began it, and the press may then count as the
-  // next click of a double or triple click (without the wait the drag sometimes selected nothing).
-  await page.waitForTimeout(CLICK_WINDOW);
+  // Hidden while the button is held, however far the selection has gone. Each gesture here waits until the click
+  // window since the last press has passed (`afterClickWindow`): a press inside it can count as the next click of a
+  // double or triple click, and the gesture then selects a word or the paragraph and not what it was meant to.
+  await afterClickWindow(page);
   await page.mouse.move(box.x + 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, y, { steps: 5 });
@@ -579,15 +607,13 @@ test('the toolbar on the selection opens when the selecting ends: at the release
     const word = range.getBoundingClientRect();
     return { x: word.left + word.width / 2, y: word.top + word.height / 2 };
   });
-  // A press within half a second of the last is counted by the editor as the next click of a double or
-  // triple click, so each gesture here waits that long first, as a person's separate gestures do.
-  await page.waitForTimeout(CLICK_WINDOW);
+  await afterClickWindow(page);
   await page.mouse.dblclick(first.x, first.y);
   await expect.poll(() => page.evaluate(() => window.getSelection()!.toString().trim())).toBe('Selected');
   await expect(toolbar(page)).toBeVisible();
 
   // The keyboard: a press in the text closes it, and Shift and an arrow open it at once.
-  await page.waitForTimeout(CLICK_WINDOW);
+  await afterClickWindow(page);
   await page.mouse.click(box.x + box.width - 2, y);
   await expect(toolbar(page)).toHaveCount(0);
   await page.keyboard.press('Shift+ArrowLeft');
@@ -4331,9 +4357,12 @@ test('a code block of 200 KB is coloured where it is scrolled to, and keeps its 
   }
 
   // Typed in there: the keys answer, the new code is coloured, and the colours around it stay.
-  const box = (await block.evaluate((element) => element.getBoundingClientRect().toJSON())) as DOMRect;
-  await page.mouse.click(box.left + 200, (await page.evaluate(() => window.innerHeight)) / 2);
-  await page.keyboard.press('End');
+  const pre = (await block.evaluate((element) =>
+    element.closest('pre')!.getBoundingClientRect().toJSON(),
+  )) as DOMRect;
+  // A click past the end of a line puts the caret at its end, as a person's does. The End key does not on every
+  // machine (on macOS it scrolls and leaves the caret where it was), so it is not used.
+  await page.mouse.click(pre.right - 12, (await page.evaluate(() => window.innerHeight)) / 2);
   await page.keyboard.type(' // typed-here');
   const times = await keyTimes(page, 'xyz');
   console.log(`a key in a block of 200 KB: ${times.join(', ')} ms`);
