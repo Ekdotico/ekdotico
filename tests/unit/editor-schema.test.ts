@@ -3959,12 +3959,14 @@ describe('no control of this release sets them (row v4-rollout-two-releases), as
   it('no file of the application names a layout, a tone or a language outside the schema, and none writes one', () => {
     const NAMES =
       /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight|languageTag|LANGUAGE_TAGS)\b/;
+    // Slice B2 (./text-colours.ts) sets the text's tone and the highlight's, and is the one file that does.
+    const COLOURS = join(DOCUMENT, 'text-colours.ts');
     const SCHEMA = ['extensions.tsx', 'text-style.ts', 'languages.ts'].map((file) => join(DOCUMENT, file));
     const naming = sources().filter((file) => NAMES.test(readFileSync(file, 'utf8')));
-    expect(naming.sort()).toEqual(SCHEMA.sort());
+    expect(naming.sort()).toEqual([...SCHEMA, COLOURS].sort());
     const NAMED =
       /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textTone|textFont|textSize|tone)\b/;
-    expect(writes(NAMED)).toEqual([]);
+    expect(writes(NAMED).filter((write) => write.file !== COLOURS)).toEqual([]);
   });
 });
 

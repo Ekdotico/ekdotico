@@ -83,6 +83,7 @@ export default defineConfig({
         '**/find.spec.ts',
         '**/tables.spec.ts',
         '**/inspector.spec.ts',
+        '**/text-colours.spec.ts',
       ],
     },
     { name: 'editor', use: { ...devices['Desktop Chrome'] }, testMatch: '**/editor.spec.ts' },
@@ -137,6 +138,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/inspector.spec.ts',
       dependencies: ['tables'],
+    },
+    {
+      // The text colour and the highlight (slice B2). Starts the collaboration server of its own too.
+      name: 'colours',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/text-colours.spec.ts',
+      dependencies: ['inspector'],
     },
     // Find in WebKit, for a machine that has it (`playwright install webkit`) and asks (E2E_WEBKIT=1, with
     // `--project=find-webkit --no-deps`). CI does not: the suite covers the other browsers of NFR-IC-05 later.

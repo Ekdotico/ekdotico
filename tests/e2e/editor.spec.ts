@@ -465,9 +465,9 @@ test('every block and every mark, the controls inside each block, and the toolba
   await expect(toolbar(page)).toHaveCount(0);
   await doc.getByText('Last paragraph.').click({ clickCount: 3 });
   await expect(toolbar(page)).toBeVisible();
-  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Highlight', 'Inline code', 'Superscript'];
-  names.push('Subscript', 'Link');
-  await expect(toolbar(page).getByRole('button')).toHaveCount(9);
+  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Highlight', 'Text colour', 'Inline code'];
+  names.push('Superscript', 'Subscript', 'Link');
+  await expect(toolbar(page).getByRole('button')).toHaveCount(10);
   for (const [index, name] of names.entries()) {
     await expect(toolbar(page).getByRole('button').nth(index)).toHaveAccessibleName(name);
   }
@@ -659,11 +659,12 @@ const EVERY_TOOL = [
   'Underline',
   'Strikethrough',
   'Highlight',
+  'Text colour',
   'Inline code',
   'Superscript',
 ];
 EVERY_TOOL.push('Subscript', 'Link');
-const CATEGORIES = ['Emphasis', 'Highlight', 'More', 'Link'];
+const CATEGORIES = ['Emphasis', 'Colour', 'More', 'Link'];
 
 const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true });
 
