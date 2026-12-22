@@ -313,12 +313,17 @@ model Document {
   // not shared, the time of the confirmation (docs/plan/slice-23.md, S23-2). Null again where the
   // clearing is cancelled for the document or its ownership passes to another account.
   clearingAt        DateTime?
+  // D658: the language of the whole document, by BCP 47 tag, one of `LANGUAGE_TAGS` in
+  // src/app/(app)/documents/[id]/languages.ts; the database holds it to the same list. Null until a
+  // writer sets one, and null again where a writer clears it: no language is assumed (NFR-I18-02; the
+  // answer to Q106 of 4 December 2026). Written by src/lib/documents/language.ts alone.
+  language          String?
   createdAt         DateTime       @default(now())
-  // When the document was last EDITED: created, renamed, or its state stored.
+  // When the document was last EDITED: created, renamed, its language set, or its state stored.
   // Not `@updatedAt`, under which every write moves it, the deletion, the
   // restore and the claim among them, unless each remembers to pass the old
   // value (FR-ED-36: a restore returns the document "as it was at deletion").
-  // The three writes that are edits set it themselves, and no other write
+  // The four writes that are edits set it themselves, and no other write
   // names it. The attribute is the client's and no part of the database, so
   // the column is as the migration made it: required, with no default.
   updatedAt         DateTime

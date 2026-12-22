@@ -3900,7 +3900,8 @@ describe('the attributes and marks of the /4 adoption (rows v4-table-lines, v4-t
 });
 
 describe('no control of this release sets them (row v4-rollout-two-releases), as far as a test can say', () => {
-  const ADDING = ['textAlign', 'textTone', 'textFont', 'textSize', 'languages'];
+  // The languages have their controls from slice A10 (./inspector.tsx), and are tested below.
+  const ADDING = ['textAlign', 'textTone', 'textFont', 'textSize'];
   const made = () =>
     new Editor({
       element: null,
@@ -3958,13 +3959,42 @@ describe('no control of this release sets them (row v4-rollout-two-releases), as
   // The lines of a table have their controls from slice A4 (./table-toolbar.tsx), and are tested below.
   it('no file of the application names a layout, a tone or a language outside the schema, and none writes one', () => {
     const NAMES =
-      /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight|languageTag|LANGUAGE_TAGS)\b/;
-    const SCHEMA = ['extensions.tsx', 'text-style.ts', 'languages.ts'].map((file) => join(DOCUMENT, file));
+      /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight)\b/;
+    const SCHEMA = ['extensions.tsx', 'text-style.ts'].map((file) => join(DOCUMENT, file));
     const naming = sources().filter((file) => NAMES.test(readFileSync(file, 'utf8')));
     expect(naming.sort()).toEqual(SCHEMA.sort());
-    const NAMED =
-      /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textTone|textFont|textSize|tone)\b/;
+    const NAMED = /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|textTone|textFont|textSize|tone)\b/;
     expect(writes(NAMED)).toEqual([]);
+  });
+});
+
+describe('the language of a block (slice A10, D658): one place writes it', () => {
+  it('writes a block’s `lang` only in the command of languages.ts', () => {
+    expect(writes(/\blang\b/).map(({ file }) => file)).toEqual([join(DOCUMENT, 'languages.ts')]);
+  });
+
+  it('names the list of languages only where it is kept, drawn, offered and checked', () => {
+    // The generated client of the database is left out: it carries the schema's comments.
+    const naming = sources()
+      .filter((file) => !file.startsWith('src/generated/'))
+      .filter((file) => /\b(languageTag|LANGUAGE_TAGS)\b/.test(readFileSync(file, 'utf8')));
+    expect(naming.sort()).toEqual(
+      [
+        'src/lib/documents/language-tags.ts',
+        'src/app/api/documents/[id]/language/route.ts',
+        join(DOCUMENT, 'page.tsx'),
+        join(DOCUMENT, 'extensions.tsx'),
+        join(DOCUMENT, 'languages.ts'),
+        join(DOCUMENT, 'inspector.tsx'),
+      ].sort(),
+    );
+  });
+
+  it('keeps the list in a module that imports nothing, since the editor in the browser reads it', () => {
+    // An import of the database client there breaks the build of the page (it did once, in this slice).
+    expect(readFileSync('src/lib/documents/language-tags.ts', 'utf8')).not.toMatch(
+      /^\s*(import|export .* from)\b/m,
+    );
   });
 });
 

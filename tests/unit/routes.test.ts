@@ -72,6 +72,8 @@ const PERMISSION: Record<string, Permission> = {
   // FR-ED-08, NFR-SE-18 (API design, "Images"): the upload asks to edit the document, the link to see it.
   'src/app/api/documents/[id]/images/route.ts POST': 'document.content.edit',
   'src/app/api/documents/[id]/images/[imageId]/route.ts GET': 'document.view',
+  // D658: the document's language, set by whoever may edit its content (the Docs name no permission of their own).
+  'src/app/api/documents/[id]/language/route.ts PUT': 'document.content.edit',
   // FR-EX-01 (a), FR-EX-36, FR-ED-44 (API design, "Export"): the Markdown draft export.
   'src/app/api/documents/[id]/export/draft/route.ts POST': 'document.export.draft',
 };

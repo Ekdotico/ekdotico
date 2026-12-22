@@ -16,6 +16,7 @@ import { notFound } from 'next/navigation';
 import { Tooltip } from '@ekdotico/domico/components';
 import { noticeRuns } from '../../../../lib/clearing/period.ts';
 import { authorise } from '../../../../lib/documents/access.ts';
+import { languageTag } from '../../../../lib/documents/language-tags.ts';
 import { holds } from '../../../../lib/documents/permissions.ts';
 import { settings } from '../../../../lib/settings.ts';
 import { reading } from '../../../page-fault.ts';
@@ -75,6 +76,7 @@ export default async function DocumentPage({ params }: Props) {
           <DocumentTitle
             documentId={document.id}
             title={document.title}
+            language={languageTag(document.language)}
             canRename={
               holds(document.permissionSet, role, 'document.rename') &&
               document.deletedAt === null &&
@@ -131,6 +133,8 @@ export default async function DocumentPage({ params }: Props) {
               // FR-AU-91: the page is opened already read-only, with the fixed statement, for a document in a clearing.
               deletedOn={document.clearingAt?.toISOString() ?? null}
               alreadyDeleted={document.deletedAt !== null}
+              // D658: read from the row each time the page is; a tab is told to read the page again when it changes.
+              language={languageTag(document.language)}
             />
           </div>
         </div>

@@ -285,6 +285,28 @@ export function readRoleNotice(payload: string): RoleNotice | null {
 }
 
 /**
+ * D658: the document's language was set or taken away. It carries nothing else: the client reads its page again,
+ * which reads the language from the document's row under the account's own authorisation. A stateless message
+ * from the server alone, as the notices above.
+ */
+export function languageNotice(): string {
+  return JSON.stringify({ kind: 'language' });
+}
+
+/** Whether a stateless message is the notice of `languageNotice`, and nothing more. */
+export function isLanguageNotice(payload: string): boolean {
+  let read: unknown;
+  try {
+    read = JSON.parse(payload);
+  } catch {
+    return false;
+  }
+  if (typeof read !== 'object' || read === null || Array.isArray(read)) return false;
+  const { kind, ...rest } = read as Record<string, unknown>;
+  return kind === 'language' && Object.keys(rest).length === 0;
+}
+
+/**
  * FR-ED-23, NFR-RE-07 (register D294): whether the collaboration server holds a change it received and could
  * not store. `stored: false` is told when a store fails and to a connection made while it still does;
  * `stored: true` when a store has succeeded. A stateless message from the server alone, as the notices above.

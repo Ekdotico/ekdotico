@@ -4,12 +4,16 @@
 // (NFR-SC-04). The web application publishes; each collaboration server
 // subscribes (src/collab/server.ts) and acts on the connections it holds.
 //
-// The events are the list of FR-ED-40 and no other. Built so far: (a) and (b),
+// The events are the list of FR-ED-40, and one more. Built so far: (a) and (b),
 // a removal, a leave, and a change of role (`collaborator-changed`); (c), the
 // deletion of a document; (d), the end of a session (`session-ended`); and
 // (g), a change of the permission set (`permission-set-changed`), and (i), a
 // document entering or leaving the notice period of a clearing
-// (`clearing-changed`). The
+// (`clearing-changed`). The one more is not of FR-ED-40 and ends or alters no
+// connection: the document's language changed (D658,
+// `document-language-changed`), and every open tab of it reads its page again.
+// It has no re-check behind it: a tab whose notice was lost keeps the old
+// language until it is next loaded. The
 // slices that build the others add a member to `CollabEvent`, a case to
 // `readEvent`, a publish after the commit of the change, and a case where the
 // collaboration server acts on an event.
@@ -62,7 +66,12 @@ export type CollabEvent =
    * passed to another account. The server looks at every open connection to it and makes each read-only
    * in place, or gives it back what its role allows (the rows decide, as for (g)).
    */
-  | { kind: 'clearing-changed'; documentId: string };
+  | { kind: 'clearing-changed'; documentId: string }
+  /**
+   * D658: the language of this document was set or taken away. The server tells every open connection to it to
+   * read the page again (`languageNotice`), which reads the language from the row; the notice carries no value.
+   */
+  | { kind: 'document-language-changed'; documentId: string };
 
 /**
  * The one channel. Every instance of the collaboration server subscribes to it.
@@ -102,6 +111,7 @@ export function readEvent(message: string): CollabEvent | null {
   if (kind === 'session-ended' && user) return { kind, userId: user };
   if (kind === 'permission-set-changed' && document) return { kind, documentId: document };
   if (kind === 'clearing-changed' && document) return { kind, documentId: document };
+  if (kind === 'document-language-changed' && document) return { kind, documentId: document };
   return null;
 }
 
@@ -121,6 +131,7 @@ function messageOf(event: CollabEvent): string {
       return JSON.stringify({ kind: event.kind, userId: event.userId });
     case 'permission-set-changed':
     case 'clearing-changed':
+    case 'document-language-changed':
       return JSON.stringify({ kind: event.kind, documentId: event.documentId });
   }
 }

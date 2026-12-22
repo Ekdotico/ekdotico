@@ -6,11 +6,12 @@
 //   size      the text's size and its headings' (`--ekd-text-scale`)
 //   notes     the footnotes in the sheet's margin, shown or hidden (`data-notes-hidden`, ./editor.module.css)
 //   focus     the block at the cursor in full ink while one types, the rest a tone back (./line-focus.ts)
+//   spelling  the browser's own spelling check of the text, on or off (`spellcheck`, ./languages.ts; D657)
 'use client';
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
-export type ReadingName = 'leading' | 'size' | 'notes' | 'focus';
+export type ReadingName = 'leading' | 'size' | 'notes' | 'focus' | 'spelling';
 
 export interface Reading {
   readonly key: string;
@@ -55,6 +56,13 @@ export const READINGS: Record<ReadingName, Reading> = {
     values: ['on', 'off'],
     initial: 'on',
     // Read by the editor (./line-focus.ts), not written to the page.
+    apply: () => {},
+  },
+  spelling: {
+    key: 'ekd:reading:spelling',
+    values: ['on', 'off'],
+    initial: 'on',
+    // Read by the editor, which writes `spellcheck` on the text's root (./languages.ts), not written to the page.
     apply: () => {},
   },
 };
