@@ -4,7 +4,9 @@
 // and a screen reader have the marker, which is a link, and the list at the foot.
 //
 // Switched off by `data-notes-hidden` on the root element (./margin.module.css), which the reading settings are to
-// write.
+// write. The notes go, and the text takes their margin only where the inspector stands beside the sheet; where its
+// form over the margin is all that fits, the text keeps its width and the margin stays empty (./editor.module.css;
+// the Open Questions answer of 22 December 2026).
 'use client';
 
 import type { Editor } from '@tiptap/react';

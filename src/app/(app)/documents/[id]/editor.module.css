@@ -285,9 +285,16 @@
     margin-inline-end: calc(var(--ekd-sheet-margin) - var(--ekd-sheet-inset));
   }
 
-  /* Switched off (`data-notes-hidden`), the surface is left wide: the text takes the outer margin. */
+  /* Switched off (`data-notes-hidden`), the surface is left wide: the text takes the outer margin only where the
+     inspector stands beside the sheet or is not drawn. Where only its form over the margin fits
+     (`data-inspector-over`, ./inspector.tsx), Hidden hides the notes and the text keeps its width, the margin
+     stays empty, and the box covers margin alone (the Open Questions answer of 22 December 2026, row
+     v4a6-hidden-notes-width). */
   :global(:root[data-notes-hidden]) .surface {
     min-block-size: var(--sp-0);
+  }
+
+  :global(:root[data-notes-hidden]:not([data-inspector-over])) .surface {
     margin-inline-end: var(--sp-0);
   }
 }
@@ -314,7 +321,7 @@
     margin-inline-end: calc(var(--ekd-sheet-margin) - var(--ekd-sheet-inset) - var(--sp-8));
   }
 
-  :global(:root[data-notes-hidden]) .surface.writable {
+  :global(:root[data-notes-hidden]:not([data-inspector-over])) .surface.writable {
     margin-inline-end: calc(-1 * var(--sp-8));
   }
 }
@@ -657,5 +664,55 @@
 @media (forced-colors: active) {
   .surface :global([data-find='current']) {
     outline-color: Highlight;
+  }
+}
+
+/* ── Focus on the line (./line-focus.ts; register D661) ──
+   While one types, the block round the cursor keeps the text's ink and the rest of the text steps back one tone
+   (--fg-2, the package's secondary text, which holds 4.5:1 on the sheet). The headings and the cells' headers name
+   their ink themselves, so they are named here; a mark keeps its own colour. */
+.surface :global([role='textbox'][data-line-focus]) {
+  color: var(--fg-2);
+}
+
+.surface :global([role='textbox'][data-line-focus] :is(h1, h2, h3, h4, h5, h6)[data-level]),
+.surface :global([role='textbox'][data-line-focus] th) {
+  color: var(--fg-2);
+}
+
+.surface :global([role='textbox'][data-line-focus] [data-line]),
+.surface :global([role='textbox'][data-line-focus] [data-line]:is(h1, h2, h3, h4, h5, h6)[data-level]) {
+  color: var(--fg-1);
+}
+
+.surface :global([role='textbox']) {
+  transition: color var(--dur-base) var(--ease-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface :global([role='textbox']) {
+    transition: none;
+  }
+}
+
+/* A small gilt tick in the margin, at the cursor's line, 14px before the text. It is not drawn on paper, and in
+   forced colours it is the text's colour. */
+.lineTick {
+  position: absolute;
+  inset-inline-start: calc(-0.875rem * var(--scale));
+  inline-size: 0.125rem;
+  background: var(--gilt);
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .lineTick {
+    background: CanvasText;
+  }
+}
+
+@media print {
+  .lineTick {
+    display: none;
   }
 }

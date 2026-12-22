@@ -1,0 +1,215 @@
+/* The inspector (./inspector.tsx; register D652): at the window's right edge, from 1100px at the default text size
+   (68.75em, as the margin view's is). Under it nothing is drawn: the blocks' own controls and the table's toolbar are
+   the way. Its own parts are the design package's (the buttons, the segmented groups, the fields, the list); what is
+   here is where they stand. Every colour and length is one of its tokens.
+
+   Two forms. Docked, where the desk beside the sheet has room for it: a panel the height of the window between the
+   bars, on the desk's own ground with a rule on its inner edge, as /4's is. Over the margin, where it has not: a
+   raised box at its least width, opened on the button alone. */
+
+.side {
+  display: none;
+}
+
+@media screen and (min-width: 68.75em) {
+  .side {
+    display: block;
+    /* The toggle's side, and the room under it. */
+    --_hit: calc(2.75rem * var(--scale));
+    --_top: calc(var(--topbar-h) + var(--sp-7));
+    /* What a box's padding and rule add to its width (its inline size is the content's). */
+    --_pad: calc(2 * var(--sp-3) + 1px);
+  }
+
+  .box {
+    position: fixed;
+    z-index: 16;
+    box-sizing: content-box;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    font-family: var(--font-sans);
+    font-size: var(--fs-base);
+    color: var(--fg-1);
+  }
+
+  /* Docked: no wider than the desk beside the sheet (its width is measured into --sheet-w), so that it never covers it. */
+  .side[data-form='docked'] .box {
+    inset-block: var(--topbar-h) var(--sp-9);
+    inset-inline-end: 0;
+    inline-size: var(--inspector-w, 15rem);
+    max-inline-size: calc((100vw - var(--sheet-w, 50rem)) / 2 - var(--_pad));
+    /* The toggle stands in the panel's head. */
+    padding: calc(var(--sp-7) + var(--_hit) + var(--sp-2)) var(--sp-3) var(--sp-4);
+    background: var(--bg-canvas);
+    border-inline-start: 1px solid var(--rule);
+  }
+
+  /* Where the desk is too narrow for it (./inspector.tsx measures that), the box opens over the sheet's right margin
+     and the desk: at its least width, on a raised surface with a rule so that what is under it does not show through,
+     clear of the text's own measure and of the bar at the foot. It moves nothing and the sheet keeps its width. */
+  .side[data-form='over'] .box {
+    inset-block-start: calc(var(--_top) + var(--_hit) + var(--sp-2));
+    inset-inline-end: var(--sp-4);
+    inline-size: 12rem;
+    max-block-size: calc(
+      100dvh - var(--_top) - var(--_hit) - 2 * var(--sp-2) - var(--sp-9) - var(--_pad) - 1px
+    );
+    padding: var(--sp-3);
+    background: var(--bg-raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-3);
+  }
+
+  /* The toggle: at the window's right edge, over its box. */
+  .toggle {
+    position: fixed;
+    z-index: 17;
+    inset-block-start: var(--_top);
+    inset-inline-end: var(--sp-4);
+  }
+
+  /* The drag strip runs down the docked panel's inner edge. */
+  .resize {
+    position: fixed;
+    z-index: 18;
+    inset-block: var(--topbar-h) var(--sp-9);
+    inset-inline-end: calc(
+      min(var(--inspector-w, 15rem), (100vw - var(--sheet-w, 50rem)) / 2 - var(--_pad)) + var(--_pad) -
+        var(--sp-1)
+    );
+    inline-size: var(--sp-2);
+    border-radius: var(--radius-pill);
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .resize::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    inline-size: 1px;
+    background: transparent;
+    transition: background var(--dur-base) var(--ease-soft);
+  }
+
+  .resize:hover::after,
+  .resize:active::after {
+    background: var(--accent);
+  }
+
+  /* Focus is the app's ring: 2px in the accent, as every control has it, round the strip. */
+  .resize:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+@media (forced-colors: active) {
+  .resize:hover::after,
+  .resize:active::after {
+    background: Highlight;
+  }
+
+  .resize:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* A window under the box's width, and paper: no box, no toggle. A print is the document and not the reader's screen:
+   their text size and line spacing (./readings.ts) are set back to the document's own. */
+@media print {
+  .side {
+    display: none;
+  }
+
+  :global(:root) {
+    --ekd-text-scale: 1 !important;
+    --ekd-leading-scale: 1 !important;
+  }
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+  animation: in var(--dur-base) var(--ease-soft) both;
+}
+
+@keyframes in {
+  from {
+    opacity: 0;
+    translate: 0 0.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
+
+.heading {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding-block-end: var(--sp-3);
+  border-block-end: 1px solid var(--rule-control);
+  font-family: var(--font-serif);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
+}
+
+/* The table's caption, under the word. */
+.caption {
+  overflow: hidden;
+  color: var(--fg-3);
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.groupName {
+  margin: 0;
+  color: var(--fg-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+
+.actions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An action takes the box's width and stands at its start, as a list of them does. */
+.action {
+  inline-size: 100%;
+  justify-content: flex-start;
+}
+
+.fields {
+  display: grid;
+  gap: var(--sp-4);
+}
+
+/* A reading's pictures: a line's three rules, a serif capital at the size it names. */
+.glyph {
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+}
+
+.letter {
+  font-family: var(--font-serif);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+}
