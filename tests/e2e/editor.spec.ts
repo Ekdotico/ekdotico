@@ -554,7 +554,10 @@ test('the toolbar on the selection opens when the selecting ends: at the release
   const box = (await words.boundingBox())!;
   const y = box.y + box.height / 2;
 
-  // Hidden while the button is held, however far the selection has gone.
+  // Hidden while the button is held, however far the selection has gone. The press waits out the click window first:
+  // typed quickly, the line above can end within it of the click that began it, and the press may then count as the
+  // next click of a double or triple click (without the wait the drag sometimes selected nothing).
+  await page.waitForTimeout(CLICK_WINDOW);
   await page.mouse.move(box.x + 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, y, { steps: 5 });
@@ -904,7 +907,7 @@ test('in a narrow window a category is entered and left by keyboard and by point
   await expect(text(page)).toBeFocused();
 });
 
-test('the toolbar is placed again when a category widens it, so that it does not pass the edge of the text', async ({
+test('the toolbar is placed again when its width grows, so that it does not pass the edge of the text', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 700, height: 800 });
@@ -927,9 +930,8 @@ test('the toolbar is placed again when a category widens it, so that it does not
   await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
   const width = () => toolbar(page).evaluate((row) => row.getBoundingClientRect().width);
   const closed = await width();
-  // The row with its five categories (Text is the new one) is now the widest state, so no category opened widens it
-  // and this test's first case does not arise: the row is held to the edge in every state, opened and closed, and a
-  // category that does widen it, as one may when a slice adds a tool, is covered by the same loop.
+  // The closed row, with its five categories, is now the widest state of the package's row, so no category opened
+  // widens it: each is held to the edge, opened and closed, and none may be wider than the closed row.
   for (const category of ['Emphasis', 'Text', 'More']) {
     await tool(page, category).click();
     await expect(tool(page, 'Back')).toBeVisible();
@@ -939,6 +941,13 @@ test('the toolbar is placed again when a category widens it, so that it does not
     await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
   }
   expect(await width()).toBeLessThanOrEqual(closed + 0.5);
+  // A row that does grow, as when a slice adds a tool or a category: widened here by hand, by 120px, and watched.
+  await toolbar(page).evaluate((row, by) => {
+    row.style.minWidth = `${row.getBoundingClientRect().width + by}px`;
+  }, 120);
+  // Wider than it was, or this case would hold nothing.
+  await expect.poll(width).toBeGreaterThan(closed + 100);
+  await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
 });
 
 test('the field of a link and what is typed in it are kept when the window crosses 760px', async ({

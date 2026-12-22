@@ -6,6 +6,7 @@
 import { Editor, type JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { TextSelection, type Transaction } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import { ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -213,6 +214,43 @@ describe('a paragraph’s layout, on a selection', () => {
     expect(layouts(a.doc).map((each) => each.indent)).toEqual(['4', '4', '4']);
   });
 
+  it('sets the cells a choice of cells holds, each on its own, and not the cells between them', () => {
+    const row = (...words: string[]): Json => ({
+      type: 'tableRow',
+      content: words.map((each) => cell(each)),
+    });
+    const table: Json = {
+      type: 'tableBlock',
+      content: [
+        { type: 'table', content: [row('a1', 'b1'), row('a2', 'b2')] },
+        { type: 'tableCaption', content: [{ type: 'text', text: 'Results' }] },
+      ],
+    };
+    const a = opened([table]);
+    const cellAt = (words: string) => {
+      const $text = a.doc.resolve(a.where(words));
+      return $text.before($text.depth - 1);
+    };
+    const choose = (from: string, to: string) =>
+      a.editor.view.dispatch(
+        a.editor.state.tr.setSelection(CellSelection.create(a.doc, cellAt(from), cellAt(to))),
+      );
+    const centred = () =>
+      layouts(a.doc)
+        .filter((each) => each.words !== '' && each.words !== 'Results')
+        .map((each) => `${each.words}:${each.textAlign ?? '-'}`);
+
+    // The first column: a1 and a2 are chosen, b1 stands between them in the document and is not.
+    choose('a1', 'a2');
+    a.run((editor) => editor.commands.setTextAlign('center'));
+    expect(centred()).toEqual(['a1:center', 'b1:-', 'a2:center', 'b2:-']);
+    // All four, the last of them as well as the ones before it.
+    choose('a1', 'b2');
+    a.run((editor) => editor.commands.setTextAlign('right'));
+    expect(centred()).toEqual(['a1:right', 'b1:right', 'a2:right', 'b2:right']);
+    a.doc.check();
+  });
+
   it('changes nothing, and writes no step, where the value is already there', () => {
     const a = opened([p('first', { textAlign: 'center' })]);
     a.choose(['first']);
@@ -277,6 +315,30 @@ describe('the font and the size of a run of text', () => {
     const run = a.doc.firstChild!.firstChild!;
     expect(run.marks.map((mark) => mark.type.name).sort()).toEqual(['bold', 'textFont']);
     expect(marked(a.doc, 'textFont', 'font')[0]).toEqual(['words', 'mono']);
+  });
+
+  it('leave inline code alone, and write no step where all the text is code', () => {
+    const run = (words: string, marks?: { type: string }[]): Json => ({ type: 'text', text: words, marks });
+    const a = opened([
+      { type: 'paragraph', content: [run('all code', [{ type: 'code' }])] },
+      { type: 'paragraph', content: [run('plain '), run('code', [{ type: 'code' }]), run(' plain')] },
+    ]);
+    let steps = 0;
+    a.editor.on('transaction', ({ transaction }) => {
+      steps += transaction.steps.length;
+    });
+    a.choose(['all code'], ['all code', 8]);
+    a.run((editor) => editor.commands.setTextFont('sans'));
+    expect(steps).toBe(0);
+    a.choose(['plain '], [' plain', 6]);
+    a.run((editor) => editor.commands.setTextFont('mono'));
+    expect(marked(a.doc, 'textFont', 'font').slice(0, 5)).toEqual([
+      ['all code', null],
+      ['plain ', 'mono'],
+      ['code', null],
+      [' plain', 'mono'],
+    ]);
+    a.doc.check();
   });
 
   it('leave a code block’s text alone, and are set in a table’s cell', () => {
