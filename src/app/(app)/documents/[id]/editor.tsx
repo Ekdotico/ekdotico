@@ -18,10 +18,17 @@ import type * as Y from 'yjs';
 import { tabbableWithin } from '@ekdotico/domico/a11y';
 import { Button, Cluster, Dialog, FormFault, Stack, SyncStatus } from '@ekdotico/domico/components';
 import { PhotoIcon } from '@ekdotico/domico/icons';
-import { DocumentConnection, syncStatus, type Ending, type Held } from '../../../../lib/collab/client.ts';
+import {
+  DocumentConnection,
+  syncShort,
+  syncStatus,
+  type Ending,
+  type Held,
+} from '../../../../lib/collab/client.ts';
 import { CLEARING_ENDED, clearingStatement, CLEARING_UNSAVED } from '../../../../lib/clearing/texts.ts';
 import { COLLAB_PATH, LIMIT_REFUSAL, REFUSAL } from '../../../../lib/collab/protocol.ts';
 import { dateText } from '../../../../lib/date-text.ts';
+import { countsOf } from '../../../../lib/editor/counts.ts';
 import type { Limit } from '../../../../lib/collab/shape.ts';
 import { PERMISSIONS_NOW } from '../../../../lib/documents/permission-texts.ts';
 import { ROLE_NAME, type DocumentRole } from '../../../../lib/documents/permissions.ts';
@@ -51,7 +58,9 @@ import { signInAgainHref } from './sign-in-return.ts';
 import { SelectionToolbar } from './selection-toolbar.tsx';
 import { TableToolbar } from './table-toolbar.tsx';
 import { SlashPaletteList } from './slash-palette.tsx';
-import { StatusCounts } from './status-counts.tsx';
+import { StatusCounts, countItems } from './status-counts.tsx';
+import lineStyles from './status-line.module.css';
+import { useShortWindow } from './short-window.ts';
 import { WayBack } from './way-back.tsx';
 import { SCROLL_MARGIN, SCROLL_THRESHOLD } from './status-room.ts';
 
@@ -523,6 +532,23 @@ function Text({
  * is checked against the server's, and where the check does not confirm it,
  * the text can be copied before the document is loaded again from the server.
  */
+/**
+ * The foot line's sentence and counts, in the box that a press on the line opens while the line shows its short form.
+ * The sentence is plain text here: it is told to a screen reader by the indicator, once, when it changes.
+ */
+function SyncReading({ sentence, counts }: { sentence: string; counts: [string, string][] }) {
+  return (
+    <Stack gap={3}>
+      <p>{sentence}</p>
+      <ul className={lineStyles.list} role="list">
+        {counts.map(([text, tip]) => (
+          <li key={tip}>{text}</li>
+        ))}
+      </ul>
+    </Stack>
+  );
+}
+
 function SyncCheck({
   result,
   text,
@@ -652,6 +678,9 @@ function OpenDocument({
     if (state.languageChanges) router.refresh();
   }, [state.languageChanges, router]);
   const syncHelp = useId();
+  // A window too short for the foot line's sentences: it shows its short form, and the box shows the rest.
+  const short = useShortWindow();
+  const [counted, setCounted] = useState<[string, string][]>([]);
   const [check, setCheck] = useState<'checking' | 'in-sync' | 'unconfirmed' | null>(null);
   // Which check the dialog is showing. An answer to a check whose dialog was
   // closed, or that another check replaced, opens nothing and takes no focus.
@@ -747,9 +776,15 @@ function OpenDocument({
             <SyncStatus
               state={status.state}
               label={status.label}
+              // The short words of the state, one at a time; the package has a screen reader hear the whole sentence
+              // after them, and tells it the sentence when it changes, short form or not.
+              short={syncShort(state)}
+              compact={short}
               aria-describedby={syncHelp}
               onClick={() => {
                 const mine = (asked.current += 1);
+                // The counts as they stand at the press, for the box while the line shows its short form.
+                setCounted(editor.current ? countItems(countsOf(editor.current.state.doc)) : []);
                 setCheck('checking');
                 void connection.verify().then((same) => {
                   if (asked.current === mine) setCheck(same ? 'in-sync' : 'unconfirmed');
@@ -825,12 +860,18 @@ function OpenDocument({
       ) : null}
       <Dialog open={check !== null} onClose={close} title="Sync status">
         {check ? (
-          <SyncCheck
-            result={check}
-            // The text as the blocks hold it, a blank line between two.
-            text={() => editor.current?.getText() ?? ''}
-            onClose={close}
-          />
+          <Stack gap={5}>
+            {short ? (
+              // What the short form leaves out of the line: the whole sentence, and the five counts.
+              <SyncReading sentence={status.label} counts={counted} />
+            ) : null}
+            <SyncCheck
+              result={check}
+              // The text as the blocks hold it, a blank line between two.
+              text={() => editor.current?.getText() ?? ''}
+              onClose={close}
+            />
+          </Stack>
         ) : null}
       </Dialog>
     </Stack>
