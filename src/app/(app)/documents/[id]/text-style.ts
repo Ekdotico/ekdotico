@@ -2,8 +2,9 @@
 // with the tone of a highlight (the /4 adoption, rows v4-text-layout and v4-text-colours-highlights, decided by the
 // owner on 3 December 2026; ported from ui-exploration's src/core/editor/text-style.ts).
 //
-// THE SCHEMA ALONE (row v4-rollout-two-releases). This release reads, keeps and draws these, and nothing in the
-// interface sets one: no toolbar, menu, command, key, input rule or slash command. A tab of the release before
+// THE SCHEMA, AND THE CONTROLS THAT HAVE ARRIVED (row v4-rollout-two-releases). This release reads, keeps and draws
+// these. The layout of a block and the face and size of a run are set by the menus of ./text-layout-menus.tsx
+// (commands in ./text-layout.ts); the colour and tone controls come with their own slices. A tab of the release before
 // takes out of the shared document what it does not know (./extensions.tsx, `holdBinding`), so the controls come in
 // a later release, once every open tab knows them.
 //

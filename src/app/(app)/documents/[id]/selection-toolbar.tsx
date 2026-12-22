@@ -25,6 +25,7 @@ import {
 import { shortcutAria } from '@ekdotico/domico/a11y';
 import {
   BallpenIcon,
+  CaseSensitiveIcon,
   EllipsisIcon,
   BoldIcon,
   CodeIcon,
@@ -42,6 +43,8 @@ import styles from './editor.module.css';
 import { Editable } from './extensions.tsx';
 import { EDIT_LINK, type SHORTCUTS } from './shortcuts.ts';
 import { SCROLL_THRESHOLD } from './status-room.ts';
+import { TEXT_LAYOUT_MENUS } from './text-layout-menus.tsx';
+import { TextMenu, useTextMenus, type TextMenuEntry } from './text-menu.tsx';
 
 // The nine marks of FR-ED-02, by their name in the schema: the name of the
 // control, its icon, and the chord ./shortcuts.ts gives it, which the compiler
@@ -71,6 +74,27 @@ const keysOf = (chord: string) => ({
   key: chord.slice(chord.lastIndexOf('-') + 1),
   shift: chord.includes('Shift-'),
 });
+
+/**
+ * The menus, in the order of /4's row: Font and size, Highlight, Text colour, Alignment, Paragraph spacing and indent.
+ * They stand in the category "Text", after Emphasis and before More. A slice that adds a menu adds its entry here, in
+ * that order; with none the category is not in the row.
+ */
+const TEXT_MENUS: readonly TextMenuEntry[] = [
+  TEXT_LAYOUT_MENUS.font,
+  TEXT_LAYOUT_MENUS.align,
+  TEXT_LAYOUT_MENUS.paragraph,
+];
+
+/** The menus of the row, with their one-open-at-a-time state, which goes with the row when it is taken away. */
+function TextMenus({ editor, holder }: { editor: Editor; holder: React.RefObject<HTMLElement | null> }) {
+  const menu = useTextMenus(holder);
+  return TEXT_MENUS.map(({ name, label, Face, Panel }) => (
+    <TextMenu key={name} name={name} label={label} face={<Face editor={editor} />} {...menu(name)}>
+      <Panel editor={editor} />
+    </TextMenu>
+  ));
+}
 
 const ADDRESS_ID = 'link-address';
 const ADDRESS_HINT = 'An address that begins with https://, http://, or mailto:';
@@ -318,6 +342,7 @@ export function SelectionToolbar({
         <div
           ref={rowRef}
           className={place?.below ? `${styles.toolbar} ${styles.toolbarBelow}` : styles.toolbar}
+          data-below={place?.below ? '' : undefined}
           style={place ? { top: place.top, left: place.left } : { visibility: 'hidden' }}
           onFocus={() => setInRow(true)}
           onBlur={(event) => {
@@ -347,6 +372,15 @@ export function SelectionToolbar({
                   </>
                 ),
               },
+              ...(TEXT_MENUS.length > 0
+                ? [
+                    {
+                      label: 'Text',
+                      icon: <CaseSensitiveIcon />,
+                      tools: <TextMenus editor={editor} holder={rowRef} />,
+                    },
+                  ]
+                : []),
               { tool: tool('highlight') },
               {
                 label: 'More',
