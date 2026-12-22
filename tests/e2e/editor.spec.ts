@@ -465,8 +465,8 @@ test('every block and every mark, the controls inside each block, and the toolba
   await expect(toolbar(page)).toHaveCount(0);
   await doc.getByText('Last paragraph.').click({ clickCount: 3 });
   await expect(toolbar(page)).toBeVisible();
-  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Font and size', 'Alignment'];
-  names.push('Paragraph spacing and indent', 'Highlight', 'Text colour', 'Inline code');
+  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Font and size', 'Highlight', 'Text colour'];
+  names.push('Alignment', 'Paragraph spacing and indent', 'Inline code');
   names.push('Superscript', 'Subscript', 'Link');
   await expect(toolbar(page).getByRole('button')).toHaveCount(13);
   for (const [index, name] of names.entries()) {
@@ -660,15 +660,15 @@ const EVERY_TOOL = [
   'Underline',
   'Strikethrough',
   'Font and size',
-  'Alignment',
-  'Paragraph spacing and indent',
   'Highlight',
   'Text colour',
+  'Alignment',
+  'Paragraph spacing and indent',
   'Inline code',
   'Superscript',
 ];
 EVERY_TOOL.push('Subscript', 'Link');
-const CATEGORIES = ['Emphasis', 'Text', 'Colour', 'More', 'Link'];
+const CATEGORIES = ['Emphasis', 'Text', 'More', 'Link'];
 
 const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true });
 
@@ -793,6 +793,14 @@ test('the toolbar shows every tool from 760px and categories under it, and a win
       await expectNoSidewaysScroll(page);
       await tool(page, 'Back').click();
       await expect(text(page)).toBeFocused();
+      // The category of the five menus: the way back and five buttons stand in the width, down to 320px.
+      await tool(page, 'Text').click();
+      const menus = ['Back', 'Font and size', 'Highlight', 'Text colour', 'Alignment'];
+      await rowShows(page, [...menus, 'Paragraph spacing and indent'], `Text at ${width}`);
+      await expect.poll(() => overhang(page), `Text at ${width}`).toBeLessThanOrEqual(0.5);
+      await expectNoSidewaysScroll(page);
+      await tool(page, 'Back').click();
+      await expect(text(page)).toBeFocused();
     }
   }
   await expect(toolbar(page).getByRole('group', { name: 'More' })).toHaveCount(1);
@@ -884,8 +892,7 @@ test('in a narrow window a category is entered and left by keyboard and by point
   await pick(page, 10, 12);
   await page.keyboard.press('Alt+F10');
   await expect(tool(page, 'Emphasis')).toBeFocused();
-  // Text, Highlight, and then More.
-  await page.keyboard.press('ArrowRight');
+  // Text, and then More.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(tool(page, 'More')).toBeFocused();

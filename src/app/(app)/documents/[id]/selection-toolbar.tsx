@@ -7,7 +7,7 @@
 // (`@ekdotico/domico`, "The toolbar and the toggle button").
 'use client';
 
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { CellSelection } from '@tiptap/pm/tables';
 import {
@@ -31,7 +31,6 @@ import {
   CodeIcon,
   ItalicIcon,
   LinkIcon,
-  PaletteIcon,
   StrikethroughIcon,
   SubscriptIcon,
   SuperscriptIcon,
@@ -85,44 +84,21 @@ const keysOf = (chord: string) => ({
 });
 
 /**
- * The menus, in the order of /4's row: Font and size, Highlight, Text colour, Alignment, Paragraph spacing and indent.
- * They stand in the category "Text", after Emphasis and before More. A slice that adds a menu adds its entry here, in
- * that order; with none the category is not in the row.
+ * The five menus, in the order of /4's row: Font and size, Highlight, Text colour, Alignment, Paragraph spacing and
+ * indent. They stand in one category, "Text", after Emphasis and before More (the owner's answer v4b-menu-order).
  */
 const TEXT_MENUS: readonly TextMenuEntry[] = [
   TEXT_LAYOUT_MENUS.font,
+  { name: 'highlight', label: HIGHLIGHT_LABEL, Face: HighlightMenuFace, Panel: HighlightPanel },
+  { name: 'colour', label: TEXT_COLOUR_LABEL, Face: TextColourMenuFace, Panel: TextColourPanel },
   TEXT_LAYOUT_MENUS.align,
   TEXT_LAYOUT_MENUS.paragraph,
 ];
 
-/**
- * The two menus of the colour of the text and of its highlight (slice B2), in a category of their own, "Colour", after
- * "Text". They are not among the menus above: /4 stands them between Font and size and Alignment, but one category
- * that holds a menu of each kind is what a phone shows a person at a time.
- */
-const COLOUR_MENUS: readonly TextMenuEntry[] = [
-  { name: 'highlight', label: HIGHLIGHT_LABEL, Face: HighlightMenuFace, Panel: HighlightPanel },
-  { name: 'colour', label: TEXT_COLOUR_LABEL, Face: TextColourMenuFace, Panel: TextColourPanel },
-];
-
-/** The state of every menu of the row, kept once, so that one is open at a time wherever it stands in the row. */
-const MenuState = createContext<ReturnType<typeof useTextMenus> | null>(null);
-
-/** Stands round the row's tools, so that the state goes with the row when it is taken away. */
-function TextMenuScope({
-  holder,
-  children,
-}: {
-  holder: React.RefObject<HTMLElement | null>;
-  children: ReactNode;
-}) {
-  return <MenuState value={useTextMenus(holder)}>{children}</MenuState>;
-}
-
-/** The menus of a category, each from its entry. */
-function TextMenus({ editor, entries }: { editor: Editor; entries: readonly TextMenuEntry[] }) {
-  const menu = useContext(MenuState)!;
-  return entries.map(({ name, label, Face, Panel }) => (
+/** The menus of the row, with their one-open-at-a-time state, which goes with the row when it is taken away. */
+function TextMenus({ editor, holder }: { editor: Editor; holder: React.RefObject<HTMLElement | null> }) {
+  const menu = useTextMenus(holder);
+  return TEXT_MENUS.map(({ name, label, Face, Panel }) => (
     <TextMenu key={name} name={name} label={label} face={<Face editor={editor} />} {...menu(name)}>
       <Panel editor={editor} />
     </TextMenu>
@@ -242,7 +218,7 @@ export function SelectionToolbar({
           !current.isActive('tableCaption') &&
           !(current.state.selection instanceof CellSelection),
         active: MARK_NAMES.filter((name) => current.isActive(name)),
-        // The highlight and the text colour are menus (COLOUR_MENUS), not marks of this list; the category that holds
+        // The highlight and the text colour are menus (TEXT_MENUS), not marks of this list; the category that holds
         // them says whether the words have either.
         coloured: colours.tone !== null || colours.highlight !== null,
       };
@@ -392,55 +368,44 @@ export function SelectionToolbar({
         >
           {/* From 760px of window every tool in this order; under it, a category at a time (the package's
               `categories`; the owner's answers v4a0-phone-toolbar, v4d12-category-width and v4d12-sup-sub). */}
-          <TextMenuScope holder={rowRef}>
-            <Toolbar
-              label="Formatting"
-              floating
-              tooltipPlacement={side}
-              categories={[
-                {
-                  label: 'Emphasis',
-                  icon: <BallpenIcon />,
-                  tools: (
-                    <>
-                      {tool('bold')}
-                      {tool('italic')}
-                      {tool('underline')}
-                      {tool('strike')}
-                    </>
-                  ),
-                },
-                ...(TEXT_MENUS.length > 0
-                  ? [
-                      {
-                        label: 'Text',
-                        icon: <CaseSensitiveIcon />,
-                        tools: <TextMenus editor={editor} entries={TEXT_MENUS} />,
-                      },
-                    ]
-                  : []),
-                {
-                  label: 'Colour',
-                  icon: <PaletteIcon />,
-                  // Text with a colour or a highlight, or a mix of them, is a thing that is on in this category.
-                  on: selection.coloured,
-                  tools: <TextMenus editor={editor} entries={COLOUR_MENUS} />,
-                },
-                {
-                  label: 'More',
-                  icon: <EllipsisIcon />,
-                  tools: (
-                    <>
-                      {tool('code')}
-                      {tool('superscript')}
-                      {tool('subscript')}
-                    </>
-                  ),
-                },
-                { tool: tool('link') },
-              ]}
-            />
-          </TextMenuScope>
+          <Toolbar
+            label="Formatting"
+            floating
+            tooltipPlacement={side}
+            categories={[
+              {
+                label: 'Emphasis',
+                icon: <BallpenIcon />,
+                tools: (
+                  <>
+                    {tool('bold')}
+                    {tool('italic')}
+                    {tool('underline')}
+                    {tool('strike')}
+                  </>
+                ),
+              },
+              {
+                label: 'Text',
+                icon: <CaseSensitiveIcon />,
+                // Text with a colour or a highlight, or a mix of them, is a thing that is on in this category.
+                on: selection.coloured,
+                tools: <TextMenus editor={editor} holder={rowRef} />,
+              },
+              {
+                label: 'More',
+                icon: <EllipsisIcon />,
+                tools: (
+                  <>
+                    {tool('code')}
+                    {tool('superscript')}
+                    {tool('subscript')}
+                  </>
+                ),
+              },
+              { tool: tool('link') },
+            ]}
+          />
         </div>
       ) : null}
       <Dialog open={linking} onClose={() => setLinking(false)} title="Link">

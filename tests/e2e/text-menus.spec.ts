@@ -245,6 +245,11 @@ test('under 760px the menus stand in the category Text, which opens with the key
   await expect(tool(page, 'Text')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(tool(page, 'Font and size')).toBeFocused();
+  // Highlight and Text colour (slice B2) stand between Font and size and Alignment.
+  await page.keyboard.press('ArrowRight');
+  await expect(tool(page, 'Highlight')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(tool(page, 'Text colour')).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(tool(page, 'Alignment')).toBeFocused();
   await page.keyboard.press('Enter');

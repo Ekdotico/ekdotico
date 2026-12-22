@@ -203,8 +203,8 @@ test('one menu is open at a time, Escape closes it from the panel and gives its 
   await select(page, 1, 6);
   await page.keyboard.press('Alt+F10');
   await expect(menuButton(page, 'Bold')).toBeFocused();
-  // Italic, Underline, Strikethrough, then B1's three menus, then Highlight.
-  for (let step = 0; step < 7; step += 1) await page.keyboard.press('ArrowRight');
+  // Italic, Underline, Strikethrough, Font and size, then Highlight.
+  for (let step = 0; step < 5; step += 1) await page.keyboard.press('ArrowRight');
   await expect(menuButton(page, 'Highlight')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(panel(page, 'Highlight')).toBeVisible();
@@ -259,24 +259,46 @@ test('every swatch is 40px, and 44px under 760px, with a ring that shows, and th
     .analyze();
   expect(found.violations).toEqual([]);
 
-  // Under 760px: a category at a time, "Colour" holding the two menus, and larger targets.
-  await page.setViewportSize({ width: 375, height: 812 });
+  // Under 760px, at the narrowest window (320px): a category at a time, "Text" holding the five menus, and larger
+  // targets.
+  await page.setViewportSize({ width: 320, height: 640 });
   // The panel of the wide check is still open: Escape closes it, and the next one returns to the text. (A press in the
   // text itself would land on the insert control, which stands over the line at this width.)
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await select(page, 1, 6);
   const row = toolbar(page).getByRole('button');
-  // Emphasis, Text (B1's menus), Colour, More, Link.
-  await expect(row).toHaveCount(5);
-  await expect(row.nth(2)).toHaveAccessibleName('Colour');
-  await row.nth(2).click();
-  await expect(row).toHaveCount(3);
-  await expect(row.nth(0)).toHaveAccessibleName('Back');
-  await expect(row.nth(1)).toHaveAccessibleName('Highlight');
-  await expect(row.nth(2)).toHaveAccessibleName('Text colour');
+  // Emphasis, Text, More, Link.
+  await expect(row).toHaveCount(4);
+  await expect(row.nth(1)).toHaveAccessibleName('Text');
   await row.nth(1).click();
+  // The way back and the five menus, in /4's order, each 44px at least and the row without a sideways scroll.
+  await expect(row).toHaveCount(6);
+  await expect(row.nth(0)).toHaveAccessibleName('Back');
+  await expect(row.nth(2)).toHaveAccessibleName('Highlight');
+  await expect(row.nth(3)).toHaveAccessibleName('Text colour');
+  for (const size of await row.evaluateAll((all) => all.map((each) => each.getBoundingClientRect().height))) {
+    expect(size).toBeGreaterThanOrEqual(44);
+  }
+  await expectNoSidewaysScroll(page);
+  await row.nth(2).click();
   const narrow = panel(page, 'Highlight').getByRole('button');
+  // The panel stays whole in the window and clear of the status line (B1's flip above or scroll into view).
+  const clear = await panel(page, 'Highlight').evaluate((box) => {
+    const at = box.getBoundingClientRect();
+    const line = parseFloat(document.documentElement.style.scrollPaddingBlockEnd) || 0;
+    return {
+      top: at.top,
+      bottom: at.bottom,
+      left: at.left,
+      right: at.right,
+      room: window.innerHeight - line,
+    };
+  });
+  expect(clear.left).toBeGreaterThanOrEqual(0);
+  expect(clear.right).toBeLessThanOrEqual(320);
+  expect(clear.top).toBeGreaterThanOrEqual(0);
+  expect(clear.bottom).toBeLessThanOrEqual(clear.room);
   for (const size of await narrow.evaluateAll((all) =>
     all.map((each) => each.getBoundingClientRect().width),
   )) {
@@ -287,7 +309,7 @@ test('every swatch is 40px, and 44px under 760px, with a ring that shows, and th
   // The category says it holds something that is on, to a screen reader as to the eye.
   await page.keyboard.press('Escape');
   await toolbar(page).getByRole('button', { name: 'Back' }).click();
-  await expect(toolbar(page).getByRole('button', { name: /^Colour/ })).toHaveAccessibleDescription(/.+/);
+  await expect(toolbar(page).getByRole('button', { name: /^Text/ })).toHaveAccessibleDescription(/.+/);
   await expectNoSidewaysScroll(page);
 });
 
