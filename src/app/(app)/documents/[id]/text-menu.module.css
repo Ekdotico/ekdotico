@@ -12,11 +12,6 @@
   padding-inline: calc(6px * var(--scale)) calc(4px * var(--scale));
 }
 
-.tool[aria-expanded='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 /* Every face stands in the same 18px square as the icons of the marks. */
 .face {
   display: grid;

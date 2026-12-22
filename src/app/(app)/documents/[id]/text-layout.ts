@@ -146,8 +146,18 @@ function changeMark(state: EditorState, tr: Transaction, type: MarkType, key: st
     return;
   }
   for (const { $from, $to } of state.selection.ranges) {
-    if (value) tr.addMark($from.pos, $to.pos, type.create({ [key]: value }));
-    else tr.removeMark($from.pos, $to.pos, type);
+    if (!value) {
+      tr.removeMark($from.pos, $to.pos, type);
+      continue;
+    }
+    const mark = type.create({ [key]: value });
+    state.doc.nodesBetween($from.pos, $to.pos, (node, pos, parent) => {
+      // Text that cannot carry the mark (a code block, inline code) is left as it is, so that no step is written
+      // that changes nothing, as `markReading` leaves it out of what the selection holds.
+      if (!node.isText || !parent?.type.allowsMarkType(type)) return;
+      if (node.marks.some((each) => each.type !== type && each.type.excludes(type))) return;
+      tr.addMark(Math.max(pos, $from.pos), Math.min(pos + node.nodeSize, $to.pos), mark);
+    });
   }
 }
 

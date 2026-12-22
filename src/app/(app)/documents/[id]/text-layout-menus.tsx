@@ -16,6 +16,7 @@ import {
   AlignRightIcon,
   IndentDecreaseIcon,
   IndentIncreaseIcon,
+  MinusIcon,
   PilcrowIcon,
   TextWrapIcon,
 } from '@ekdotico/domico/icons';
@@ -279,7 +280,9 @@ function ParagraphPanel({ editor }: { editor: Editor }) {
 const FaceLetters = () => <span className={styles.faceLetters}>Aa</span>;
 const AlignFace = ({ editor }: { editor: Editor }) => {
   const at = useLayout(editor);
-  return ALIGN_ICONS[at.align === MIXED || at.align === null ? 'left' : at.align];
+  // Paragraphs that differ are drawn with the dash that stands for a mixed state, not with any one alignment.
+  if (at.align === MIXED) return <MinusIcon />;
+  return ALIGN_ICONS[at.align ?? 'left'];
 };
 
 /** The menus in /4's order; ./selection-toolbar.tsx merges them with the colour menus of the other slice. */
