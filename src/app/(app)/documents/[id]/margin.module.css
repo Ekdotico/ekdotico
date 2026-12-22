@@ -91,7 +91,8 @@
   }
 }
 
-/* Switched off: the sidenotes and the leader go, and the text takes the margin (./editor.module.css). */
+/* Switched off: the sidenotes and the leader go, and the text takes the margin where the inspector is not over it
+   (./editor.module.css). */
 :global(:root[data-notes-hidden]) .margin {
   display: none;
 }

@@ -926,14 +926,26 @@ test('from 1100px each footnote stands beside its marker, clear of the one befor
   const tree = await page.locator('body').ariaSnapshot();
   expect(tree.split('Said once in the tree')).toHaveLength(2);
 
-  // Switched off by the root's attribute, the text takes the outer margin; on paper there is none.
-  const narrow = (await text(page).boundingBox())!.width;
+  // Switched off by the root's attribute, the notes go. At 1280px only the inspector's form over the margin fits, so
+  // the text keeps its width and the margin stays empty (Open Questions, 22 December 2026).
+  const kept = (await text(page).boundingBox())!.width;
   await expect(sidenotes(page).first()).toBeVisible();
+  await page.evaluate(() => document.documentElement.setAttribute('data-notes-hidden', ''));
+  await expect(sidenotes(page).first()).toBeHidden();
+  expect(Math.abs((await text(page).boundingBox())!.width - kept)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => document.documentElement.removeAttribute('data-notes-hidden'));
+  await expect(sidenotes(page).first()).toBeVisible();
+  await beside(page, 1);
+  // Where the inspector stands beside the sheet (1700px), the text takes the outer margin; on paper there is none.
+  await page.setViewportSize({ width: 1700, height: 800 });
+  await expect(sidenotes(page).first()).toBeVisible();
+  const narrow = (await text(page).boundingBox())!.width;
   await page.evaluate(() => document.documentElement.setAttribute('data-notes-hidden', ''));
   await expect(sidenotes(page).first()).toBeHidden();
   await expect.poll(async () => (await text(page).boundingBox())!.width).toBeGreaterThan(narrow + 100);
   await page.evaluate(() => document.documentElement.removeAttribute('data-notes-hidden'));
   await expect(sidenotes(page).first()).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await beside(page, 1);
   await expect(sidenotes(page).first()).toBeVisible();
   await page.emulateMedia({ media: 'print' });
