@@ -181,7 +181,8 @@ function TableSettings({
                     variant="quiet"
                     className={styles.action}
                     icon={header ? PanelTopIcon : TABLE_ICONS[key as keyof typeof TABLE_ICONS]}
-                    disabled={!allowed}
+                    // Unavailable, not disabled: the action is there to be found, and drawn as one that is not now.
+                    unavailable={!allowed}
                     // The cursor stays in the text: a press does not take the focus.
                     onMouseDown={keepInText}
                     onClick={() => runTableAction(editor, key as Parameters<typeof runTableAction>[1])}
