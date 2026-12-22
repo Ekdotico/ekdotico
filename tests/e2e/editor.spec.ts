@@ -6814,6 +6814,154 @@ test('a slow server, answering each message 400 ms late, does not bring the unse
   expect([...new Set(seen.map(([, height]) => height))]).toHaveLength(1);
 });
 
+// FR-ED-18, the owner's answer `v4a2b-short-words`, a: in a window less than 30 lines of text tall the foot line shows
+// its mark and two words, one state at a time; a press opens the Sync status box, which then also holds the whole
+// sentence and the five counts; a screen reader is told the whole sentence at each change.
+//
+// The browser's own text size is what "lines of text" is measured in, so it is set as a person sets it, over the
+// protocol (the page's own `font-size` does not move a `rem` in a media query).
+async function setTextSize(page: Page, pixels: number) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.enable');
+  await session.send('Page.setFontSizes', { fontSizes: { standard: pixels, fixed: pixels } });
+}
+
+/** Where the connection between the page and the collaboration server is held, or cut, by the test. */
+async function holdConnection(page: Page) {
+  const control = { held: false, down: false, routes: [] as WebSocketRoute[] };
+  const waiting: (string | Buffer)[] = [];
+  await page.routeWebSocket(
+    (url) => url.pathname === COLLAB_PATH,
+    (socket) => {
+      if (control.down) return void socket.close();
+      const server = socket.connectToServer();
+      socket.onMessage((message) => (control.held ? waiting.push(message) : server.send(message)));
+      server.onMessage((message) => socket.send(message));
+      control.routes.push(socket);
+      Object.assign(control, { release: () => waiting.splice(0).forEach((message) => server.send(message)) });
+    },
+  );
+  return control as typeof control & { release: () => void };
+}
+
+const SENTENCE_UNSENT = 'Syncing. Changes that are not yet sent are lost if this tab is closed.';
+const labelOf = (page: Page) => page.locator('#sync-status .ekd-sync-label');
+const heardOf = (page: Page) => page.locator('#sync-status .ekd-sync-announce');
+
+for (const [name, viewport, size] of [
+  ['a phone 640px tall with its text at 200%', { width: 360, height: 640 }, 32],
+  ['a phone held sideways', { width: 812, height: 375 }, 16],
+] as const) {
+  test(`${name}: the foot line shows its short form, one row high in every state, and a press opens the box with the sentence and the counts`, async ({
+    page,
+  }) => {
+    await setTextSize(page, size);
+    await page.setViewportSize(viewport);
+    const control = await holdConnection(page);
+    await enter(page);
+    await openNew(page);
+    await text(page).click();
+    const line = page.locator('#status-line');
+    const oneRow = (await line.boundingBox())!.height;
+    // The counts are not on the line: the box holds them.
+    await expect(page.locator('#document-counts')).toBeHidden();
+    await expect(labelOf(page)).toHaveText('In sync');
+
+    // A change on its way: "Syncing." at once, "Not sent" once it has stood unsent for a second.
+    control.held = true;
+    await page.keyboard.type('Five words typed here.');
+    await expect(labelOf(page)).toHaveText('Syncing.');
+    expect((await line.boundingBox())!.height).toBe(oneRow);
+    await expect(labelOf(page)).toHaveText('Not sent', { timeout: 5000 });
+    expect((await line.boundingBox())!.height).toBe(oneRow);
+    // A screen reader is told the whole sentence, and the button's name holds the words that are drawn and then the
+    // sentence (WCAG 2.5.3).
+    await expect(heardOf(page)).toHaveText(SENTENCE_UNSENT, { timeout: 5000 });
+    await expect(status(page, `Not sent ${SENTENCE_UNSENT}`)).toBeVisible();
+
+    // A press opens the Sync status box that is there today, which also holds the sentence and the five counts.
+    await status(page, /^Not sent/).click();
+    const box = page.getByRole('dialog', { name: 'Sync status' });
+    await expect(box).toBeVisible();
+    await expect(box.getByText(SENTENCE_UNSENT, { exact: true })).toBeVisible();
+    await expect(box.getByRole('listitem')).toHaveText([
+      '4 words',
+      '1 min read',
+      '0 tables',
+      '0 images',
+      '0 footnotes',
+    ]);
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+
+    control.held = false;
+    control.release();
+    await expect(labelOf(page)).toHaveText('In sync');
+    expect((await line.boundingBox())!.height).toBe(oneRow);
+  });
+}
+
+test('a phone 640px tall with its text at 200%: a lost connection and its return keep the line one row high, with the short words', async ({
+  page,
+}) => {
+  await setTextSize(page, 32);
+  await page.setViewportSize({ width: 360, height: 640 });
+  const control = await holdConnection(page);
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  const line = page.locator('#status-line');
+  const oneRow = (await line.boundingBox())!.height;
+  await page.keyboard.type('One two.');
+  await expect(labelOf(page)).toHaveText('In sync');
+  control.down = true;
+  for (const route of control.routes.splice(0)) await route.close();
+  await expect(labelOf(page)).toHaveText('Restoring connection');
+  expect((await line.boundingBox())!.height).toBe(oneRow);
+  // The name is the words that are drawn and then the whole sentence: "Restoring connection" is not the start of it.
+  await expect(
+    status(page, /^Restoring connection Restoring the connection\. Ekdotico keeps changes in this tab/),
+  ).toBeVisible();
+  // Typed meanwhile: still one state at a time, and the sentence that says the change is unsent is heard, not drawn.
+  await page.keyboard.type(' More.');
+  await expect(labelOf(page)).toHaveText('Not connected', { timeout: 20_000 });
+  expect((await line.boundingBox())!.height).toBe(oneRow);
+  await expect(heardOf(page)).toContainText('lost if this tab is closed', { timeout: 5000 });
+  // The package draws the words and adds the rest of the sentence after them, and a browser puts a space between
+  // the two, before the full stop.
+  await expect(
+    status(page, /^Not connected ?\. The document is read-only.* lost if this tab is closed\.$/),
+  ).toBeVisible();
+});
+
+for (const [name, viewport] of [
+  ['a laptop', { width: 1280, height: 720 }],
+  ['a phone held upright', { width: 390, height: 844 }],
+] as const) {
+  test(`${name}: the foot line keeps its sentence and its counts, and the box holds neither`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const control = await holdConnection(page);
+    await enter(page);
+    await openNew(page);
+    await text(page).click();
+    await page.keyboard.type('Five words typed here.');
+    await expect(page.locator('#document-counts')).toBeVisible();
+    control.held = true;
+    await page.keyboard.type(' More.');
+    await expect(labelOf(page)).toHaveText(SENTENCE_UNSENT, { timeout: 5000 });
+    // A press opens the box as it did, and it holds the check alone.
+    await status(page, SENTENCE_UNSENT).click();
+    const box = page.getByRole('dialog', { name: 'Sync status' });
+    await expect(box).toBeVisible();
+    await expect(box.getByRole('listitem')).toHaveCount(0);
+    await expect(box.getByText(SENTENCE_UNSENT, { exact: true })).toHaveCount(0);
+    control.held = false;
+    control.release();
+  });
+}
+
 // /4 adoption A3: on paper the page has no padding, and the package's editable title hangs its box 5px past the
 // text on each side. The page clips it, so that the paper is not made wider than its own width.
 test('on paper the page is no wider than the paper', async ({ page }) => {
