@@ -4,24 +4,12 @@
   position: relative;
 }
 
-/* The face and the chevron side by side in the toggle's box, which grows to hold them. */
-.tool {
-  grid-auto-flow: column;
-  justify-content: center;
-  gap: calc(2px * var(--scale));
-  padding-inline: calc(6px * var(--scale)) calc(4px * var(--scale));
-}
-
 /* Every face stands in the same 18px square as the icons of the marks. */
 .face {
   display: grid;
   place-items: center;
   min-inline-size: calc(18px * var(--scale));
   block-size: calc(18px * var(--scale));
-}
-
-.tool > svg:last-child {
-  opacity: 0.7;
 }
 
 /* Under the button, or above it where there is room. Its end edge lines up with the button's; where that would pass the
@@ -41,6 +29,18 @@
   box-shadow: var(--shadow-2);
   white-space: normal;
   animation: panel-in var(--dur-base) var(--ease-soft) both;
+}
+
+/* The page ends where its last box does, and a panel that stands under the row near the window's foot is that box: the
+   page cannot be scrolled further than to bring its foot to the window's, which leaves the foot under the status line.
+   An empty strip as high as the line, after the panel, gives the page that much more to scroll. */
+.panel[data-side='below']::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  block-size: var(--clear-below, 0px);
+  pointer-events: none;
 }
 
 .panel[data-side='above'] {
