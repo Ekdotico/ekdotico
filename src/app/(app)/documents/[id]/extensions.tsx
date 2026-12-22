@@ -107,6 +107,7 @@ import {
   FONT_SIZES,
   oneOf,
 } from './text-style.ts';
+import { TextLayoutCommands } from './text-layout.ts';
 import {
   TABLE_MOST,
   closeNested,
@@ -2567,6 +2568,8 @@ export function extensions(
     // (./text-style.ts); and the language of a block (./languages.ts). The schema alone: no control sets them.
     ...TEXT_STYLE_EXTENSIONS,
     Languages,
+    // The commands of the layout menus of the formatting toolbar: alignment, spacing, indent, font and size.
+    TextLayoutCommands,
     Subscript,
     Superscript,
     CodeBlockLowlight.extend({

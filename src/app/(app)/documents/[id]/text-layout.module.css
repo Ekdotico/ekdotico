@@ -1,0 +1,41 @@
+/* What the three layout menus hold (./text-layout-menus.tsx). The segmented bars and the toggle buttons are the design
+   package's; what is drawn here is the small pictures of a value and the indent's row. */
+
+/* The face of the Font and size button: the serif the text is set in, as /4 draws it. */
+.faceLetters {
+  font-family: var(--font-serif);
+  font-size: calc(1.3125rem * var(--scale));
+  line-height: 1;
+  translate: 0 -0.0625rem;
+}
+
+/* A picture of a value in a segment of a bar, the size of the package's icons, in the colour of the text round it. */
+.glyph {
+  inline-size: calc(18px * var(--scale));
+  block-size: calc(18px * var(--scale));
+  flex: none;
+}
+
+.letter {
+  line-height: 1;
+}
+
+.indent {
+  display: grid;
+  gap: var(--sp-1);
+}
+
+/* The name of the indent group, set as the package sets the legend of a bar. */
+.title {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-normal);
+  color: var(--fg-1);
+}
+
+.tools {
+  display: flex;
+  gap: 1px;
+}
