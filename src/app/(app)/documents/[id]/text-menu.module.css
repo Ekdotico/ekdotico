@@ -1,0 +1,66 @@
+/* The menus of the formatting toolbar (./text-menu.tsx): a button with a face and a chevron, and the panel it opens.
+   Drawn from the design package's tokens; the toggle's own box, ground and focus ring are the package's. */
+.holder {
+  position: relative;
+}
+
+/* The face and the chevron side by side in the toggle's box, which grows to hold them. */
+.tool {
+  grid-auto-flow: column;
+  justify-content: center;
+  gap: calc(2px * var(--scale));
+  padding-inline: calc(6px * var(--scale)) calc(4px * var(--scale));
+}
+
+/* Every face stands in the same 18px square as the icons of the marks. */
+.face {
+  display: grid;
+  place-items: center;
+  min-inline-size: calc(18px * var(--scale));
+  block-size: calc(18px * var(--scale));
+}
+
+.tool > svg:last-child {
+  opacity: 0.7;
+}
+
+/* Under the button, or above it where there is room. Its end edge lines up with the button's; where that would pass the
+   row's start, its start edge does (`data-align`, measured in ./text-menu.tsx). */
+.panel {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + var(--sp-2));
+  inset-inline-end: 0;
+  display: grid;
+  gap: var(--sp-3);
+  inline-size: min(calc(15rem * var(--scale)), 90vw);
+  padding: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-2);
+  white-space: normal;
+  animation: panel-in var(--dur-base) var(--ease-soft) both;
+}
+
+.panel[data-side='above'] {
+  inset-block: auto calc(100% + var(--sp-2));
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .panel {
+    border-color: CanvasText;
+  }
+}

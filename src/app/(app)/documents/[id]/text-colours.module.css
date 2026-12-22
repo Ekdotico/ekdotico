@@ -1,0 +1,184 @@
+/* The two colour menus of the formatting toolbar (./text-colours.tsx; the /4 adoption, slice B2): the face of each
+   menu's button and the swatches in its panel. Every colour here is one of the design package's tokens, by the name
+   the document stores: the ink of a text tone is `--fg-mark-<name>`, a wash is `--hl-mark-<name>` and yellow is
+   `--hl-mark`. Nothing is a colour of its own. The panel's surface and its place are the menu's (./text-menu.tsx). */
+
+/* ── The face: a glyph over a bar in the chosen colour ─────────────────────────────────────────────────────────── */
+
+.face {
+  display: grid;
+  grid-template-rows: 1fr calc(3px * var(--scale));
+  justify-items: center;
+  align-items: end;
+  row-gap: calc(1px * var(--scale));
+  inline-size: calc(18px * var(--scale));
+  block-size: calc(18px * var(--scale));
+}
+
+.face svg {
+  inline-size: calc(15px * var(--scale));
+  block-size: calc(15px * var(--scale));
+}
+
+/* The bar is the chosen colour under the glyph; where there is none to show (no wash) the glyph has the square to
+   itself. A selection of several is a broken bar, so that the mix is a shape and not a hue. */
+.bar {
+  inline-size: calc(14px * var(--scale));
+  block-size: calc(3px * var(--scale));
+  border-radius: 1px;
+  background: var(--_ink, var(--fg-1));
+  box-shadow: var(--shadow-swatch-ring);
+}
+
+.face[data-bare] {
+  grid-template-rows: 1fr;
+  align-items: center;
+}
+
+.face[data-bare] .bar {
+  display: none;
+}
+
+.bar[data-mixed] {
+  background: repeating-linear-gradient(
+    to right,
+    var(--fg-1) 0 calc(3px * var(--scale)),
+    transparent calc(3px * var(--scale)) calc(5px * var(--scale))
+  );
+  box-shadow: none;
+}
+
+/* ── The tones, by name ────────────────────────────────────────────────────────────────────────────────────────── */
+
+:is(.bar, .dot)[data-tone='red'] {
+  --_ink: var(--fg-mark-red);
+}
+:is(.bar, .dot)[data-tone='orange'] {
+  --_ink: var(--fg-mark-orange);
+}
+:is(.bar, .dot)[data-tone='green'] {
+  --_ink: var(--fg-mark-green);
+}
+:is(.bar, .dot)[data-tone='blue'] {
+  --_ink: var(--fg-mark-blue);
+}
+:is(.bar, .dot)[data-tone='purple'] {
+  --_ink: var(--fg-mark-purple);
+}
+:is(.bar, .dot)[data-tone='grey'] {
+  --_ink: var(--fg-mark-grey);
+}
+
+:is(.bar, .dot)[data-wash='yellow'] {
+  --_ink: var(--hl-mark);
+}
+:is(.bar, .dot)[data-wash='green'] {
+  --_ink: var(--hl-mark-green);
+}
+:is(.bar, .dot)[data-wash='blue'] {
+  --_ink: var(--hl-mark-blue);
+}
+:is(.bar, .dot)[data-wash='pink'] {
+  --_ink: var(--hl-mark-pink);
+}
+:is(.bar, .dot)[data-wash='orange'] {
+  --_ink: var(--hl-mark-orange);
+}
+
+/* ── The panel's groups ────────────────────────────────────────────────────────────────────────────────────────── */
+
+.group {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.groupName {
+  margin: 0;
+  color: var(--fg-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-normal);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A swatch is the design package's toggle button (./text-colours.tsx): its size, wash, bar, hover, ring and boundary
+   in forced colours are the package's, and nothing of them is drawn here. What is here is the dot, and the row that
+   forced colours make of it. */
+
+/* The dot is the colour itself; its edge is the control boundary, so that the palest wash still has a shape. */
+.dot {
+  display: block;
+  inline-size: calc(18px * var(--scale));
+  block-size: calc(18px * var(--scale));
+  border-radius: 50%;
+  background: var(--_ink, var(--fg-1));
+  box-shadow: inset 0 0 0 1px var(--rule-control);
+}
+
+.dot svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+/* "No highlight" is the way back, drawn as the crossed circle and not as a colour. */
+.dot[data-none] {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The name is what a screen reader hears, and the tooltip says it to the eye. */
+.name {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Forced colours keep one text colour and one highlight, the system's, so a swatch has no colour to show and a
+   dot would be an empty circle. Each swatch is then a row that says its name in words; the chosen one's heavier
+   boundary and bar are the package's toggle's. */
+@media (forced-colors: active) {
+  .swatches {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .swatch {
+    grid-auto-flow: column;
+    justify-content: start;
+    gap: var(--sp-2);
+    padding-inline: var(--sp-3);
+  }
+
+  .dot:not([data-none]) {
+    display: none;
+  }
+
+  .name {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+    color: ButtonText;
+  }
+
+  .bar:not([data-mixed]) {
+    display: none;
+  }
+}

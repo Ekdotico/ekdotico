@@ -619,6 +619,25 @@
   background-color: var(--collab-10-soft);
 }
 
+/* Words under another person's selection are drawn in the ordinary text colour, whatever their own: a wash light enough
+   to see cannot also keep every colour of the text readable (the owner's answer v4d10-selection-way, 10 December 2026),
+   and a link or a highlight under it fails likewise. The design package measures the text's ink over the wash
+   (--fg-1 over --collab-N-soft). The selection's span stands inside the marks, so its own colour is the one drawn. */
+:is(
+  .selection1,
+  .selection2,
+  .selection3,
+  .selection4,
+  .selection5,
+  .selection6,
+  .selection7,
+  .selection8,
+  .selection9,
+  .selection10
+) {
+  color: var(--fg-1);
+}
+
 /* In forced colours the browser drops every background, so another person's selection, which is a wash and
    nothing else, would not show at all (WCAG 1.4.11). It is drawn as the system's selection, as the design
    package draws its own (appearance.css). The label above the caret still names whose it is. */

@@ -3899,7 +3899,7 @@ describe('the attributes and marks of the /4 adoption (rows v4-table-lines, v4-t
   });
 });
 
-describe('no control of this release sets them (row v4-rollout-two-releases), as far as a test can say', () => {
+describe('only the controls of the slices that have them set these (row v4-rollout-two-releases), as far as a test can say', () => {
   // The languages have their controls from slice A10 (./inspector.tsx), and are tested below.
   const ADDING = ['textAlign', 'textTone', 'textFont', 'textSize'];
   const made = () =>
@@ -3960,11 +3960,23 @@ describe('no control of this release sets them (row v4-rollout-two-releases), as
   it('no file of the application names a layout, a tone or a language outside the schema, and none writes one', () => {
     const NAMES =
       /\b(textAlign|lineSpacing|spaceAfter|firstLine|textTone|textFont|textSize|TonedHighlight)\b/;
-    const SCHEMA = ['extensions.tsx', 'text-style.ts'].map((file) => join(DOCUMENT, file));
+    // Slice B2 (./text-colours.ts) sets the text's tone and the highlight's, and is the one file that does.
+    const COLOURS = join(DOCUMENT, 'text-colours.ts');
+    // The schema, and the files of the layout menus (slice B1: ./text-layout.ts holds their commands, which are tested
+    // in tests/unit/text-layout.test.ts, and ./text-layout-menus.tsx their panels).
+    const SCHEMA = ['extensions.tsx', 'text-style.ts', 'text-layout.ts', 'text-layout-menus.tsx'].map(
+      (file) => join(DOCUMENT, file),
+    );
     const naming = sources().filter((file) => NAMES.test(readFileSync(file, 'utf8')));
-    expect(naming.sort()).toEqual(SCHEMA.sort());
+    expect(naming.sort()).toEqual([...SCHEMA, COLOURS].sort());
+    // A block's `lang` is written by slice A10 alone, which the tests below hold to.
     const NAMED = /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|textTone|textFont|textSize|tone)\b/;
-    expect(writes(NAMED)).toEqual([]);
+    const found = writes(NAMED);
+    expect(found.filter((write) => write.file !== COLOURS)).toEqual([]);
+    // What ./text-colours.ts is let write is the tone of the text and of the highlight: a line of it that writes any
+    // other setting is found, though the file is the one that may name a tone.
+    const OTHERS = /\b(textAlign|lineSpacing|spaceAfter|indent|firstLine|lang|textFont|textSize)\b/;
+    expect(found.filter((write) => write.file === COLOURS && OTHERS.test(write.text))).toEqual([]);
   });
 });
 

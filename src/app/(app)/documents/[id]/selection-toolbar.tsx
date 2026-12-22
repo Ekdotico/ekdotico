@@ -25,10 +25,10 @@ import {
 import { shortcutAria } from '@ekdotico/domico/a11y';
 import {
   BallpenIcon,
+  CaseSensitiveIcon,
   EllipsisIcon,
   BoldIcon,
   CodeIcon,
-  HighlighterIcon,
   ItalicIcon,
   LinkIcon,
   StrikethroughIcon,
@@ -42,16 +42,27 @@ import styles from './editor.module.css';
 import { Editable } from './extensions.tsx';
 import { EDIT_LINK, type SHORTCUTS } from './shortcuts.ts';
 import { SCROLL_THRESHOLD } from './status-room.ts';
+import {
+  HIGHLIGHT_LABEL,
+  HighlightMenuFace,
+  HighlightPanel,
+  TEXT_COLOUR_LABEL,
+  TextColourMenuFace,
+  TextColourPanel,
+} from './text-colours.tsx';
+import { textColoursAt } from './text-colours.ts';
+import { TEXT_LAYOUT_MENUS } from './text-layout-menus.tsx';
+import { TextMenu, useTextMenus, type TextMenuEntry } from './text-menu.tsx';
 
-// The nine marks of FR-ED-02, by their name in the schema: the name of the
+// The marks of FR-ED-02 that a button turns on and off, by their name in the schema: the name of the
 // control, its icon, and the chord ./shortcuts.ts gives it, which the compiler
-// holds to that list. A mark with no chord is shown none.
+// holds to that list. A mark with no chord is shown none. The ninth, the highlight, is a menu of colours
+// (./text-colours.tsx), which takes the place the toggle had.
 const MARKS = {
   bold: { label: 'Bold', Icon: BoldIcon, chord: 'Mod-b' },
   italic: { label: 'Italic', Icon: ItalicIcon, chord: 'Mod-i' },
   underline: { label: 'Underline', Icon: UnderlineIcon, chord: 'Mod-u' },
   strike: { label: 'Strikethrough', Icon: StrikethroughIcon, chord: 'Mod-Shift-s' },
-  highlight: { label: 'Highlight', Icon: HighlighterIcon, chord: null },
   code: { label: 'Inline code', Icon: CodeIcon, chord: 'Mod-`' },
   superscript: { label: 'Superscript', Icon: SuperscriptIcon, chord: null },
   subscript: { label: 'Subscript', Icon: SubscriptIcon, chord: null },
@@ -71,6 +82,28 @@ const keysOf = (chord: string) => ({
   key: chord.slice(chord.lastIndexOf('-') + 1),
   shift: chord.includes('Shift-'),
 });
+
+/**
+ * The five menus, in the order of /4's row: Font and size, Highlight, Text colour, Alignment, Paragraph spacing and
+ * indent. They stand in one category, "Text", after Emphasis and before More (the owner's answer v4b-menu-order).
+ */
+const TEXT_MENUS: readonly TextMenuEntry[] = [
+  TEXT_LAYOUT_MENUS.font,
+  { name: 'highlight', label: HIGHLIGHT_LABEL, Face: HighlightMenuFace, Panel: HighlightPanel },
+  { name: 'colour', label: TEXT_COLOUR_LABEL, Face: TextColourMenuFace, Panel: TextColourPanel },
+  TEXT_LAYOUT_MENUS.align,
+  TEXT_LAYOUT_MENUS.paragraph,
+];
+
+/** The menus of the row, with their one-open-at-a-time state, which goes with the row when it is taken away. */
+function TextMenus({ editor, holder }: { editor: Editor; holder: React.RefObject<HTMLElement | null> }) {
+  const menu = useTextMenus(holder);
+  return TEXT_MENUS.map(({ name, label, Face, Panel }) => (
+    <TextMenu key={name} name={name} label={label} face={<Face editor={editor} />} {...menu(name)}>
+      <Panel editor={editor} />
+    </TextMenu>
+  ));
+}
 
 const ADDRESS_ID = 'link-address';
 const ADDRESS_HINT = 'An address that begins with https://, http://, or mailto:';
@@ -174,6 +207,7 @@ export function SelectionToolbar({
       const { from, to, empty } = current.state.selection;
       // A mark is of text: not of a block selected whole, and not of code.
       const marks = current.isEditable && !empty && current.can().toggleMark('bold');
+      const colours = textColoursAt(current);
       return {
         from,
         to,
@@ -184,6 +218,11 @@ export function SelectionToolbar({
           !current.isActive('tableCaption') &&
           !(current.state.selection instanceof CellSelection),
         active: MARK_NAMES.filter((name) => current.isActive(name)),
+        // The highlight and the text colour are menus (TEXT_MENUS), not marks of this list; the category that holds
+        // them says whether the words have either. A face, a size or a layout does not light it: that would read the
+        // selection once more at each key (`textLayoutAt`: 6.9 ms over a whole document of 2,000 paragraphs, against
+        // 0.24 ms for the colours), where each menu's own face says it once the category is open.
+        coloured: colours.tone !== null || colours.highlight !== null,
       };
     },
   });
@@ -318,6 +357,7 @@ export function SelectionToolbar({
         <div
           ref={rowRef}
           className={place?.below ? `${styles.toolbar} ${styles.toolbarBelow}` : styles.toolbar}
+          data-below={place?.below ? '' : undefined}
           style={place ? { top: place.top, left: place.left } : { visibility: 'hidden' }}
           onFocus={() => setInRow(true)}
           onBlur={(event) => {
@@ -347,7 +387,13 @@ export function SelectionToolbar({
                   </>
                 ),
               },
-              { tool: tool('highlight') },
+              {
+                label: 'Text',
+                icon: <CaseSensitiveIcon />,
+                // Text with a colour or a highlight, or a mix of them, is a thing that is on in this category.
+                on: selection.coloured,
+                tools: <TextMenus editor={editor} holder={rowRef} />,
+              },
               {
                 label: 'More',
                 icon: <EllipsisIcon />,

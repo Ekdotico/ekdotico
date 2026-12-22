@@ -465,9 +465,10 @@ test('every block and every mark, the controls inside each block, and the toolba
   await expect(toolbar(page)).toHaveCount(0);
   await doc.getByText('Last paragraph.').click({ clickCount: 3 });
   await expect(toolbar(page)).toBeVisible();
-  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Highlight', 'Inline code', 'Superscript'];
-  names.push('Subscript', 'Link');
-  await expect(toolbar(page).getByRole('button')).toHaveCount(9);
+  const names = ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Font and size', 'Highlight', 'Text colour'];
+  names.push('Alignment', 'Paragraph spacing and indent', 'Inline code');
+  names.push('Superscript', 'Subscript', 'Link');
+  await expect(toolbar(page).getByRole('button')).toHaveCount(13);
   for (const [index, name] of names.entries()) {
     await expect(toolbar(page).getByRole('button').nth(index)).toHaveAccessibleName(name);
   }
@@ -553,7 +554,10 @@ test('the toolbar on the selection opens when the selecting ends: at the release
   const box = (await words.boundingBox())!;
   const y = box.y + box.height / 2;
 
-  // Hidden while the button is held, however far the selection has gone.
+  // Hidden while the button is held, however far the selection has gone. The press waits out the click window first:
+  // typed quickly, the line above can end within it of the click that began it, and the press may then count as the
+  // next click of a double or triple click (without the wait the drag sometimes selected nothing).
+  await page.waitForTimeout(CLICK_WINDOW);
   await page.mouse.move(box.x + 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, y, { steps: 5 });
@@ -658,12 +662,16 @@ const EVERY_TOOL = [
   'Italic',
   'Underline',
   'Strikethrough',
+  'Font and size',
   'Highlight',
+  'Text colour',
+  'Alignment',
+  'Paragraph spacing and indent',
   'Inline code',
   'Superscript',
 ];
 EVERY_TOOL.push('Subscript', 'Link');
-const CATEGORIES = ['Emphasis', 'Highlight', 'More', 'Link'];
+const CATEGORIES = ['Emphasis', 'Text', 'More', 'Link'];
 
 const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true });
 
@@ -788,6 +796,14 @@ test('the toolbar shows every tool from 760px and categories under it, and a win
       await expectNoSidewaysScroll(page);
       await tool(page, 'Back').click();
       await expect(text(page)).toBeFocused();
+      // The category of the five menus: the way back and five buttons stand in the width, down to 320px.
+      await tool(page, 'Text').click();
+      const menus = ['Back', 'Font and size', 'Highlight', 'Text colour', 'Alignment'];
+      await rowShows(page, [...menus, 'Paragraph spacing and indent'], `Text at ${width}`);
+      await expect.poll(() => overhang(page), `Text at ${width}`).toBeLessThanOrEqual(0.5);
+      await expectNoSidewaysScroll(page);
+      await tool(page, 'Back').click();
+      await expect(text(page)).toBeFocused();
     }
   }
   await expect(toolbar(page).getByRole('group', { name: 'More' })).toHaveCount(1);
@@ -879,6 +895,7 @@ test('in a narrow window a category is entered and left by keyboard and by point
   await pick(page, 10, 12);
   await page.keyboard.press('Alt+F10');
   await expect(tool(page, 'Emphasis')).toBeFocused();
+  // Text, and then More.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(tool(page, 'More')).toBeFocused();
@@ -890,7 +907,7 @@ test('in a narrow window a category is entered and left by keyboard and by point
   await expect(text(page)).toBeFocused();
 });
 
-test('the toolbar is placed again when a category widens it, so that it does not pass the edge of the text', async ({
+test('the toolbar is placed again when its width grows, so that it does not pass the edge of the text', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 700, height: 800 });
@@ -913,9 +930,23 @@ test('the toolbar is placed again when a category widens it, so that it does not
   await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
   const width = () => toolbar(page).evaluate((row) => row.getBoundingClientRect().width);
   const closed = await width();
-  await tool(page, 'Emphasis').click();
-  // Wider than it was, or this test would hold nothing.
-  await expect.poll(width).toBeGreaterThan(closed);
+  // The closed row, with its five categories, is now the widest state of the package's row, so no category opened
+  // widens it: each is held to the edge, opened and closed, and none may be wider than the closed row.
+  for (const category of ['Emphasis', 'Text', 'More']) {
+    await tool(page, category).click();
+    await expect(tool(page, 'Back')).toBeVisible();
+    await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
+    await tool(page, 'Back').click();
+    await expect(tool(page, category)).toBeVisible();
+    await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
+  }
+  expect(await width()).toBeLessThanOrEqual(closed + 0.5);
+  // A row that does grow, as when a slice adds a tool or a category: widened here by hand, by 120px, and watched.
+  await toolbar(page).evaluate((row, by) => {
+    row.style.minWidth = `${row.getBoundingClientRect().width + by}px`;
+  }, 120);
+  // Wider than it was, or this case would hold nothing.
+  await expect.poll(width).toBeGreaterThan(closed + 100);
   await expect.poll(() => overhang(page)).toBeLessThanOrEqual(0.5);
 });
 
