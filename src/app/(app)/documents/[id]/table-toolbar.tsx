@@ -519,7 +519,8 @@ export const TableToolbar = memo(function TableToolbar({
         size="small"
         icon={TABLE_ICONS[name]}
         label={label}
-        disabled={!table?.allowed?.[index]}
+        // Unavailable and not disabled: it stays in the row for the arrow keys, drawn faded.
+        unavailable={!table?.allowed?.[index]}
         onMouseDown={keep}
         onClick={() => runTableAction(editor, name)}
       />
@@ -531,7 +532,7 @@ export const TableToolbar = memo(function TableToolbar({
       size="small"
       icon={TABLE_ICONS[name]}
       label={BORDER_ACTIONS.find(([key]) => key === name)![1]}
-      disabled={!table?.allowed}
+      unavailable={!table?.allowed}
       onMouseDown={keep}
       onClick={() => runTableAction(editor, name)}
     />
@@ -575,9 +576,12 @@ export const TableToolbar = memo(function TableToolbar({
             <ToggleButton
               label={t.headerRow}
               pressed={bar.headerRow}
-              disabled={!bar.allowed?.[headerIndex]}
+              // The toggle's own way to say unavailable: it stays in the row, drawn faded, and presses nothing.
+              aria-disabled={!bar.allowed?.[headerIndex] || undefined}
               onMouseDown={keep}
-              onClick={() => runTableAction(editor, 'toggleHeaderRow')}
+              onClick={() => {
+                if (bar.allowed?.[headerIndex]) runTableAction(editor, 'toggleHeaderRow');
+              }}
             >
               <PanelTopIcon />
             </ToggleButton>
@@ -641,7 +645,7 @@ export const TableToolbar = memo(function TableToolbar({
           <Button
             variant="quiet"
             size="small"
-            disabled={!bar.allowed}
+            unavailable={!bar.allowed}
             aria-haspopup="dialog"
             onMouseDown={keep}
             onClick={() => setSizing((count) => count + 1)}

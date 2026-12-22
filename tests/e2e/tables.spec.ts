@@ -286,9 +286,15 @@ test('the toolbar stands over the table that holds the cursor, and each of its c
   // The states the design package keys on: the current table, and an empty caption it shows only there.
   await expect(doc.locator('[data-table-current]')).toHaveCount(1);
   await expect(doc.locator('figcaption[data-caption-empty]')).toHaveCount(1);
-  // A choice of one cell, no more: merge and split are off.
-  await expect(tool(page, 'Merge cells')).toBeDisabled();
-  await expect(tool(page, 'Split cell')).toBeDisabled();
+  // A choice of one cell, no more: merge and split are off. They are the package's "unavailable": they stay in the
+  // row for the arrow keys (`aria-disabled`, not `disabled`) and press nothing.
+  for (const name of ['Merge cells', 'Split cell']) {
+    await expect(tool(page, name)).toHaveAttribute('aria-disabled', 'true');
+    await expect(tool(page, name)).not.toHaveAttribute('disabled', '');
+  }
+  const rowsBefore = await doc.locator('tr').count();
+  await tool(page, 'Merge cells').click({ force: true });
+  await expect(doc.locator('tr')).toHaveCount(rowsBefore);
 
   // Rows and columns.
   await tool(page, 'Add row above').click();

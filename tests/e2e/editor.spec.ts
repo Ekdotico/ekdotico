@@ -816,8 +816,12 @@ test('in a narrow window a category is entered and left by keyboard and by point
     .locator('.ekd-tooltip[data-open] .ekd-tooltip-content')
     .filter({ visible: true });
 
-  // More says its name on the button: the package has no picture for it.
-  await expect(tool(page, 'More')).toHaveText('More');
+  // More is the package's three dots, named by its label and drawn with no word.
+  await expect(tool(page, 'More')).toHaveText('');
+  // The same drawings as the Emphasis button's, which is a picture too: its picture and its mark of a category.
+  await expect(tool(page, 'More').locator('svg')).toHaveCount(
+    await tool(page, 'Emphasis').locator('svg').count(),
+  );
   await page.keyboard.press('Alt+F10');
   await expect(tool(page, 'Emphasis')).toBeFocused();
   await page.keyboard.press('Enter');

@@ -25,6 +25,7 @@ import {
 import { shortcutAria } from '@ekdotico/domico/a11y';
 import {
   BallpenIcon,
+  EllipsisIcon,
   BoldIcon,
   CodeIcon,
   HighlighterIcon,
@@ -270,14 +271,13 @@ export function SelectionToolbar({
   }, [shown, selection.from, selection.to, editor, surface, rowRef]);
 
   // Above the selection the row stands under "Choose an image" and the hint, so its tooltips open downwards and
-  // cover the selection, not them (live walk W-2).
+  // cover the selection, not them (live walk W-2). The row says it once, to every tool's tooltip.
   const side = place?.below ? 'top' : 'bottom';
   const tool = (name: MarkName) => {
     const { label, Icon, chord } = MARKS[name];
     const keys = chord ? keysOf(chord) : null;
     return (
       <Tooltip
-        placement={side}
         content={
           keys ? (
             <>
@@ -350,9 +350,7 @@ export function SelectionToolbar({
               { tool: tool('highlight') },
               {
                 label: 'More',
-                // The word and no picture: the package has no ellipsis, and its toggle holds "one icon or a
-                // short word".
-                icon: 'More',
+                icon: <EllipsisIcon />,
                 tools: (
                   <>
                     {tool('code')}
