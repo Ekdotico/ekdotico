@@ -1,0 +1,2902 @@
+{
+ "default/light": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.63
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.33
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.37
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.71
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.15
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.12
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 10.85
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 10.91
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 10.78
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 10.48
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 10.3
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.36
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.33
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.18
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.08
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.85
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.17
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.88
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.24
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.78
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.81
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.58
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.77
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.69
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(90 74 122)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.28
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.63
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.33
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.37
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.71
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.15
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.12
+  }
+ ],
+ "default/dark": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.63
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.33
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.37
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.71
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.15
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.12
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 10.85
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 10.91
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 10.78
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 10.48
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 10.3
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.36
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.33
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.18
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.08
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.85
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.17
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.88
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.24
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.78
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.81
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.58
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.77
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.69
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(90 74 122)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.28
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.63
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.33
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.37
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.71
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.15
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.12
+  }
+ ],
+ "parchment/light": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.63
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.33
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.37
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.71
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.15
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.12
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 10.85
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 10.91
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 10.78
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 10.48
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(42 42 40)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 10.3
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.36
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.33
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.18
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.08
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.85
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.17
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.88
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.24
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.78
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.81
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.58
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.77
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.69
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(90 74 122)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.28
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.63
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.33
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.37
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.71
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 7.15
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(250 247 239)",
+   "ratio": 6.12
+  }
+ ],
+ "parchment/dark": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 7.38
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 8.08
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 8.63
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 8.03
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 7.46
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 6.93
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(240 234 216)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 10.15
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(240 234 216)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 9.19
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(240 234 216)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 9.39
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(240 234 216)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 9.75
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(240 234 216)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 9.27
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.01
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.21
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.95
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.93
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.37
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.49
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.7
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 6.34
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.86
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 6.09
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.79
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.89
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.34
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.66
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.96
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.07
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.26
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.61
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 4.71
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 4.89
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.65
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(151 136 183)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 5.16
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 7.38
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 8.08
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 8.63
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 8.03
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 7.46
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(33 30 24)",
+   "ratio": 6.93
+  }
+ ],
+ "library/light": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.1
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.77
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.81
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.18
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.65
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.55
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(26 31 26)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 12.63
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(26 31 26)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 12.7
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(26 31 26)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 12.55
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(26 31 26)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 12.2
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(26 31 26)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 11.99
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.36
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.33
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.18
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.08
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.85
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.17
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.88
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.24
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.78
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.81
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.58
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.77
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.69
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(13 59 46)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 12.48
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.1
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.77
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.81
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.18
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.65
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.55
+  }
+ ],
+ "library/dark": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 7.84
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 8.58
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 9.17
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 8.53
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 7.93
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 7.37
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(232 235 227)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 10.12
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(232 235 227)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 9.17
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(232 235 227)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 9.36
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(232 235 227)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 9.73
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(232 235 227)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 9.25
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.01
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.21
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.95
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.93
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.37
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.49
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.7
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 6.34
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.86
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 6.09
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.79
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.89
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.34
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.66
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.96
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.07
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.26
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.61
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 4.71
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 4.89
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.65
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(106 181 146)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 7.26
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 7.84
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 8.58
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 9.17
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 8.53
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 7.93
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(20 26 22)",
+   "ratio": 7.37
+  }
+ ],
+ "mono/light": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.1
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.77
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.81
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.18
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.65
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.55
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(17 17 17)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 14.25
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(17 17 17)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 14.33
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(17 17 17)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 14.16
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(17 17 17)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 13.76
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(17 17 17)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 13.52
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.36
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.33
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.18
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.08
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.85
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.17
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.88
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.24
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.78
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.81
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.58
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.77
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.69
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(17 17 17)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 18.88
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.1
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.77
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.81
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.18
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 7.65
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 255 255)",
+   "ratio": 6.55
+  }
+ ],
+ "mono/dark": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 8.32
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 9.11
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 9.73
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 9.05
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 8.41
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 7.81
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(240 240 240)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 10.7
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(240 240 240)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 9.7
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(240 240 240)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 9.9
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(240 240 240)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 10.29
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(240 240 240)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 9.78
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.01
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.21
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.95
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.93
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.37
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.49
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.7
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 6.34
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.86
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 6.09
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.79
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.89
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.34
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.66
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.96
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.07
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.26
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.61
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 4.71
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 4.89
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.65
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(240 240 240)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 16.44
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 8.32
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 9.11
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 9.73
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 9.05
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 8.41
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(18 18 18)",
+   "ratio": 7.81
+  }
+ ],
+ "sepia/light": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.7
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.39
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.43
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.78
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 7.22
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.18
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(61 40 23)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 10.47
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(61 40 23)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 10.52
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(61 40 23)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 10.4
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(61 40 23)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 10.11
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(61 40 23)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 9.93
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.36
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.33
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.18
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.08
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.85
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.17
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.11
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.88
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.24
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.14
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 5.78
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 5.81
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 5.58
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(237 224 171)",
+   "ratio": 4.94
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(195 234 201)",
+   "ratio": 4.97
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(194 228 248)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(248 210 226)",
+   "ratio": 4.77
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(255 209 181)",
+   "ratio": 4.69
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(150 78 30)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 5.82
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(165 42 36)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.7
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(138 75 24)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.39
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(38 103 57)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.43
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(34 88 153)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.78
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(112 60 145)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 7.22
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(96 93 89)",
+   "behind": "rgb(251 248 242)",
+   "ratio": 6.18
+  }
+ ],
+ "sepia/dark": [
+  {
+   "what": "T-red-none",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 7.56
+  },
+  {
+   "what": "T-orange-none",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 8.28
+  },
+  {
+   "what": "T-green-none",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 8.85
+  },
+  {
+   "what": "T-blue-none",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 8.23
+  },
+  {
+   "what": "T-purple-none",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 7.65
+  },
+  {
+   "what": "T-grey-none",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 7.1
+  },
+  {
+   "what": "H-default-yellow",
+   "ink": "rgb(234 217 194)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 8.83
+  },
+  {
+   "what": "H-default-green",
+   "ink": "rgb(234 217 194)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 8
+  },
+  {
+   "what": "H-default-blue",
+   "ink": "rgb(234 217 194)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 8.17
+  },
+  {
+   "what": "H-default-pink",
+   "ink": "rgb(234 217 194)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 8.49
+  },
+  {
+   "what": "H-default-orange",
+   "ink": "rgb(234 217 194)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 8.07
+  },
+  {
+   "what": "H-red-yellow",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-red-green",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.91
+  },
+  {
+   "what": "H-red-blue",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.01
+  },
+  {
+   "what": "H-red-pink",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.21
+  },
+  {
+   "what": "H-red-orange",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.95
+  },
+  {
+   "what": "H-orange-yellow",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.93
+  },
+  {
+   "what": "H-orange-green",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.37
+  },
+  {
+   "what": "H-orange-blue",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.49
+  },
+  {
+   "what": "H-orange-pink",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.7
+  },
+  {
+   "what": "H-orange-orange",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.42
+  },
+  {
+   "what": "H-green-yellow",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 6.34
+  },
+  {
+   "what": "H-green-green",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.74
+  },
+  {
+   "what": "H-green-blue",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.86
+  },
+  {
+   "what": "H-green-pink",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 6.09
+  },
+  {
+   "what": "H-green-orange",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.79
+  },
+  {
+   "what": "H-blue-yellow",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.89
+  },
+  {
+   "what": "H-blue-green",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 5.34
+  },
+  {
+   "what": "H-blue-blue",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.45
+  },
+  {
+   "what": "H-blue-pink",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.66
+  },
+  {
+   "what": "H-blue-orange",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5.39
+  },
+  {
+   "what": "H-purple-yellow",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.48
+  },
+  {
+   "what": "H-purple-green",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.96
+  },
+  {
+   "what": "H-purple-blue",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 5.07
+  },
+  {
+   "what": "H-purple-pink",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 5.26
+  },
+  {
+   "what": "H-purple-orange",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 5
+  },
+  {
+   "what": "H-grey-yellow",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(62 53 16)",
+   "ratio": 5.09
+  },
+  {
+   "what": "H-grey-green",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(33 67 41)",
+   "ratio": 4.61
+  },
+  {
+   "what": "H-grey-blue",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(29 61 88)",
+   "ratio": 4.71
+  },
+  {
+   "what": "H-grey-pink",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(85 42 64)",
+   "ratio": 4.89
+  },
+  {
+   "what": "H-grey-orange",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(91 48 28)",
+   "ratio": 4.65
+  },
+  {
+   "what": "L-default-link",
+   "ink": "rgb(212 132 88)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 5.87
+  },
+  {
+   "what": "L-red-link",
+   "ink": "rgb(244 146 138)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 7.56
+  },
+  {
+   "what": "L-orange-link",
+   "ink": "rgb(235 166 109)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 8.28
+  },
+  {
+   "what": "L-green-link",
+   "ink": "rgb(130 203 146)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 8.85
+  },
+  {
+   "what": "L-blue-link",
+   "ink": "rgb(138 184 236)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 8.23
+  },
+  {
+   "what": "L-purple-link",
+   "ink": "rgb(201 157 228)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 7.65
+  },
+  {
+   "what": "L-grey-link",
+   "ink": "rgb(170 167 162)",
+   "behind": "rgb(36 26 20)",
+   "ratio": 7.1
+  }
+ ]
+}

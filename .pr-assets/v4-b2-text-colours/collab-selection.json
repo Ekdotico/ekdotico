@@ -1,0 +1,102 @@
+[
+ {
+  "theme": "default/light",
+  "spans": [
+   {
+    "ink": "lab(17.0058 -0.351653 1.31682)",
+    "behind": "lab(52.92 25.2844 22.9806 / 0.3)",
+    "ratio": 9.47
+   }
+  ]
+ },
+ {
+  "theme": "default/dark",
+  "spans": [
+   {
+    "ink": "lab(17.0058 -0.351653 1.31682)",
+    "behind": "lab(52.92 25.2844 22.9806 / 0.3)",
+    "ratio": 9.47
+   }
+  ]
+ },
+ {
+  "theme": "parchment/light",
+  "spans": [
+   {
+    "ink": "lab(17.0058 -0.351653 1.31682)",
+    "behind": "lab(52.92 25.2844 22.9806 / 0.3)",
+    "ratio": 9.47
+   }
+  ]
+ },
+ {
+  "theme": "parchment/dark",
+  "spans": [
+   {
+    "ink": "lab(92.8101 -0.148684 9.52126)",
+    "behind": "lab(59.9416 29.2151 48.6575 / 0.36)",
+    "ratio": 7.84
+   }
+  ]
+ },
+ {
+  "theme": "library/light",
+  "spans": [
+   {
+    "ink": "lab(11.0975 -3.36102 2.6077)",
+    "behind": "lab(52.92 25.2844 22.9806 / 0.3)",
+    "ratio": 11.63
+   }
+  ]
+ },
+ {
+  "theme": "library/dark",
+  "spans": [
+   {
+    "ink": "lab(92.6481 -2.0901 3.51951)",
+    "behind": "lab(59.9416 29.2151 48.6575 / 0.36)",
+    "ratio": 8.35
+   }
+  ]
+ },
+ {
+  "theme": "mono/light",
+  "spans": [
+   {
+    "ink": "lab(5.06352 0 0)",
+    "behind": "lab(52.92 25.2844 22.9806 / 0.3)",
+    "ratio": 13.12
+   }
+  ]
+ },
+ {
+  "theme": "mono/dark",
+  "spans": [
+   {
+    "ink": "lab(94.7962 0 0)",
+    "behind": "lab(59.9416 29.2151 48.6575 / 0.36)",
+    "ratio": 9.36
+   }
+  ]
+ },
+ {
+  "theme": "sepia/light",
+  "spans": [
+   {
+    "ink": "lab(18.415 8.46583 15.2537)",
+    "behind": "lab(52.92 25.2844 22.9806 / 0.3)",
+    "ratio": 9.2
+   }
+  ]
+ },
+ {
+  "theme": "sepia/dark",
+  "spans": [
+   {
+    "ink": "lab(87.6404 3.32531 13.5877)",
+    "behind": "lab(59.9416 29.2151 48.6575 / 0.3)",
+    "ratio": 7.68
+   }
+  ]
+ }
+]
