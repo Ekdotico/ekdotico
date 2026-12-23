@@ -163,10 +163,18 @@ export default defineConfig({
       testMatch: '**/languages.spec.ts',
       dependencies: ['colours'],
     },
-    // Find in WebKit, for a machine that has it (`playwright install webkit`) and asks (E2E_WEBKIT=1, with
-    // `--project=find-webkit --no-deps`). CI does not: the suite covers the other browsers of NFR-IC-05 later.
+    // Find and the Insert list in WebKit, for a machine that has it (`playwright install webkit`) and asks
+    // (E2E_WEBKIT=1, with `--project=find-webkit` or `--project=insert-webkit`, and `--no-deps`). CI does not: the
+    // suite covers the other browsers of NFR-IC-05 later.
     ...(process.env.E2E_WEBKIT
-      ? [{ name: 'find-webkit', use: { ...devices['Desktop Safari'] }, testMatch: '**/find.spec.ts' }]
+      ? [
+          { name: 'find-webkit', use: { ...devices['Desktop Safari'] }, testMatch: '**/find.spec.ts' },
+          {
+            name: 'insert-webkit',
+            use: { ...devices['Desktop Safari'] },
+            testMatch: '**/insert-button.spec.ts',
+          },
+        ]
       : []),
   ],
   webServer: [
