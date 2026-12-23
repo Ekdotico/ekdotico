@@ -7094,6 +7094,111 @@ test('a selection the editor has not read yet is kept when the text is drawn aga
     await expect(text(page)).not.toHaveAttribute('data-line-focus');
   });
 
+  // As a press in the text and select-all at once after it (CI run 51210109057): everything is chosen already, the
+  // press puts the browser's cursor in the text, and the key comes before the editor has read that.
+  await test.step('a key follows a press', async () => {
+    const premise = await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as {
+        editor: { commands: { selectAll(): boolean }; state: { selection: { empty: boolean } } };
+      };
+      editor.commands.selectAll();
+      await new Promise((done) => setTimeout(done, 100));
+      getSelection()!.collapse(element.querySelector('p')!.firstChild, 5);
+      const unread = [getSelection()!.isCollapsed, editor.state.selection.empty];
+      const mac = /Mac/.test(navigator.platform);
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'a',
+          code: 'KeyA',
+          keyCode: 65,
+          ctrlKey: !mac,
+          metaKey: mac,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      // Past the browser's own word of the press.
+      await new Promise((done) => setTimeout(done, 100));
+      return unread;
+    });
+    expect(premise).toEqual([true, false]);
+    expect(await page.evaluate(() => String(getSelection()).trim())).toBe('Some chosen words');
+    await expect(toolbar(page)).toBeVisible();
+  });
+
+  // It deletes where the press put the cursor, not what was chosen before it.
+  await test.step('Backspace follows a press', async () => {
+    await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as { editor: { commands: { selectAll(): boolean } } };
+      editor.commands.selectAll();
+      await new Promise((done) => setTimeout(done, 100));
+      getSelection()!.collapse(element.querySelector('p')!.firstChild, 5);
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Backspace',
+          code: 'Backspace',
+          keyCode: 8,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await new Promise((done) => setTimeout(done, 100));
+    });
+    // A made key deletes no letter by itself, so nothing may be gone.
+    await expect(text(page).locator('p').first()).toHaveText('Some chosen words');
+  });
+
+  await test.step('a command follows a press', async () => {
+    const premise = await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as {
+        editor: {
+          commands: { setTextSelection(at: { from: number; to: number }): boolean };
+          state: { selection: { empty: boolean } };
+        };
+      };
+      const words = { from: 'Some chosen '.length + 1, to: 'Some chosen words'.length + 1 };
+      editor.commands.setTextSelection(words);
+      await new Promise((done) => setTimeout(done, 100));
+      getSelection()!.collapse(element.querySelector('p')!.firstChild, 5);
+      const unread = [getSelection()!.isCollapsed, editor.state.selection.empty];
+      editor.commands.setTextSelection(words);
+      await new Promise((done) => setTimeout(done, 100));
+      return unread;
+    });
+    expect(premise).toEqual([true, false]);
+    await kept();
+  });
+
+  // The library's own timer of the focus, held until the selection has been made, as a busy machine holds it.
+  await test.step('the timer of the focus runs late', async () => {
+    const premise = await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as {
+        editor: {
+          commands: { setTextSelection(at: number): boolean };
+          state: { selection: { empty: boolean } };
+        };
+      };
+      const settled = () => new Promise((done) => setTimeout(done, 100));
+      editor.commands.setTextSelection('Some chosen words'.length + 1);
+      (element as HTMLElement).blur();
+      await settled();
+      const late: (() => void)[] = [];
+      const real = window.setTimeout;
+      window.setTimeout = ((run: () => void, after?: number, ...rest: unknown[]) =>
+        after === 20 ? late.push(run) : real(run, after, ...rest)) as typeof window.setTimeout;
+      (element as HTMLElement).focus();
+      window.setTimeout = real;
+      await settled();
+      const selection = getSelection()!;
+      for (let key = 0; key < 'words'.length; key += 1) selection.modify('extend', 'backward', 'character');
+      const unread = [String(selection), editor.state.selection.empty, late.length > 0];
+      for (const run of late) run();
+      return unread;
+    });
+    expect(premise).toEqual(['words', true, true]);
+    await kept();
+  });
+
   // The same document in a second tab, which is another writer to the first.
   const other = await page.context().newPage();
   await other.goto(page.url());
