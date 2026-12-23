@@ -406,6 +406,167 @@
   }
 }
 
+/* The preview of the block of the marked row in the block list (slash-palette.tsx, `slashPreview`): /4's faint
+   skeleton of the block, drawn where a choice would put it, in this person's view alone. It is a decoration: it
+   is hidden from a screen reader, takes no pointer, cannot be selected, and is not printed. The ground is
+   Domico's accent wash and the boundary its accent, dashed, so that the state has a shape and does not rest on
+   a tint (the visual ruleset's rule for a state), and the bones are the package's decoration ink. It has no
+   shadow and no transition: it appears, changes and goes at once, and under a request for less movement it
+   is not drawn at all (the script). */
+.preview {
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  overflow: hidden;
+  margin-block: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The block it stands in for steps back while the preview shows. */
+.previewReplaced {
+  opacity: 0.4;
+}
+
+.preview > span {
+  display: block;
+  border-radius: var(--radius-xs);
+  background: var(--fg-5);
+}
+
+.previewLine,
+.previewItem {
+  block-size: 0.6em;
+  inline-size: 92%;
+}
+
+.previewShort {
+  inline-size: 55%;
+}
+
+.previewIndent {
+  margin-inline-start: 1.25em;
+}
+
+.previewBar {
+  inline-size: 45%;
+}
+
+.previewH1 {
+  block-size: 1.4em;
+}
+
+.previewH2 {
+  block-size: 1.1em;
+}
+
+.previewH3 {
+  block-size: 0.85em;
+}
+
+/* A list item: a mark before the line, round for a bullet and square for a number. */
+.previewItem {
+  position: relative;
+  margin-inline-start: 1.25em;
+}
+
+.previewItem::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -1em;
+  inset-block-start: 0.1em;
+  inline-size: 0.4em;
+  block-size: 0.4em;
+  border-radius: 50%;
+  background: var(--fg-5);
+}
+
+.preview[data-block='numbered'] .previewItem::before {
+  border-radius: var(--radius-xs);
+  inline-size: 0.55em;
+}
+
+/* A quote: the lines set in behind the rule the quote draws. */
+.preview[data-block='quote'] {
+  padding-inline-start: var(--sp-7);
+  border-inline-start: 3px solid var(--accent);
+}
+
+/* A table: three by three cells. */
+.preview > .previewGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: none;
+}
+
+.previewGrid > span {
+  display: block;
+  block-size: 1.6em;
+  background: var(--fg-5);
+}
+
+.previewCode {
+  block-size: 3.2em;
+}
+
+.previewImage {
+  block-size: 7em;
+}
+
+/* A callout: a ruled box with a line of text in it. */
+.preview > .previewCallout {
+  block-size: 2.6em;
+  border: 1px solid var(--rule-control);
+  background:
+    linear-gradient(var(--fg-5), var(--fg-5)) var(--sp-3) center / 60% 0.6em no-repeat,
+    var(--bg-surface);
+}
+
+.previewNote {
+  block-size: 0.5em;
+  inline-size: 35%;
+}
+
+/* A divider and a page break are drawn as the document draws them: in the grid, a rule's own auto margins
+   would shrink it to nothing. */
+.preview > hr {
+  inline-size: 100%;
+  margin-inline: 0;
+}
+
+/* The room of the words "Page break" between the two dashed lines, with no words in it. */
+.previewWords {
+  display: block;
+  inline-size: 5em;
+}
+
+@media print {
+  .preview {
+    display: none;
+  }
+}
+
+/* The bones are decoration and forced colours repaint them as the ground: the boundary and the text colour
+   stay, and the bones take the colour of disabled text. */
+@media (forced-colors: active) {
+  .preview > span,
+  .previewItem::before,
+  .previewGrid > span {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+
+  .preview > .previewCallout {
+    background: linear-gradient(GrayText, GrayText) var(--sp-3) center / 60% 0.6em no-repeat;
+  }
+}
+
 /* Beside the pointer over a border of a table that can be dragged, and while one is dragged (./extensions.tsx,
    `bordersDragged`): /4's hint, in the colours of Domico's tooltip. The script places it; it takes no pointer and is
    hidden from a screen reader. */
