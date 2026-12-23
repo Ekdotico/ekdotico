@@ -42,9 +42,9 @@ export function lineFocusPlugin(): Plugin<boolean> {
       init: () => false,
       apply: (tr, on) => {
         const meta = tr.getMeta(lineFocusKey) as boolean | undefined;
-        if (meta !== undefined) return meta;
-        // A selection is not writing: full ink.
-        return on && tr.selection.empty;
+        // A selection is not writing: full ink, though the focus was asked for before the selection was read
+        // (./unread-selection.ts).
+        return (meta ?? on) && tr.selection.empty;
       },
     },
     props: {

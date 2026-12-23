@@ -7000,3 +7000,254 @@ test('the export’s live region is in its place before the first press and is n
     }),
   ).toBe(true);
 });
+
+// A key moves the browser's selection at once and the editor is told of it in a later task. Each case here extends the
+// selection as Shift+ArrowLeft does and, in the same task, draws the text again: no timing decides it. What was
+// chosen stays chosen, and its toolbar opens (src/app/(app)/documents/[id]/unread-selection.ts).
+test('a selection the editor has not read yet is kept when the text is drawn again', async ({ page }) => {
+  test.slow();
+  // What the server sends can be held back, and handed over at a moment of the test's.
+  await page.addInitScript(() => {
+    const held: { on: boolean; messages: { data: ArrayBuffer; run: () => void }[] } = {
+      on: false,
+      messages: [],
+    };
+    Object.assign(window, { held });
+    const add = WebSocket.prototype.addEventListener as (this: WebSocket, ...given: unknown[]) => void;
+    WebSocket.prototype.addEventListener = function (this: WebSocket, type: string, ...rest: unknown[]) {
+      const [listener, ...options] = rest as [(event: Event) => void, ...unknown[]];
+      const heard =
+        type === 'message'
+          ? (event: Event) => {
+              if (!held.on) return listener.call(this, event);
+              held.messages.push({
+                data: (event as MessageEvent<ArrayBuffer>).data,
+                run: () => listener.call(this, event),
+              });
+            }
+          : listener;
+      add.call(this, type, heard, ...options);
+    } as typeof WebSocket.prototype.addEventListener;
+  });
+  await enter(page);
+  await openNew(page);
+  await text(page).click();
+  await page.keyboard.type('Some chosen words');
+  await expect(status(page, 'In sync')).toBeVisible();
+
+  type Redraw = 'line focus' | 'a cursor of another' | 'a change of another';
+  /** Chooses the last word and draws the text again before the editor can have read the selection. */
+  const chooseThen = (what: Redraw) =>
+    text(page).evaluate(async (element, redraw) => {
+      const { editor } = element as unknown as {
+        editor: {
+          view: {
+            state: { tr: { setMeta(key: string, value: unknown): unknown } };
+            dispatch(tr: unknown): void;
+          };
+          state: { selection: { empty: boolean } };
+        };
+      };
+      const { held } = window as unknown as { held: { on: boolean; messages: { run: () => void }[] } };
+      const { view } = editor;
+      // Full ink first, and the library's own timer of the focus is over.
+      view.dispatch(view.state.tr.setMeta('lineFocus$', false));
+      await new Promise((done) => setTimeout(done, 100));
+      const selection = getSelection()!;
+      selection.collapseToEnd();
+      await new Promise((done) => setTimeout(done, 100));
+      for (let key = 0; key < 'words'.length; key += 1) selection.modify('extend', 'backward', 'character');
+      // The premise: the browser has the selection, and the editor has not read it.
+      const premise = [String(selection), editor.state.selection.empty];
+      if (redraw === 'line focus') view.dispatch(view.state.tr.setMeta('lineFocus$', true));
+      else {
+        held.on = false;
+        for (const { run } of held.messages.splice(0)) run();
+        if (redraw === 'a cursor of another')
+          view.dispatch(view.state.tr.setMeta('yjs-cursor$', { awarenessUpdated: true }));
+      }
+      return premise;
+    }, what);
+  const kept = async () => {
+    await expect(toolbar(page)).toBeVisible();
+    expect(await page.evaluate(() => String(getSelection()))).toBe('words');
+    const chosen = await text(page).evaluate((element) => {
+      const { state } = (
+        element as unknown as {
+          editor: {
+            state: {
+              doc: { textBetween(from: number, to: number): string };
+              selection: { from: number; to: number };
+            };
+          };
+        }
+      ).editor;
+      return state.doc.textBetween(state.selection.from, state.selection.to);
+    });
+    expect(chosen).toBe('words');
+  };
+
+  await test.step('the focus on the line comes on', async () => {
+    expect(await chooseThen('line focus')).toEqual(['words', true]);
+    await kept();
+    // Nor does it stay on over a selection.
+    await expect(text(page)).not.toHaveAttribute('data-line-focus');
+  });
+
+  // As a press in the text and select-all at once after it (CI run 51210109057): everything is chosen already, the
+  // press puts the browser's cursor in the text, and the key comes before the editor has read that.
+  await test.step('a key follows a press', async () => {
+    const premise = await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as {
+        editor: { commands: { selectAll(): boolean }; state: { selection: { empty: boolean } } };
+      };
+      editor.commands.selectAll();
+      await new Promise((done) => setTimeout(done, 100));
+      getSelection()!.collapse(element.querySelector('p')!.firstChild, 5);
+      const unread = [getSelection()!.isCollapsed, editor.state.selection.empty];
+      const mac = /Mac/.test(navigator.platform);
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'a',
+          code: 'KeyA',
+          keyCode: 65,
+          ctrlKey: !mac,
+          metaKey: mac,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      // Past the browser's own word of the press.
+      await new Promise((done) => setTimeout(done, 100));
+      return unread;
+    });
+    expect(premise).toEqual([true, false]);
+    expect(await page.evaluate(() => String(getSelection()).trim())).toBe('Some chosen words');
+    await expect(toolbar(page)).toBeVisible();
+  });
+
+  // It deletes where the press put the cursor, not what was chosen before it.
+  await test.step('Backspace follows a press', async () => {
+    await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as { editor: { commands: { selectAll(): boolean } } };
+      editor.commands.selectAll();
+      await new Promise((done) => setTimeout(done, 100));
+      getSelection()!.collapse(element.querySelector('p')!.firstChild, 5);
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Backspace',
+          code: 'Backspace',
+          keyCode: 8,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await new Promise((done) => setTimeout(done, 100));
+    });
+    // A made key deletes no letter by itself, so nothing may be gone.
+    await expect(text(page).locator('p').first()).toHaveText('Some chosen words');
+  });
+
+  await test.step('a command follows a press', async () => {
+    const premise = await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as {
+        editor: {
+          commands: { setTextSelection(at: { from: number; to: number }): boolean };
+          state: { selection: { empty: boolean } };
+        };
+      };
+      const words = { from: 'Some chosen '.length + 1, to: 'Some chosen words'.length + 1 };
+      editor.commands.setTextSelection(words);
+      await new Promise((done) => setTimeout(done, 100));
+      getSelection()!.collapse(element.querySelector('p')!.firstChild, 5);
+      const unread = [getSelection()!.isCollapsed, editor.state.selection.empty];
+      editor.commands.setTextSelection(words);
+      await new Promise((done) => setTimeout(done, 100));
+      return unread;
+    });
+    expect(premise).toEqual([true, false]);
+    await kept();
+  });
+
+  // The library's own timer of the focus, held until the selection has been made, as a busy machine holds it.
+  await test.step('the timer of the focus runs late', async () => {
+    const premise = await text(page).evaluate(async (element) => {
+      const { editor } = element as unknown as {
+        editor: {
+          commands: { setTextSelection(at: number): boolean };
+          state: { selection: { empty: boolean } };
+        };
+      };
+      const settled = () => new Promise((done) => setTimeout(done, 100));
+      editor.commands.setTextSelection('Some chosen words'.length + 1);
+      (element as HTMLElement).blur();
+      await settled();
+      const late: (() => void)[] = [];
+      const real = window.setTimeout;
+      window.setTimeout = ((run: () => void, after?: number, ...rest: unknown[]) =>
+        after === 20 ? late.push(run) : real(run, after, ...rest)) as typeof window.setTimeout;
+      (element as HTMLElement).focus();
+      window.setTimeout = real;
+      await settled();
+      const selection = getSelection()!;
+      for (let key = 0; key < 'words'.length; key += 1) selection.modify('extend', 'backward', 'character');
+      const unread = [String(selection), editor.state.selection.empty, late.length > 0];
+      for (const run of late) run();
+      return unread;
+    });
+    expect(premise).toEqual(['words', true, true]);
+    await kept();
+  });
+
+  // The same document in a second tab, which is another writer to the first.
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(status(other, 'In sync')).toBeVisible();
+  const hold = () =>
+    page.evaluate(() => Object.assign((window as unknown as { held: object }).held, { on: true }));
+  const act = (what: 'move' | 'write') =>
+    text(other).evaluate((element, does) => {
+      const { commands } = (
+        element as unknown as {
+          editor: {
+            commands: {
+              focus(at: number): boolean;
+              insertContentAt(at: number, words: string): boolean;
+            };
+          };
+        }
+      ).editor;
+      return does === 'move' ? commands.focus(4) : commands.insertContentAt(1, 'Zebra ');
+    }, what);
+  const heldBack = () =>
+    page.evaluate(() =>
+      (window as unknown as { held: { messages: { data: ArrayBuffer }[] } }).held.messages.map(({ data }) =>
+        new TextDecoder().decode(data),
+      ),
+    );
+
+  await test.step('another person’s cursor arrives', async () => {
+    await page.bringToFront();
+    await text(page).focus();
+    await hold();
+    await other.bringToFront();
+    await act('move');
+    await expect.poll(async () => (await heldBack()).some((each) => each.includes('"cursor":{'))).toBe(true);
+    await page.bringToFront();
+    expect(await chooseThen('a cursor of another')).toEqual(['words', true]);
+    await kept();
+    await expect(text(page).locator('[data-name][aria-hidden="true"]')).toHaveCount(1);
+  });
+
+  await test.step('another person’s words arrive', async () => {
+    await hold();
+    await other.bringToFront();
+    await act('write');
+    await expect.poll(async () => (await heldBack()).some((each) => each.includes('Zebra'))).toBe(true);
+    await page.bringToFront();
+    expect(await chooseThen('a change of another')).toEqual(['words', true]);
+    await kept();
+    await expect(text(page).locator('p').first()).toHaveText('Zebra Some chosen words');
+  });
+  await expect(status(page, 'In sync')).toBeVisible();
+});

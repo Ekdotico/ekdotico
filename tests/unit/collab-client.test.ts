@@ -1275,3 +1275,41 @@ describe('the ending of a document remembers whether changes were unsent', () =>
     expect(connection.getState()).toMatchObject({ phase: 'ended', unsent: false, hadUnsent: false });
   });
 });
+
+// The editor reads what the person has just chosen before a change that arrives is drawn
+// (src/app/(app)/documents/[id]/unread-selection.ts).
+describe('what is told of an arrival', () => {
+  const arrived = () => {
+    const theirs = new Y.Doc();
+    theirs.getArray('test').push(['theirs']);
+    const update = Y.encodeStateAsUpdate(theirs);
+    return toFrame(SYNC, UPDATE, ...varint(update.length), ...update);
+  };
+
+  it('is told before the change is applied, and outside the change', async () => {
+    const { connection, socket } = await opened();
+    const seen: unknown[] = [];
+    const stop = connection.onArrival(() =>
+      seen.push([connection.document.getArray('test').toArray(), connection.document._transaction]),
+    );
+    socket.receive(arrived());
+    expect(seen).toEqual([[[], null]]);
+    expect(connection.document.getArray('test').toArray()).toEqual(['theirs']);
+    stop();
+    socket.receive(arrived());
+    expect(seen).toHaveLength(1);
+  });
+
+  it('loses nothing that arrived where the one told of it fails', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { connection, socket } = await opened();
+    connection.onArrival(() => {
+      throw new TypeError('the words of a document');
+    });
+    socket.receive(arrived());
+    expect(connection.document.getArray('test').toArray()).toEqual(['theirs']);
+    // The kind of the fault, and not its words.
+    expect(said.mock.calls).toEqual([['collab: a listener failed (TypeError)']]);
+    said.mockRestore();
+  });
+});

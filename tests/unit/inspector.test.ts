@@ -265,6 +265,9 @@ describe('focus on the line', () => {
     expect(lineFocusKey.getState(typing)).toBe(true);
     const selected = typing.apply(typing.tr.setSelection(TextSelection.create(typing.doc, 1, 4)));
     expect(lineFocusKey.getState(selected)).toBe(false);
+    // Asked for by a timer set before the selection was made, it does not come back on.
+    const late = selected.apply(selected.tr.setMeta(lineFocusKey, true));
+    expect(lineFocusKey.getState(late)).toBe(false);
     const back = typing.apply(typing.tr.setMeta(lineFocusKey, false));
     expect(lineFocusKey.getState(back)).toBe(false);
   });
