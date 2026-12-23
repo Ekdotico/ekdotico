@@ -62,6 +62,7 @@ import { StatusCounts, countItems } from './status-counts.tsx';
 import lineStyles from './status-line.module.css';
 import { useShortWindow } from './short-window.ts';
 import { WayBack } from './way-back.tsx';
+import { readSelection } from './unread-selection.ts';
 import { SCROLL_MARGIN, SCROLL_THRESHOLD } from './status-room.ts';
 
 // The fixed texts, word for word.
@@ -697,6 +698,14 @@ function OpenDocument({
   const keep = useCallback((made: TextEditor | null) => {
     editor.current = made;
   }, []);
+  // What the person has just chosen is read before what arrives is drawn (./unread-selection.ts).
+  useEffect(
+    () =>
+      connection.onArrival(() => {
+        if (editor.current && !editor.current.isDestroyed) readSelection(editor.current.view);
+      }),
+    [connection],
+  );
 
   if (state.phase === 'ended' && state.ending) {
     const { title, text, link, ...ended } = ENDED[state.ending];

@@ -108,6 +108,7 @@ import {
   oneOf,
 } from './text-style.ts';
 import { TextLayoutCommands } from './text-layout.ts';
+import { UnreadSelection } from './unread-selection.ts';
 import {
   TABLE_MOST,
   closeNested,
@@ -2711,6 +2712,7 @@ export function extensions(
         }).configure({ document, field: FRAGMENT_NAME }),
     // FR-ED-17: the cursors of the others need the binding above, so a browser that cannot edit has none (S14-1).
     ...(reads || !awareness ? [] : [Cursors.configure({ awareness })]),
+    ...(reads ? [] : [UnreadSelection]),
     Closed.configure({ noRoom }),
     Shortcuts,
     TabStop,

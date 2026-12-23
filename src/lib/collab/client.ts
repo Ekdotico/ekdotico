@@ -233,6 +233,7 @@ export class DocumentConnection {
   readonly document = new Y.Doc();
   private state: ConnectionState = { phase: 'opening', opened: false, unsent: false };
   private readonly listeners = new Set<() => void>();
+  private readonly arrivals = new Set<() => void>();
   // Both are made by `start`, and neither is used before it.
   private socket!: HocuspocusProviderWebsocket;
   private provider!: HocuspocusProvider;
@@ -320,6 +321,14 @@ export class DocumentConnection {
         if (applied !== null) this.answered(applied);
         // The server's first step: the library answers it, at once, with a second step.
         else if (syncKindOf(frame) === 'step1') this.left('step2');
+        for (const listener of this.arrivals) {
+          // What arrived is applied whatever a listener does: a change not applied would be missing from this tab.
+          try {
+            listener();
+          } catch (error) {
+            console.error(`collab: a listener failed (${error instanceof Error ? error.name : 'unknown'})`);
+          }
+        }
       },
       // FR-ED-40 (b): the server says that the role of this connection changed.
       onStateless: ({ payload }) => this.told(payload),
@@ -537,6 +546,12 @@ export class DocumentConnection {
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  };
+
+  /** Told each time a message of the server's has come, before it is applied to the document. */
+  onArrival = (listener: () => void): (() => void) => {
+    this.arrivals.add(listener);
+    return () => this.arrivals.delete(listener);
   };
 
   getState = (): ConnectionState => this.state;
