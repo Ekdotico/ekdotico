@@ -6954,10 +6954,8 @@ test('a phone 640px tall with its text at 200%: a lost connection and its return
   await expect(labelOf(page)).toHaveText('Not connected', { timeout: 20_000 });
   expect((await line.boundingBox())!.height).toBe(oneRow);
   await expect(heardOf(page)).toContainText('lost if this tab is closed', { timeout: 5000 });
-  // The package draws the words and adds the rest of the sentence after them, and a browser puts a space between
-  // the two, before the full stop.
   await expect(
-    status(page, /^Not connected ?\. The document is read-only.* lost if this tab is closed\.$/),
+    status(page, /^Not connected\. The document is read-only.* lost if this tab is closed\.$/),
   ).toBeVisible();
 });
 
