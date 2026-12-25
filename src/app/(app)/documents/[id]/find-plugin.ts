@@ -408,6 +408,35 @@ function rivals(was: PMNode, then: PMNode): boolean {
 }
 
 /**
+ * The most the cross-check of one stretch may cost, counted in pairs of short text blocks to compare. The reader waits
+ * while a change of another writer is applied; this is about 50 ms where every block is formatted (an M-series Mac).
+ */
+const RIVALS_MOST = 150_000;
+
+/** The sum of `weigh` over the text blocks of a node, itself included. */
+function overTextBlocks(node: PMNode, weigh: (block: PMNode) => number): number {
+  return node.isTextblock
+    ? weigh(node)
+    : node.children.reduce((sum, child) => sum + overTextBlocks(child, weigh), 0);
+}
+
+/**
+ * Whether the cross-check of a stretch would cost more than `RIVALS_MOST`: each old text block is compared with those
+ * of every new block but the one in its place, and counts once more for each further 64 characters of its own, which
+ * a comparison may have to read through. It is counted before anything is compared. `before` holds the old blocks of
+ * the stretch from `from`, and `free` the places in `after` of its new ones.
+ */
+function tooMuch(before: Fragment, from: number, after: Fragment, free: number[]): boolean {
+  const then = free.map((j) => overTextBlocks(after.child(j), () => 1));
+  const all = then.reduce((sum, count) => sum + count, 0);
+  const cost = then.reduce((sum, count, k) => {
+    const was = overTextBlocks(before.child(from + k), (block) => 1 + Math.floor(block.content.size / 64));
+    return sum + was * (all - count);
+  }, 0);
+  return cost > RIVALS_MOST;
+}
+
+/**
  * The parts of the children of one node, written to `out` in order: `before` and `after` are its content before and
  * after, and `oldAt` and `newAt` where that content starts in each text. A child with a twin (`twinsOf`) is one part
  * with no edit, wherever its twin stands. A stretch of children with none is one edit of the whole stretch, and
@@ -421,7 +450,8 @@ function rivals(was: PMNode, then: PMNode): boolean {
  * its place, and have no rival (`rivals`) among the others of the stretch. A block that does not puts its kind
  * astray, and a rival its kind too, and no block of a kind that is astray is paired. Otherwise one of them may be a
  * neighbour's, as where a paragraph is taken out, the next is changed and another is put in after it. A new block is
- * given to one stretch only, as unchanged blocks that changed places can leave one between the twins of two.
+ * given to one stretch only, as unchanged blocks that changed places can leave one between the twins of two. A stretch
+ * that would take too long to check this way (`tooMuch`) is not paired at all.
  */
 function partsIn(
   before: Fragment,
@@ -465,7 +495,7 @@ function partsIn(
     const hi = end < n ? twin[end]! : m;
     const free: number[] = [];
     for (let j = lo; j < hi; j++) if (!used[j]) free.push(j);
-    if (free.length !== end - i) {
+    if (free.length !== end - i || tooMuch(before, i, after, free)) {
       // Where the stretch lands: where the block before it now ends.
       const from = old[i]!;
       const landing = i > 0 ? now[twin[i - 1]! + 1]! : newAt;

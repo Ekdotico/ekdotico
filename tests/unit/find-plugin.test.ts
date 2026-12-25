@@ -361,6 +361,53 @@ describe('the matches', () => {
       expect(held(view)).toMatchObject({ current: 0, lost: false });
     });
 
+    // A quotation of `size` paragraphs, the first of them the one that is typed in.
+    const long = (first: string, size: number, other: string) =>
+      quote(p(t(first)), ...Array.from({ length: size - 1 }, (_, k) => p(t(`${other} ${k}`))));
+    // Two quotations changed together: each paragraph of one is compared with each of the other, both ways.
+    const both = (size: number) => {
+      const view = stand(doc(long('the cat sat', 250, 'first'), long('a cat ran', size, 'second')));
+      look(view, 'cat');
+      whole(view, doc(long('the cat sat.', 250, 'first'), long('a cat ran.', size, 'second')));
+      return view;
+    };
+
+    it('keeps the results of a stretch that takes no more comparisons than one change is given', () => {
+      // 2 × 250 × 300 = 150,000.
+      const view = both(300);
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toHaveLength(2);
+    });
+
+    it('drops the results of a stretch that would take more, and says so', () => {
+      // 2 × 250 × 301 = 150,500.
+      const view = both(301);
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
+    });
+
+    it('weighs a long block for its length, which a comparison may have to read through', () => {
+      // 200 paragraphs of 600 characters a side: 80,000 comparisons, and ten times that for their length.
+      const tail = (letter: string) => `${letter.repeat(600)}`;
+      const side = (first: string, letter: string) =>
+        quote(
+          p(t(`${first} ${tail(letter)}`)),
+          ...Array.from({ length: 199 }, (_, k) => p(t(`${k} ${tail(letter)}`))),
+        );
+      const view = stand(doc(side('the cat sat', 'a'), side('a cat ran', 'b')));
+      look(view, 'cat');
+      whole(view, doc(side('the cat sat.', 'a'), side('a cat ran.', 'b')));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+    });
+
+    it('counts the comparisons, not the size: one large block beside a short one is still paired', () => {
+      const view = stand(doc(long('the cat sat', 600, 'first'), p(t('a cat ran'))));
+      look(view, 'cat');
+      whole(view, doc(long('the cat sat.', 600, 'first'), p(t('a cat ran.'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toHaveLength(2);
+    });
+
     it('gives no new block to two stretches, where unchanged blocks changed places', () => {
       const [a, b] = [p(t('Alpha.')), p(t('Beta.'))];
       // Two changed blocks either side of the two that changed places.
