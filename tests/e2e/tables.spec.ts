@@ -64,17 +64,24 @@ async function withTable(page: Page) {
   await expect(text(page).locator('td')).toHaveCount(9);
 }
 
-/** The editor holds the cursor in the block, where the browser draws it (as editor.spec.ts waits for it). */
-function held(block: Locator) {
-  return block.evaluate((element) => {
-    const { editor } = element.closest('.ekd-editor') as unknown as {
-      editor: {
-        state: { selection: { head: number } };
-        view: { domAtPos(pos: number): { node: Node } };
+/**
+ * The editor holds the cursor in the block, where the browser draws it (as editor.spec.ts waits for it, and as
+ * there, a node that was drawn again before it could be looked at is found again).
+ */
+async function held(block: Locator) {
+  for (;;) {
+    const answer = await block.evaluate((element) => {
+      if (!element.isConnected) return null;
+      const { editor } = element.closest('.ekd-editor') as unknown as {
+        editor: {
+          state: { selection: { head: number } };
+          view: { domAtPos(pos: number): { node: Node } };
+        };
       };
-    };
-    return element.contains(editor.view.domAtPos(editor.state.selection.head).node);
-  });
+      return element.contains(editor.view.domAtPos(editor.state.selection.head).node);
+    });
+    if (answer !== null) return answer;
+  }
 }
 /** Moves along the toolbar by Right until the control has the focus (the row wraps at its end). */
 async function along(page: Page, control: Locator) {

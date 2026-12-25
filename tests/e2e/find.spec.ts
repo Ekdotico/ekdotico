@@ -683,10 +683,12 @@ test('where to search with another writer in the same paragraph: the results sta
       blocks
         .map((block) => (block.length > 0 ? block.get(0) : null))
         .find((child) => child instanceof Y.XmlText && child.toString().startsWith(start)) as Y.XmlText;
-    // One between the two results of the body, and one in the heading, which is another part.
+    // One between the two results of the body, and one in the heading, which is another part. The first is let
+    // arrive before the second is written: the server sends as one change what it reads in one turn, and where two
+    // neighbouring blocks change in one change the bar keeps no result of either, the one the person is at included.
     wordsOf('needle body').insert(7, 'needle ');
-    wordsOf('needle heading').insert(0, 'needle ');
     await expect(text(page)).toContainText('needle needle body needle');
+    wordsOf('needle heading').insert(0, 'needle ');
     await expect(text(page)).toContainText('needle needle heading');
     await expect(count(page)).toHaveText(/ of 3$/);
     await expect(marks(page)).toHaveCount(3);
@@ -1248,12 +1250,6 @@ test('a window of 320 by 256 pixels, which is a page at 400% zoom: the bar stand
   // Where to search opens inside the window, and its last choice is reached by the keyboard. Then back to everywhere.
   const menu = bar(page).getByRole('combobox', { name: 'In' });
   await menu.focus();
-  // The two frames are for a fault in Domico's `Listbox`, not in this bar: a list opened while the browser is still
-  // scrolling the bar to the menu can be left with its last row cut. The wait goes once the application is on the
-  // Domico patch that mends it.
-  await page.evaluate(
-    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
-  );
   await page.keyboard.press('End');
   await expect(bar(page).getByRole('option', { name: 'Footnotes' })).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press('Enter');

@@ -96,33 +96,41 @@ async function paste(page: Page, html: string) {
  *
  * So a test that moves the cursor waits for this, and not for a time, and
  * moves it again where the move was taken back.
+ *
+ * The editor draws a block again now and then, so the node the locator found
+ * may be out of the page by the time it is looked at. It is then found again,
+ * here: a throw ends an `expect.poll`, which does not ask a second time.
  */
-function held(block: Locator) {
-  return block.evaluate((element) => {
-    const { editor } = element.closest('.ekd-editor') as unknown as {
-      editor: {
-        state: { selection: { empty: boolean; anchor: number; head: number } };
-        view: {
-          dom: HTMLElement;
-          domAtPos(pos: number): { node: Node };
-          posAtDOM(node: Node, offset: number): number;
+async function held(block: Locator) {
+  for (;;) {
+    const answer = await block.evaluate((element) => {
+      if (!element.isConnected) return null;
+      const { editor } = element.closest('.ekd-editor') as unknown as {
+        editor: {
+          state: { selection: { empty: boolean; anchor: number; head: number } };
+          view: {
+            dom: HTMLElement;
+            domAtPos(pos: number): { node: Node };
+            posAtDOM(node: Node, offset: number): number;
+          };
         };
       };
-    };
-    const { selection } = editor.state;
-    const drawn = element.ownerDocument.getSelection()!;
-    const at = (node: Node | null, offset: number) =>
-      node && editor.view.dom.contains(node) ? editor.view.posAtDOM(node, offset) : -1;
-    return {
-      /** The editor holds the cursor in the block, and where the browser draws it: it has read the move. */
-      inside:
-        element.contains(editor.view.domAtPos(selection.head).node) &&
-        at(drawn.anchorNode, drawn.anchorOffset) === selection.anchor &&
-        at(drawn.focusNode, drawn.focusOffset) === selection.head,
-      /** It is a cursor, after the last of the block's text. */
-      atEnd: selection.empty && selection.head === editor.view.posAtDOM(element, element.childNodes.length),
-    };
-  });
+      const { selection } = editor.state;
+      const drawn = element.ownerDocument.getSelection()!;
+      const at = (node: Node | null, offset: number) =>
+        node && editor.view.dom.contains(node) ? editor.view.posAtDOM(node, offset) : -1;
+      return {
+        /** The editor holds the cursor in the block, and where the browser draws it: it has read the move. */
+        inside:
+          element.contains(editor.view.domAtPos(selection.head).node) &&
+          at(drawn.anchorNode, drawn.anchorOffset) === selection.anchor &&
+          at(drawn.focusNode, drawn.focusOffset) === selection.head,
+        /** It is a cursor, after the last of the block's text. */
+        atEnd: selection.empty && selection.head === editor.view.posAtDOM(element, element.childNodes.length),
+      };
+    });
+    if (answer) return answer;
+  }
 }
 
 /**
