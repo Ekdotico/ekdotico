@@ -15,6 +15,17 @@ export const FIND_WORDS = {
   wholeWords: 'Whole words',
   ignoreAccents: 'Ignore accents',
   regex: 'Regular expression',
+  /** The name of the menu of where to search, shown before it (/4's word). */
+  scope: 'In',
+  /** Its six choices, in the menu's order (/4's words; D1064). */
+  scopes: [
+    { value: 'all', label: 'Everywhere' },
+    { value: 'text', label: 'Body text' },
+    { value: 'headings', label: 'Headings' },
+    { value: 'tables', label: 'Tables' },
+    { value: 'captions', label: 'Captions' },
+    { value: 'footnotes', label: 'Footnotes' },
+  ],
   previous: 'Previous result',
   next: 'Next result',
   showReplace: 'Show replace',

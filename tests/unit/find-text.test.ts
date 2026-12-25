@@ -152,6 +152,45 @@ describe('plain text', () => {
     expect(d.resolve(inNote.from).parent.type.name).toBe('footnote');
   });
 
+  it('looks only in the part of the document that is chosen, and the five parts make up everywhere', () => {
+    const block = (type: string, ...content: Json[]): Json => ({ type, content });
+    const d = doc(
+      { type: 'heading', attrs: { level: 2 }, content: [t('needle heading')] },
+      p(t('needle paragraph')),
+      block('bulletList', block('listItem', p(t('needle item')))),
+      block('blockquote', p(t('needle quoted'))),
+      block('callout', p(t('needle callout'))),
+      block('codeBlock', t('needle code')),
+      block(
+        'tableBlock',
+        block(
+          'table',
+          block(
+            'tableRow',
+            block(
+              'tableHeader',
+              { type: 'heading', attrs: { level: 3 }, content: [t('needle celled')] },
+              p(t('needle head')),
+            ),
+            block('tableCell', block('bulletList', block('listItem', p(t('needle cell'))))),
+          ),
+        ),
+        block('tableCaption', t('needle caption')),
+      ),
+      block('footnotes', { type: 'footnote', attrs: { id: ID }, content: [t('needle note')] }),
+    );
+    d.check();
+    const at = (scope: FindOptions['scope']) =>
+      findMatches(d, opts('needle \\w+', { regex: true, scope })).matches.map((m) => m.text.slice(7));
+    expect(at('headings')).toEqual(['heading', 'celled']);
+    expect(at('text')).toEqual(['paragraph', 'item', 'quoted', 'callout', 'code']);
+    expect(at('tables')).toEqual(['head', 'cell']);
+    expect(at('captions')).toEqual(['caption']);
+    expect(at('footnotes')).toEqual(['note']);
+    const parts = (['headings', 'text', 'tables', 'captions', 'footnotes'] as const).flatMap(at);
+    expect([...parts].sort()).toEqual([...at('all')].sort());
+  });
+
   it('stops at the most it shows, and says so', () => {
     const d = doc(p(t('a '.repeat(MOST_MATCHES + 500))));
     const found = findMatches(d, opts('a'));

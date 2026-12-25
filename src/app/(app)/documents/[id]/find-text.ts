@@ -7,6 +7,9 @@
 // searched alone. So a replacement can never take a marker out, and a word is never found half on each side of one.
 // The caption of an image is an attribute and not text, and is not searched.
 //
+// A SCOPE narrows that to one part of the document (D1064, with /4's six choices): see `placeOf` for which block
+// is in which. Every block is in exactly one part, so the five parts together are everywhere.
+//
 // WHAT IT BOUNDS. A search stops at `MOST_MATCHES`, and a regular expression stops where it has used `STEP_BUDGET`
 // steps (./find-pattern.ts, which says why a step count and not a clock); the result says which.
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -23,9 +26,14 @@ import {
   type PatternFault,
   type Spent,
 } from './find-pattern.ts';
+import { ENTRY } from './footnotes.ts';
+
+/** Where to search. */
+export type FindScope = 'all' | 'text' | 'headings' | 'tables' | 'captions' | 'footnotes';
 
 export interface FindOptions {
   query: string;
+  scope: FindScope;
   caseSensitive: boolean;
   wholeWord: boolean;
   /** The query is a regular expression; a replacement may then use $1, $2 and $&. */
@@ -36,6 +44,7 @@ export interface FindOptions {
 
 export const NO_OPTIONS: FindOptions = {
   query: '',
+  scope: 'all',
   caseSensitive: false,
   wholeWord: false,
   regex: false,
@@ -185,6 +194,24 @@ export function runsOf(block: PMNode, pos: number): Run[] {
   return runs;
 }
 
+/**
+ * The part of the document that the text block at `pos` belongs to, as /4 sorts them: a heading is a heading even in
+ * a cell of a table; a table's caption is a caption and not the table; the text of a cell is the table; an entry at
+ * the foot is a footnote; and every other block (a paragraph, a list item, a quotation, a callout, code) is body text.
+ */
+function placeOf(doc: PMNode, pos: number, block: PMNode): Exclude<FindScope, 'all'> {
+  const { name } = block.type;
+  if (name === 'heading') return 'headings';
+  if (name === 'tableCaption') return 'captions';
+  if (name === ENTRY) return 'footnotes';
+  const $pos = doc.resolve(pos);
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const around = $pos.node(depth).type.name;
+    if (around === 'tableCell' || around === 'tableHeader') return 'tables';
+  }
+  return 'text';
+}
+
 /** The matches of `options` in `doc`. A query that is empty finds nothing. */
 export function findMatches(doc: PMNode, options: FindOptions): Found {
   if (!options.query) return NONE;
@@ -201,6 +228,7 @@ export function findMatches(doc: PMNode, options: FindOptions): Found {
   doc.descendants((block, pos) => {
     if (stopped) return false;
     if (!block.isTextblock) return true;
+    if (options.scope !== 'all' && placeOf(doc, pos, block) !== options.scope) return false;
     for (const run of runsOf(block, pos)) {
       const { text, from } = options.ignoreAccents ? plain(run.text) : { text: run.text, from: null };
       const ended = find(text, run.edges, budget, (s, e) => {

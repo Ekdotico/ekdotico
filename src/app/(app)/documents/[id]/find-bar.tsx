@@ -14,7 +14,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { createPortal, flushSync } from 'react-dom';
 import type { Editor } from '@tiptap/react';
 import { TextSelection } from '@tiptap/pm/state';
-import { Button, Checkbox, Kbd, ToggleButton, Tooltip } from '@ekdotico/domico/components';
+import { Button, Checkbox, Kbd, Listbox, ToggleButton, Tooltip } from '@ekdotico/domico/components';
 import { shortcutAria } from '@ekdotico/domico/a11y';
 import {
   CaseSensitiveIcon,
@@ -32,7 +32,7 @@ import type { Transaction } from '@tiptap/pm/state';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { FIND_SLOT } from './people-slot.ts';
 import { PATTERN_FAULT, FIND_WORDS } from './find-words.ts';
-import { MOST_MATCHES, NO_OPTIONS, type FindOptions } from './find-text.ts';
+import { MOST_MATCHES, NO_OPTIONS, type FindOptions, type FindScope } from './find-text.ts';
 import {
   closeFind,
   findKey,
@@ -550,6 +550,19 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
               onChange={() => change({ ignoreAccents: !options.ignoreAccents })}
             />
             {short ? replaceToggle : null}
+            <span className={styles.scope}>
+              {/* The menu has this name of its own; the word beside it is what a person sees, and a press on it goes there. */}
+              <label htmlFor={`${id}-scope`}>{FIND_WORDS.scope}</label>
+              <Listbox
+                id={`${id}-scope`}
+                label={FIND_WORDS.scope}
+                labelHidden
+                variant="compact"
+                value={options.scope}
+                options={FIND_WORDS.scopes}
+                onChange={(scope) => change({ scope: scope as FindScope })}
+              />
+            </span>
           </div>
         ) : null}
         {showReplace ? (
