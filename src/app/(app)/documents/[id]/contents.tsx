@@ -35,8 +35,11 @@ export const CONTENTS_TEXT = {
 
 const OPEN_KEY = 'ekd:contents';
 
-/** The desk the box needs left of the sheet, in rem: its least width and a space either side, as the inspector's. */
-const ROOM = 14;
+/**
+ * The desk the box needs left of the sheet, in rem: its least width of 12rem, as the inspector's, its padding and rule,
+ * and the space kept from the sheet (./contents.module.css).
+ */
+const ROOM = 15;
 
 const levelled = (level: number) => ({ '--_level': level - 1 }) as CSSProperties;
 
@@ -247,7 +250,11 @@ export function Contents({ editor }: { editor: Editor }) {
             className={styles.box}
             aria-label={TOC_TITLE}
             onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.defaultPrevented) editor.commands.focus();
+              if (event.key !== 'Escape' || event.defaultPrevented) return;
+              // A text that cannot be edited takes no focus from the editor's command (./find-bar.tsx does the same).
+              // The focus alone, without a scroll: the reader has no cursor to be taken back to.
+              if (editor.isEditable) editor.commands.focus();
+              else editor.view.dom.focus({ preventScroll: true });
             }}
           >
             <div className={panel.panel}>

@@ -24,7 +24,7 @@
   inset-block-start: calc(var(--topbar-h) + var(--sp-7));
   inset-inline-start: max(
     var(--sp-4),
-    min(var(--desk, 0px), 15rem + var(--_pad)) - var(--_hit) - var(--sp-2)
+    min(var(--desk, 0px) - var(--sp-4), 15rem + var(--_pad)) - var(--_hit) - var(--sp-2)
   );
 }
 
@@ -35,8 +35,8 @@
   inset-block: var(--topbar-h) var(--sp-9);
   inset-inline-start: 0;
   inline-size: 15rem;
-  /* Never wider than the desk, so that it never covers the sheet. */
-  max-inline-size: calc(var(--desk, 0px) - var(--_pad));
+  /* Never wider than the desk less a space, so that its edge keeps clear of the sheet, as on /4. */
+  max-inline-size: calc(var(--desk, 0px) - var(--_pad) - var(--sp-4));
   /* The heading stays at the head, and the list alone scrolls, so that no entry passes under the button. */
   display: flex;
   flex-direction: column;

@@ -265,6 +265,33 @@ test('the box lists the headings beside the sheet, marks the section, and a pres
   await expect(box(page)).toBeVisible();
 });
 
+test('the box keeps a space from the sheet, and gives way to the menu where it cannot', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: WIDE, height: 900 });
+  await enter(page);
+  await opened(page);
+  await write(page, FIVE);
+  // At 1600px the desk left of the sheet would hold the box only under its least width.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect(menuButton(page)).toBeVisible();
+  await expect(box(page)).toHaveCount(0);
+  for (const width of [1660, 1760]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(box(page)).toBeVisible();
+    // Polled: the desk is measured after the window has changed.
+    await expect
+      .poll(async () => {
+        const sheet = (await page.locator('[data-sheet]').boundingBox())!;
+        const drawn = (await box(page).boundingBox())!;
+        return sheet.x - (drawn.x + drawn.width);
+      })
+      .toBeGreaterThanOrEqual(16);
+    const drawn = (await box(page).boundingBox())!;
+    const button = (await hide(page).boundingBox())!;
+    expect(button.x + button.width).toBeLessThan(drawn.x + drawn.width);
+  }
+});
+
 test('with no room beside the sheet, the menu in the row holds the same list', async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: NARROW, height: 720 });
@@ -405,6 +432,12 @@ test('a person who may only read goes to a heading from the box and from the men
     await expect(text(theirs)).toHaveAttribute('aria-readonly', 'true');
     await expect(box(theirs).getByRole('link')).toHaveCount(5);
     await expect(current(theirs)).toHaveText('§1Aim');
+
+    // Escape in the box returns to the text, which a reader's editor cannot focus by its own command.
+    await entry(theirs, 'Aim').focus();
+    await theirs.keyboard.press('Escape');
+    await expect(text(theirs)).toBeFocused();
+    expect(await scrolled(theirs)).toBeLessThanOrEqual(2);
 
     await entry(theirs, 'Analysis').click();
     await clear(inText(theirs, 'Analysis'));
