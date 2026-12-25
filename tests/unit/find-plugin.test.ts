@@ -289,6 +289,45 @@ describe('the matches', () => {
         to: [quote(titled('3')), quote(under('1'))],
         current: 0,
       },
+      {
+        name: 'a heading turned into a paragraph in bold',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), p(t('The cat plan, part 1', 'bold'))],
+        current: 0,
+      },
+      {
+        name: 'a heading turned into a paragraph that is a link',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), p(t('The cat plan, part 1', 'link'))],
+        current: 0,
+      },
+      {
+        name: 'a heading turned into a paragraph with a line break at each end',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), p({ type: 'hardBreak' }, t('The cat plan, part 1'), { type: 'hardBreak' })],
+        current: 0,
+      },
+      {
+        // The breaks are most of the block: its words changed by more than a quarter, the block by less.
+        name: 'a block of line breaks that reads much as it did',
+        from: [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [t('the cat'), ...Array<Json>(6).fill({ type: 'hardBreak' })],
+          },
+          p(t('Dogs bark.')),
+        ],
+        to: [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [t('the cat!'), ...Array<Json>(6).fill({ type: 'hardBreak' })],
+          },
+          p(t('the cow'), ...Array<Json>(6).fill({ type: 'hardBreak' })),
+        ],
+        current: 0,
+      },
     ])('carries no result past $name', ({ from, to, current }) => {
       const view = stand(doc(p(t('Alpha.')), ...from, p(t('Omega.'))));
       look(view, 'cat');

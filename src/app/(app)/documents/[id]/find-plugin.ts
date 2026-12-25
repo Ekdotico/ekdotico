@@ -354,10 +354,28 @@ function twinsOf(before: Fragment, after: Fragment): Int32Array | null {
   return twin;
 }
 
-/** Whether no more than a quarter of the text block `was` is inside the one edit that makes its text that of `then`. */
-function changedLittle(was: PMNode, then: PMNode): boolean {
-  const edit = editBetween(was.content, then.content, 0, 0);
-  return !edit || (edit.a - edit.start) * 4 <= was.content.size;
+/** Whether no more than a quarter of `was` is inside the one edit that makes it `then`. */
+function changedLittle(was: Fragment, then: Fragment): boolean {
+  const edit = editBetween(was, then, 0, 0);
+  return !edit || (edit.a - edit.start) * 4 <= was.size;
+}
+
+/** `plain`'s answers: a large table is read cell against cell, so each block is made plain once. */
+const plainOf = new WeakMap<PMNode, Fragment>();
+
+/** What a text block reads as, with no marks: its `textContent`, to which a footnote marker and a line break add nothing. */
+function plain(node: PMNode): Fragment {
+  let read = plainOf.get(node);
+  if (!read) {
+    read = node.textContent ? Fragment.from(node.type.schema.text(node.textContent)) : Fragment.empty;
+    plainOf.set(node, read);
+  }
+  return read;
+}
+
+/** Whether a text block is one stretch of unmarked text, so that making it plain would change nothing. */
+function isPlain(node: PMNode): boolean {
+  return node.childCount === 1 && node.child(0).isText && !node.child(0).marks.length;
 }
 
 /**
@@ -366,19 +384,23 @@ function changedLittle(was: PMNode, then: PMNode): boolean {
  */
 function fits(was: PMNode, then: PMNode): boolean {
   if (!was.sameMarkup(then)) return false;
-  if (was.isTextblock) return changedLittle(was, then);
+  if (was.isTextblock) return changedLittle(was.content, then.content);
   return was.childCount === then.childCount && was.children.every((child, k) => fits(child, then.child(k)));
 }
 
 /**
  * Whether `then`, which does not stand in the place of `was`, could all the same be what became of it. It is judged
- * by the text alone, whatever either was turned into, wrapped in or taken out of. A block with no text has no result
- * to be carried anywhere.
+ * by what it says, whatever either was turned into, wrapped in or taken out of. A block with no text has no result
+ * to be carried anywhere. Text blocks are read with their marks and without them (`plain`): formatting must not hide
+ * a rival, and line breaks, which the plain text leaves out, must not make one of little weight.
  */
 function rivals(was: PMNode, then: PMNode): boolean {
   if (!was.textContent) return false;
-  if (was.isTextblock)
-    return then.isTextblock ? changedLittle(was, then) : then.children.some((child) => rivals(was, child));
+  if (was.isTextblock) {
+    if (!then.isTextblock) return then.children.some((child) => rivals(was, child));
+    if (changedLittle(was.content, then.content)) return true;
+    return !(isPlain(was) && isPlain(then)) && changedLittle(plain(was), plain(then));
+  }
   // Two of one kind with as many children go child by child: a row is not another row for one cell they share.
   if (was.type === then.type && was.childCount === then.childCount)
     return was.children.every((child, k) => !child.textContent || rivals(child, then.child(k)));
