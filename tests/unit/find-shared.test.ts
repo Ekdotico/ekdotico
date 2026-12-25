@@ -218,3 +218,38 @@ describe('Replace all, written to the shared document', () => {
     same(mine, theirs);
   });
 });
+
+describe('Replace all in one part of the document (D1064)', () => {
+  const content = [
+    { type: 'heading', attrs: { level: 2 }, content: [t('cat heading')] },
+    p(t('cat one cat')),
+  ];
+
+  it('writes only there, keeps what another writer types in the same paragraph, and is one undo', () => {
+    const [mine, theirs] = opened(content);
+    mine.look('cat', { scope: 'text' });
+    // Not yet received here: a word between the two results, and one in the heading.
+    theirs.write((tr) => tr.insertText('NEW ', 18));
+    expect(shown(theirs.doc)).toBe('cat heading | cat NEW one cat');
+    expect(mine.replaceAll('dog')).toEqual({ done: 2 });
+    exchange(mine, theirs);
+    expect(shown(mine.doc)).toBe('cat heading | dog NEW one dog');
+    same(mine, theirs);
+    mine.undo();
+    expect(shown(mine.doc)).toBe('cat heading | cat NEW one cat');
+    expect(undoManagerOf(mine).undoStack).toHaveLength(0);
+  });
+
+  it('counts again in that part alone after another writer has typed the word in and outside it', () => {
+    const [mine, theirs] = opened(content);
+    mine.look('cat', { scope: 'headings' });
+    theirs.write((tr) => tr.insertText('cat ', 18));
+    theirs.write((tr) => tr.insertText('cat ', 1));
+    exchange(mine, theirs);
+    expect(shown(mine.doc)).toBe('cat cat heading | cat cat one cat');
+    // No page draws here, so nothing has counted again since: the first press does, and writes nothing.
+    expect(mine.replaceAll('dog')).toEqual({ not: 'changed' });
+    expect(mine.replaceAll('dog')).toEqual({ done: 2 });
+    expect(shown(mine.doc)).toBe('dog dog heading | cat cat one cat');
+  });
+});
