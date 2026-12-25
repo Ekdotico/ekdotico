@@ -19,7 +19,13 @@ import { NO_OPTIONS, type FindOptions } from '../../src/app/(app)/documents/[id]
 import { findKeyOf } from '../../src/app/(app)/documents/[id]/shortcuts.ts';
 
 const schema = getSchema(extensions(new Y.Doc()));
-type Json = { type: string; content?: Json[]; text?: string; marks?: { type: string }[] };
+type Json = {
+  type: string;
+  attrs?: Record<string, number>;
+  content?: Json[];
+  text?: string;
+  marks?: { type: string }[];
+};
 const t = (text: string, ...marks: string[]): Json => ({
   type: 'text',
   text,
@@ -153,6 +159,280 @@ describe('the matches', () => {
       whole(view, doc(p(t('The end came!')), p(t('Between.')), p(t('The dog ran.'))));
       expect(held(view)).toMatchObject({ current: 0, lost: false });
       expect(places(view)).toEqual([1, 26]);
+    });
+  });
+
+  // The server sends as one change what it reads in one turn: two writers' keys, or one writer's in two blocks.
+  describe('neighbouring blocks changed in one change keep the results that were not touched', () => {
+    const heading = (words: string): Json => ({ type: 'heading', attrs: { level: 2 }, content: [t(words)] });
+    const item = (words: string): Json => ({ type: 'listItem', content: [p(t(words))] });
+    const list = (...items: Json[]): Json => ({ type: 'bulletList', content: items });
+    const atNow = (view: ReturnType<typeof stand>) =>
+      held(view).found.matches.map((m) => view.state.doc.textBetween(m.from, m.to));
+
+    it('keeps the current result under a heading typed in by the same change, and counts the part again', () => {
+      const view = stand(doc(heading('cat heading'), p(t('cat body cat'))));
+      look(view, 'cat', { scope: 'text' });
+      expect(held(view).current).toBe(0);
+      whole(view, doc(heading('cat cat heading'), p(t('cat cat body cat'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      recount(view);
+      expect(held(view)).toMatchObject({ current: 0, lost: false, stale: false });
+      expect(held(view).found.matches).toHaveLength(3);
+      // The heading is one place further on than it was, and the result the person is at has moved with its block.
+      expect(places(view)[0]).toBe(1 + 'cat cat heading'.length + 2);
+    });
+
+    it('keeps the current result in the second of two list items typed in by the same change', () => {
+      const view = stand(doc(list(item('one cat sat'), item('two cat ran'))));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+      whole(view, doc(list(item('one cat sat.'), item('so two cat ran'))));
+      expect(held(view)).toMatchObject({ current: 1, lost: false });
+      expect(atNow(view)).toEqual(['cat', 'cat']);
+    });
+
+    it('keeps the current result where the neighbouring block was written over by the same change', () => {
+      const view = stand(doc(heading('cat heading'), p(t('the cat body is long'))));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+      whole(view, doc(heading('Methods'), p(t('the cat body is long!'))));
+      // The heading's own result is gone with its words; the one the person is at is untouched.
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(atNow(view)).toEqual(['cat']);
+    });
+
+    it('loses the current result, and says so, where its own word was changed or removed', () => {
+      for (const body of ['cXat body and more', ' body and more']) {
+        const view = stand(doc(heading('cat heading'), p(t('cat body and more'))));
+        look(view, 'cat');
+        view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+        whole(view, doc(heading('cat heading.'), p(t(body))));
+        expect(held(view)).toMatchObject({ current: -1, lost: true });
+        // The heading's result, which nobody touched, stays.
+        expect(atNow(view)).toEqual(['cat']);
+        expect(replaceOne(view, 'dog')).toEqual({ not: 'lost' });
+      }
+    });
+
+    const part = (n: string) => `The cat plan, part ${n}, is ready.`;
+
+    // The first is gone, the second has a letter more, and a third stands after it: as many blocks as before, and the
+    // first looks like an edit of what stands where it did. The third is unlike the two, or like them.
+    const takenOut = ['Far away.', part('3')];
+
+    it('carries no result to a neighbour where one paragraph is taken out and another put in after the next', () => {
+      for (const third of takenOut) {
+        const view = stand(doc(p(t(part('1'))), p(t(part('2')))));
+        look(view, 'cat');
+        expect(held(view).current).toBe(0);
+        whole(view, doc(p(t(part('2a'))), p(t(third))));
+        expect(held(view), third).toMatchObject({ current: -1, lost: true });
+        expect(places(view)).toEqual([]);
+      }
+    });
+
+    it('carries no result to a neighbouring list item where one is taken out and another put in', () => {
+      for (const third of takenOut) {
+        const view = stand(doc(list(item(part('1')), item(part('2')))));
+        look(view, 'cat');
+        expect(held(view).current).toBe(0);
+        whole(view, doc(list(item(part('2a')), item(third))));
+        expect(held(view), third).toMatchObject({ current: -1, lost: true });
+        expect(places(view)).toEqual([]);
+      }
+    });
+
+    it('looks inside a list item: one that was written over within leaves no item of its list paired', () => {
+      const view = stand(doc(list(item(part('1')), item('Dogs bark at night.'))));
+      look(view, 'cat');
+      // The first is taken out, the second is written into something like it, and an unlike one is put in after.
+      whole(view, doc(list(item(part('2')), item('Far away.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
+    });
+
+    const titled = (n: string) => heading(`The cat plan, part ${n}`);
+    const under = (n: string) => p(t(`The cat plan, part ${n}`));
+    const quote = (...content: Json[]): Json => ({ type: 'blockquote', content });
+
+    // The person's words are still there, in a block of another kind, and a block like the old one stands in its
+    // place: the order alone would leave the result on that one.
+    it.each([
+      {
+        name: 'a heading turned into a paragraph',
+        from: [titled('1'), under('2')],
+        to: [titled('3'), under('1')],
+        current: 0,
+      },
+      {
+        name: 'the second of two like headings, where unchanged blocks cross',
+        from: [titled('1'), titled('1'), under('2'), p(t('sat dog'))],
+        to: [titled('1, again'), titled('1'), titled('2'), p(t('sat')), p(t('dog'))],
+        current: 1,
+      },
+      {
+        name: 'a heading turned into a list item',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), list(item('The cat plan, part 1'))],
+        current: 0,
+      },
+      {
+        name: 'a quotation taken out of its marks',
+        from: [quote(under('1')), p(t('Dogs bark.'))],
+        to: [quote(under('3')), under('1')],
+        current: 0,
+      },
+      {
+        name: 'a heading turned into a paragraph inside a quotation',
+        from: [quote(titled('1')), quote(under('2'))],
+        to: [quote(titled('3')), quote(under('1'))],
+        current: 0,
+      },
+      {
+        name: 'a heading turned into a paragraph in bold',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), p(t('The cat plan, part 1', 'bold'))],
+        current: 0,
+      },
+      {
+        name: 'a heading turned into a paragraph that is a link',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), p(t('The cat plan, part 1', 'link'))],
+        current: 0,
+      },
+      {
+        name: 'a heading turned into a paragraph with a line break at each end',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), p({ type: 'hardBreak' }, t('The cat plan, part 1'), { type: 'hardBreak' })],
+        current: 0,
+      },
+      {
+        // The breaks are most of the block: its words changed by more than a quarter, the block by less.
+        name: 'a block of line breaks that reads much as it did',
+        from: [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [t('the cat'), ...Array<Json>(6).fill({ type: 'hardBreak' })],
+          },
+          p(t('Dogs bark.')),
+        ],
+        to: [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [t('the cat!'), ...Array<Json>(6).fill({ type: 'hardBreak' })],
+          },
+          p(t('the cow'), ...Array<Json>(6).fill({ type: 'hardBreak' })),
+        ],
+        current: 0,
+      },
+    ])('carries no result past $name', ({ from, to, current }) => {
+      const view = stand(doc(p(t('Alpha.')), ...from, p(t('Omega.'))));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current }));
+      whole(view, doc(p(t('Alpha.')), ...to, p(t('Omega.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(replaceOne(view, 'DOG')).toEqual({ not: 'lost' });
+    });
+
+    it('keeps the results of two table rows typed in by the same change, though one cell of theirs is alike', () => {
+      const row = (...words: string[]): Json => ({
+        type: 'tableRow',
+        content: words.map((w) => ({ type: 'tableCell', content: [p(t(w))] })),
+      });
+      const grid = (...rows: Json[]): Json => ({
+        type: 'tableBlock',
+        content: [{ type: 'table', content: rows }, { type: 'tableCaption' }],
+      });
+      const view = stand(doc(grid(row('one cat sat', 'yes'), row('two cat ran', 'yes'))));
+      look(view, 'cat');
+      whole(view, doc(grid(row('one cat sat.', 'yes'), row('so two cat ran', 'yes'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toHaveLength(2);
+    });
+
+    it('keeps the result beside an empty paragraph typed into by the same change', () => {
+      // An empty block would pass as any other, and has no result of its own to carry anywhere.
+      const view = stand(doc(p(), p(t('the cat sat'))));
+      look(view, 'cat');
+      whole(view, doc(p(t('Now.')), p(t('the cat sat!'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+    });
+
+    // A quotation of `size` paragraphs, the first of them the one that is typed in.
+    const long = (first: string, size: number, other: string) =>
+      quote(p(t(first)), ...Array.from({ length: size - 1 }, (_, k) => p(t(`${other} ${k}`))));
+    // Two quotations changed together: each paragraph of one is compared with each of the other, both ways.
+    const both = (size: number) => {
+      const view = stand(doc(long('the cat sat', 250, 'first'), long('a cat ran', size, 'second')));
+      look(view, 'cat');
+      whole(view, doc(long('the cat sat.', 250, 'first'), long('a cat ran.', size, 'second')));
+      return view;
+    };
+
+    it('keeps the results of a stretch that takes no more comparisons than one change is given', () => {
+      // 2 × 250 × 300 = 150,000.
+      const view = both(300);
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toHaveLength(2);
+    });
+
+    it('drops the results of a stretch that would take more, and says so', () => {
+      // 2 × 250 × 301 = 150,500.
+      const view = both(301);
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
+    });
+
+    it('weighs a long block for its length, which a comparison may have to read through', () => {
+      // 200 paragraphs of 600 characters a side: 80,000 comparisons, and ten times that for their length.
+      const tail = (letter: string) => `${letter.repeat(600)}`;
+      const side = (first: string, letter: string) =>
+        quote(
+          p(t(`${first} ${tail(letter)}`)),
+          ...Array.from({ length: 199 }, (_, k) => p(t(`${k} ${tail(letter)}`))),
+        );
+      const view = stand(doc(side('the cat sat', 'a'), side('a cat ran', 'b')));
+      look(view, 'cat');
+      whole(view, doc(side('the cat sat.', 'a'), side('a cat ran.', 'b')));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+    });
+
+    it('counts the comparisons, not the size: one large block beside a short one is still paired', () => {
+      const view = stand(doc(long('the cat sat', 600, 'first'), p(t('a cat ran'))));
+      look(view, 'cat');
+      whole(view, doc(long('the cat sat.', 600, 'first'), p(t('a cat ran.'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toHaveLength(2);
+    });
+
+    it('gives no new block to two stretches, where unchanged blocks changed places', () => {
+      const [a, b] = [p(t('Alpha.')), p(t('Beta.'))];
+      // Two changed blocks either side of the two that changed places.
+      const view = stand(doc(p(t(part('1'))), p(t(part('2'))), a, b, p(t(part('3'))), p(t(part('4')))));
+      look(view, 'cat');
+      whole(view, doc(b, p(t(part('5'))), p(t(part('6'))), a));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
+    });
+
+    it('gives no new block to two stretches of one block each', () => {
+      const [a, b] = [p(t('Alpha.')), p(t('Beta.'))];
+      const view = stand(doc(p(t(part('1'))), a, b, p(t(part('2')))));
+      look(view, 'cat');
+      whole(view, doc(b, p(t(part('3'))), a));
+      // One new block with the word: one result, and not two on the same letters.
+      expect(places(view)).toHaveLength(1);
+    });
+
+    it('keeps nothing where both blocks are written over by others', () => {
+      const view = stand(doc(p(t('The end came.')), p(t('The dog ran.')), p(t('Far.'))));
+      look(view, 'The');
+      whole(view, doc(p(t('The fox hid away.')), p(t('The owl flew off.')), p(t('Far.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
     });
   });
 

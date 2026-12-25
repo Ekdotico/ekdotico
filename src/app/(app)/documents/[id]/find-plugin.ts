@@ -354,15 +354,104 @@ function twinsOf(before: Fragment, after: Fragment): Int32Array | null {
   return twin;
 }
 
+/** Whether no more than a quarter of `was` is inside the one edit that makes it `then`. */
+function changedLittle(was: Fragment, then: Fragment): boolean {
+  const edit = editBetween(was, then, 0, 0);
+  return !edit || (edit.a - edit.start) * 4 <= was.size;
+}
+
+/** `plain`'s answers: a large table is read cell against cell, so each block is made plain once. */
+const plainOf = new WeakMap<PMNode, Fragment>();
+
+/** What a text block reads as, with no marks: its `textContent`, to which a footnote marker and a line break add nothing. */
+function plain(node: PMNode): Fragment {
+  let read = plainOf.get(node);
+  if (!read) {
+    read = node.textContent ? Fragment.from(node.type.schema.text(node.textContent)) : Fragment.empty;
+    plainOf.set(node, read);
+  }
+  return read;
+}
+
+/** Whether a text block is one stretch of unmarked text, so that making it plain would change nothing. */
+function isPlain(node: PMNode): boolean {
+  return node.childCount === 1 && node.child(0).isText && !node.child(0).marks.length;
+}
+
+/**
+ * Whether `then` can be read as `was` edited, at every depth: the same markup, as many children, and no text block of
+ * which more than a quarter was changed.
+ */
+function fits(was: PMNode, then: PMNode): boolean {
+  if (!was.sameMarkup(then)) return false;
+  if (was.isTextblock) return changedLittle(was.content, then.content);
+  return was.childCount === then.childCount && was.children.every((child, k) => fits(child, then.child(k)));
+}
+
+/**
+ * Whether `then`, which does not stand in the place of `was`, could all the same be what became of it. It is judged
+ * by what it says, whatever either was turned into, wrapped in or taken out of. A block with no text has no result
+ * to be carried anywhere. Text blocks are read with their marks and without them (`plain`): formatting must not hide
+ * a rival, and line breaks, which the plain text leaves out, must not make one of little weight.
+ */
+function rivals(was: PMNode, then: PMNode): boolean {
+  if (!was.textContent) return false;
+  if (was.isTextblock) {
+    if (!then.isTextblock) return then.children.some((child) => rivals(was, child));
+    if (changedLittle(was.content, then.content)) return true;
+    return !(isPlain(was) && isPlain(then)) && changedLittle(plain(was), plain(then));
+  }
+  // Two of one kind with as many children go child by child: a row is not another row for one cell they share.
+  if (was.type === then.type && was.childCount === then.childCount)
+    return was.children.every((child, k) => !child.textContent || rivals(child, then.child(k)));
+  return was.children.some((child) => rivals(child, then));
+}
+
+/**
+ * The most the cross-check of one stretch may cost, counted in pairs of short text blocks to compare. The reader waits
+ * while a change of another writer is applied; this is about 50 ms where every block is formatted (an M-series Mac).
+ */
+const RIVALS_MOST = 150_000;
+
+/** The sum of `weigh` over the text blocks of a node, itself included. */
+function overTextBlocks(node: PMNode, weigh: (block: PMNode) => number): number {
+  return node.isTextblock
+    ? weigh(node)
+    : node.children.reduce((sum, child) => sum + overTextBlocks(child, weigh), 0);
+}
+
+/**
+ * Whether the cross-check of a stretch would cost more than `RIVALS_MOST`: each old text block is compared with those
+ * of every new block but the one in its place, and counts once more for each further 64 characters of its own, which
+ * a comparison may have to read through. It is counted before anything is compared. `before` holds the old blocks of
+ * the stretch from `from`, and `free` the places in `after` of its new ones.
+ */
+function tooMuch(before: Fragment, from: number, after: Fragment, free: number[]): boolean {
+  const then = free.map((j) => overTextBlocks(after.child(j), () => 1));
+  const all = then.reduce((sum, count) => sum + count, 0);
+  const cost = then.reduce((sum, count, k) => {
+    const was = overTextBlocks(before.child(from + k), (block) => 1 + Math.floor(block.content.size / 64));
+    return sum + was * (all - count);
+  }, 0);
+  return cost > RIVALS_MOST;
+}
+
 /**
  * The parts of the children of one node, written to `out` in order: `before` and `after` are its content before and
  * after, and `oldAt` and `newAt` where that content starts in each text. A child with a twin (`twinsOf`) is one part
  * with no edit, wherever its twin stands. A stretch of children with none is one edit of the whole stretch, and
  * nothing in it is kept, so that a result is never carried to another paragraph because the two begin with the same
- * words, with these two exceptions, which are changes inside what is left of a place: where one child with no twin
- * lies between two with twins and one child without a twin lies between their twins, the two are a pair. A text
- * block is then an edit inside it if no more than a quarter of it changed, and another node (a table, a list, a
+ * words, with this exception, which is changes inside what is left of each place: where as many children without a
+ * twin lie between the twins of the blocks on either side, the two stretches are paired one for one, in order. A
+ * text block is then an edit inside it if no more than a quarter of it changed, and another node (a table, a list, a
  * quote) is paired child by child, so that a row taken out of a table is not read as a change inside the row left.
+ *
+ * Several blocks are paired only where the order is not all that says which is which: each must `fits` the block in
+ * its place, and have no rival (`rivals`) among the others of the stretch. A block that does not puts its kind
+ * astray, and a rival its kind too, and no block of a kind that is astray is paired. Otherwise one of them may be a
+ * neighbour's, as where a paragraph is taken out, the next is changed and another is put in after it. A new block is
+ * given to one stretch only, as unchanged blocks that changed places can leave one between the twins of two. A stretch
+ * that would take too long to check this way (`tooMuch`) is not paired at all.
  */
 function partsIn(
   before: Fragment,
@@ -401,41 +490,61 @@ function partsIn(
     }
     let end = i;
     while (end < n && twin[end]! < 0) end += 1;
-    const from = old[i]!;
-    const to = old[end]!;
     // The new blocks that have no twin between the twins of the blocks on either side of this stretch.
-    let free = -1;
-    if (end - i === 1) {
-      const lo = i > 0 ? twin[i - 1]! + 1 : 0;
-      const hi = end < n ? twin[end]! : m;
-      let count = 0;
-      for (let j = lo; j < hi; j++) {
-        if (!used[j]) {
-          free = j;
-          count += 1;
+    const lo = i > 0 ? twin[i - 1]! + 1 : 0;
+    const hi = end < n ? twin[end]! : m;
+    const free: number[] = [];
+    for (let j = lo; j < hi; j++) if (!used[j]) free.push(j);
+    if (free.length !== end - i || tooMuch(before, i, after, free)) {
+      // Where the stretch lands: where the block before it now ends.
+      const from = old[i]!;
+      const landing = i > 0 ? now[twin[i - 1]! + 1]! : newAt;
+      const edit = { start: from, a: old[end]!, b: landing };
+      out.push({ from, to: old[end]!, shift: landing - from, edit });
+      i = end;
+      continue;
+    }
+    // The kinds of block that are not paired here.
+    const astray = new Set<PMNode['type']>();
+    if (free.length > 1) {
+      const kinds = new Set(free.flatMap((j, k) => [before.child(i + k).type, after.child(j).type]));
+      free.forEach((j, k) => {
+        // Where every kind of the stretch is astray, there is nothing more to learn.
+        if (astray.size === kinds.size) return;
+        const was = before.child(i + k);
+        const then = after.child(j);
+        let contested = !fits(was, then);
+        for (const l of free) {
+          const other = after.child(l);
+          if (l === j || (astray.has(was.type) && astray.has(other.type)) || !rivals(was, other)) continue;
+          astray.add(other.type);
+          contested = true;
         }
-      }
-      if (count !== 1) free = -1;
+        if (contested) astray.add(was.type).add(then.type);
+      });
     }
-    const was = before.child(i);
-    const then = free >= 0 ? after.child(free) : null;
-    if (then && was.sameMarkup(then) && !was.isLeaf && !was.isTextblock) {
-      const shift = now[free]! - old[i]!;
-      out.push({ from, to: from + 1, shift, edit: null });
-      partsIn(was.content, then.content, from + 1, now[free]! + 1, out, false);
-      out.push({ from: to - 1, to, shift: now[free]! + then.nodeSize - to, edit: null });
-    } else {
-      // Where the stretch lands: at its pair, or where the block before it now ends.
-      const landing = then ? now[free]! : i > 0 ? now[twin[i - 1]! + 1]! : newAt;
-      const shift = landing - from;
-      let edit: Part['edit'] = { start: from, a: to, b: then ? landing + then.nodeSize : landing };
-      if (then && was.isTextblock && was.sameMarkup(then)) {
-        const within = editBetween(was.content, then.content, from + 1, now[free]! + 1);
-        if (within && (within.a - within.start) * 4 <= was.content.size) edit = within;
+    for (const j of free) {
+      const was = before.child(i);
+      const then = after.child(j);
+      used[j] = 1;
+      const from = old[i]!;
+      const to = old[i + 1]!;
+      const shift = now[j]! - from;
+      const paired = !astray.has(was.type) && was.sameMarkup(then);
+      if (paired && !was.isLeaf && !was.isTextblock) {
+        out.push({ from, to: from + 1, shift, edit: null });
+        partsIn(was.content, then.content, from + 1, now[j]! + 1, out, false);
+        out.push({ from: to - 1, to, shift: now[j]! + then.nodeSize - to, edit: null });
+      } else {
+        let edit: Part['edit'] = { start: from, a: to, b: now[j]! + then.nodeSize };
+        if (paired && was.isTextblock) {
+          const within = editBetween(was.content, then.content, from + 1, now[j]! + 1);
+          if (within && (within.a - within.start) * 4 <= was.content.size) edit = within;
+        }
+        out.push({ from, to, shift, edit });
       }
-      out.push({ from, to, shift, edit });
+      i += 1;
     }
-    i = end;
   }
   return true;
 }
