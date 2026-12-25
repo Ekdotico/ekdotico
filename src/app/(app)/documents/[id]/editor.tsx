@@ -40,6 +40,7 @@ import { readerLine } from './reader-line.ts';
 import { ReaderTip } from './reader-tip.tsx';
 import { TAB_HINT } from './shortcuts.ts';
 import { BLOCK_CONTROLS, Editable, SLASH_HINT, copyText, extensions } from './extensions.tsx';
+import { Contents } from './contents.tsx';
 import { FindBar } from './find-bar.tsx';
 import { Inspector } from './inspector.tsx';
 import { useLineFocus } from './line-focus.ts';
@@ -523,6 +524,9 @@ function Text({
             setsLanguage={setsLanguage}
           />
         ) : null}
+        {/* D1062: the contents box on the left, or its menu in the row under the title. After the inspector, as on
+            /4, for every role. */}
+        {editor ? <Contents editor={editor} /> : null}
       </div>
     </Editable.Provider>
   );

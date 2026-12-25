@@ -1,0 +1,169 @@
+/* The contents box (./contents.tsx; register D1062), the inspector's twin on the left, as /4 draws it: a panel between
+   the bars at the window's left edge, its button at the head of its column, level with the heading. Its panel and
+   heading are the inspector's (./inspector.module.css); the button and the menu are the design package's. Every colour
+   is one of its tokens; the literals are /4's measures. */
+
+/* The page's row under the title holds the menu only while there is one: the place for it takes no room of its own. */
+.slot {
+  display: contents;
+}
+
+/* What the box and its button are placed by (--desk, the room left of the sheet, is written here). */
+.side {
+  display: contents;
+  /* What the box's padding and rule add to its width (its inline size is the content's). */
+  --_pad: calc(2 * var(--sp-3) + 1px);
+  /* The button's side. */
+  --_hit: calc(40px * var(--scale));
+}
+
+/* At the head of the box's column, and in the same place while the box is folded, so that a second press finds it. */
+.toggle {
+  position: fixed;
+  z-index: 17;
+  inset-block-start: calc(var(--topbar-h) + var(--sp-7));
+  inset-inline-start: max(
+    var(--sp-4),
+    min(var(--desk, 0px), 15rem + var(--_pad)) - var(--_hit) - var(--sp-2)
+  );
+}
+
+.box {
+  position: fixed;
+  z-index: 16;
+  box-sizing: content-box;
+  inset-block: var(--topbar-h) var(--sp-9);
+  inset-inline-start: 0;
+  inline-size: 15rem;
+  /* Never wider than the desk, so that it never covers the sheet. */
+  max-inline-size: calc(var(--desk, 0px) - var(--_pad));
+  /* The heading stays at the head, and the list alone scrolls, so that no entry passes under the button. */
+  display: flex;
+  flex-direction: column;
+  /* The heading stands level with the button. */
+  padding: calc(var(--sp-7) + var(--sp-2)) var(--sp-3) var(--sp-4);
+  background: var(--bg-canvas);
+  border-inline-end: 1px solid var(--rule);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  color: var(--fg-1);
+}
+
+.box > div {
+  min-block-size: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* The heading's rule ends where the button begins. */
+.box h2 {
+  margin-inline-end: var(--_hit);
+}
+
+.list {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: 0;
+  /* Room for the entries' hovered ground, which reaches out past the text by a step. */
+  margin-inline-start: calc(-1 * var(--sp-2));
+  padding: var(--sp-2) 0 0 var(--sp-2);
+  list-style: none;
+}
+
+.link {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(2.5rem, max-content) minmax(0, 1fr);
+  column-gap: var(--sp-1);
+  align-items: baseline;
+  align-content: center;
+  min-block-size: calc(40px * var(--scale));
+  padding-block: 0.375rem;
+  /* The hovered ground reaches out past the text by a step, so that the number never meets its edge. */
+  margin-inline-start: calc(-1 * var(--sp-2));
+  padding-inline: calc(var(--_level, 0) * 0.875rem + var(--sp-2)) var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--fg-1);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-soft),
+    color var(--dur-fast) var(--ease-soft),
+    padding var(--dur-fast) var(--ease-soft);
+}
+
+@media (pointer: coarse), (max-width: 759px) {
+  .link {
+    min-block-size: calc(44px * var(--scale));
+  }
+}
+
+.link:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The section the reader is in: a rule on its edge, a step in, and its words in the accent and heavier. The rule is a
+   border, so that forced colours keep it. */
+.link[aria-current] {
+  padding-inline-start: calc(var(--_level, 0) * 0.875rem + 2 * var(--sp-2));
+}
+
+.link[aria-current]::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.375rem;
+  inset-inline-start: 0;
+  border-inline-start: 2px solid var(--accent);
+}
+
+.link[aria-current] .words {
+  color: var(--accent);
+  font-weight: var(--fw-medium);
+}
+
+.coordinate {
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.words {
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.empty {
+  margin: var(--sp-0);
+  color: var(--fg-3);
+  font-size: var(--fs-xs);
+}
+
+/* The menu starts the row: its button gives up its padding and its border, so that what is seen of it is on the
+   text's edge. */
+.menu {
+  display: inline-flex;
+  margin-inline-start: calc(-1 * var(--sp-3) - 1px);
+}
+
+.choice {
+  display: block;
+  padding-inline-start: calc(var(--_level, 0) * 0.875rem);
+}
+
+@media print {
+  .toggle,
+  .box,
+  .menu {
+    display: none;
+  }
+}

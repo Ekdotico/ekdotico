@@ -443,6 +443,8 @@ export interface Following {
   keyboard: boolean;
   /** The link followed, as it stands now: what others write draws the text again. Null where it is gone. */
   link: () => HTMLElement | null;
+  /** The link stands outside the text (the contents box, its menu): it says nothing of where the page was. */
+  outside?: boolean;
   /** Where it leads: the footnote's entry, or the heading. */
   target: () => Element | null;
   /** Where the person has landed, for the words of the notice and for when it goes (./place-gone-to.ts). */

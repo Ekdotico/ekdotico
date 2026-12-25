@@ -85,17 +85,18 @@ export const READING_TEXT: Record<ChosenReading, { legend: string; options: Reco
 
 const OPEN_KEY = 'ekd:inspector';
 const WIDTH = { key: 'ekd:inspector:width', least: 12, most: 28, step: 1, start: 15 } as const;
-/** Where a person who has not chosen finds it open: the window that has room for it beside the sheet. */
-const OPEN_FROM = 1600;
+/** Where a person who has not chosen finds it open: the window that has room for it beside the sheet. The contents
+ *  box on the left (./contents.tsx) opens and is kept in the same way. */
+export const OPEN_FROM = 1600;
 
-const kept = (key: string) => {
+export const kept = (key: string) => {
   try {
     return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 };
-const keep = (key: string, value: string) => {
+export const keep = (key: string, value: string) => {
   try {
     window.localStorage.setItem(key, value);
   } catch {
