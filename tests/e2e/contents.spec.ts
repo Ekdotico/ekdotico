@@ -271,25 +271,37 @@ test('the box keeps a space from the sheet, and gives way to the menu where it c
   await enter(page);
   await opened(page);
   await write(page, FIVE);
-  // At 1600px the desk left of the sheet would hold the box only under its least width.
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await expect(menuButton(page)).toBeVisible();
-  await expect(box(page)).toHaveCount(0);
-  for (const width of [1660, 1760]) {
+  // The sheet is 64ch wide, so one window leaves a different desk beside it on different machines. The rule is
+  // therefore asked of the desk as the page draws it: the box stands from 15rem of it, and the menu under that.
+  const shown: boolean[] = [];
+  for (const width of [1366, 1600, 1760, WIDE]) {
     await page.setViewportSize({ width, height: 900 });
+    const desk = (await page.locator('[data-sheet]').boundingBox())!.x;
+    const room = desk >= 15 * 16;
+    shown.push(room);
+    if (!room) {
+      await expect(menuButton(page)).toBeVisible();
+      await expect(box(page)).toHaveCount(0);
+      continue;
+    }
     await expect(box(page)).toBeVisible();
-    // Polled: the desk is measured after the window has changed.
+    // Polled: the box is sized after the window has changed. It keeps its space from the sheet and its 12rem.
     await expect
-      .poll(async () => {
-        const sheet = (await page.locator('[data-sheet]').boundingBox())!;
-        const drawn = (await box(page).boundingBox())!;
-        return sheet.x - (drawn.x + drawn.width);
-      })
-      .toBeGreaterThanOrEqual(16);
+      .poll(() =>
+        box(page).evaluate((element) => {
+          const sheet = document.querySelector('[data-sheet]')!.getBoundingClientRect();
+          const gap = sheet.left - element.getBoundingClientRect().right;
+          const content = parseFloat(getComputedStyle(element).width);
+          return gap >= 16 && content >= 12 * 16 ? 'kept' : `gap ${gap}, width ${content}`;
+        }),
+      )
+      .toBe('kept');
     const drawn = (await box(page).boundingBox())!;
     const button = (await hide(page).boundingBox())!;
     expect(button.x + button.width).toBeLessThan(drawn.x + drawn.width);
   }
+  // Both sides of the rule were met: 1366 is well under it anywhere, and 1760 and up well over.
+  expect([shown[0], shown[2], shown[3]]).toEqual([false, true, true]);
 });
 
 test('with no room beside the sheet, the menu in the row holds the same list', async ({ page }) => {
