@@ -1829,6 +1829,58 @@ test('every row of the slash palette is inserted by keyboard alone, and a second
   await second.close();
 });
 
+/** The rows of the open palette that are wholly in its box, and where the box stands against the page's bars. */
+const wholeRows = (list: Locator) =>
+  list.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const bar = document.querySelector('header[data-page-bar]')!.getBoundingClientRect().bottom;
+    const foot = document.getElementById('status-line')!.getBoundingClientRect().top;
+    const whole = [...element.querySelectorAll('[role="option"]')]
+      .map((row) => row.getBoundingClientRect())
+      .filter((row) => row.top >= box.top - 1 && row.bottom <= box.bottom + 1);
+    return {
+      rows: whole.length,
+      underTopBar: whole.every((row) => row.top >= bar && row.bottom <= window.innerHeight),
+      overFoot: box.bottom > foot,
+      scrolls: element.scrollHeight > element.clientHeight,
+    };
+  });
+
+// D1081 (the answer `v4a2-palette-rows`): eight rows in a short window too, the list passing over the foot line
+// while it is open. In a window 1280 by 720 with the line 344px down, neither side of the line holds eight rows
+// between the two bars, and the side below holds them over the foot line.
+test('in a window 1280 by 720 the slash palette shows eight rows where only the foot line stood in the way', async ({
+  page,
+}) => {
+  await enter(page);
+  await openNew(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const doc = text(page);
+  await doc.click();
+  // Text above the line and below it, so that the page scrolls and the line can be put where it is wanted.
+  for (let press = 0; press < 36; press += 1) await page.keyboard.press('Enter');
+  for (let press = 0; press < 18; press += 1) await page.keyboard.press('ArrowUp');
+  await expect.poll(async () => (await held(doc.locator(':scope > p').nth(18))).atEnd).toBe(true);
+  await doc
+    .locator(':scope > p')
+    .nth(18)
+    .evaluate((line) => window.scrollBy(0, line.getBoundingClientRect().top - 344));
+  await page.keyboard.type('/');
+  await expect
+    .poll(() => wholeRows(palette(page)))
+    .toEqual({
+      rows: 8,
+      underTopBar: true,
+      overFoot: true,
+      scrolls: true,
+    });
+  // The list stands below the line being written and not over it.
+  const line = (await doc.locator('.slash-command').boundingBox())!;
+  expect((await palette(page).boundingBox())!.y).toBeGreaterThanOrEqual(line.y + line.height);
+  // Covered to the eye only: the sync status is still in the page, not hidden from a screen reader.
+  await expect(status(page, 'In sync')).toBeVisible();
+});
+
 test('the slash palette opens where the requirement says, filters by name and alias, and closes without losing what was typed', async ({
   page,
 }) => {
@@ -1865,34 +1917,9 @@ test('the slash palette opens where the requirement says, filters by name and al
     page.getByRole('status').filter({ hasText: `${LISTED.length} blocks. Text first.` }),
   ).toBeAttached();
 
-  // FR-ED-11: "a maximum of eight results at a time and shall be scrollable". The list keeps between the top bar
-  // and the status line, and shows fewer where that room cannot hold eight.
-  const shown = () =>
-    list.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const bar = document.querySelector('header[data-page-bar]')!.getBoundingClientRect().bottom;
-      const line = document.getElementById('status-line')!.getBoundingClientRect().top;
-      const whole = [...element.querySelectorAll('[role="option"]')]
-        .map((row) => row.getBoundingClientRect())
-        .filter((row) => row.top >= box.top - 1 && row.bottom <= box.bottom + 1);
-      return {
-        rows: whole.length,
-        clear: whole.every((row) => row.top >= bar && row.bottom <= line),
-        scrolls: element.scrollHeight > element.clientHeight,
-      };
-    });
-  // In this window, 720px high, there is room for seven.
-  const low = await shown();
-  expect(low.rows).toBeGreaterThanOrEqual(7);
-  expect(low.rows).toBeLessThanOrEqual(8);
-  expect(low).toMatchObject({ clear: true, scrolls: true });
+  // FR-ED-11: "a maximum of eight results at a time and shall be scrollable". Eight here, under the top bar.
+  await expect.poll(() => wholeRows(list)).toMatchObject({ rows: 8, underTopBar: true, scrolls: true });
   await expect(rows(page).nth(LISTED.length - 1)).not.toBeInViewport();
-  // Eight where there is room for them.
-  const size = page.viewportSize()!;
-  await page.setViewportSize({ width: size.width, height: 800 });
-  await expect.poll(shown).toEqual({ rows: 8, clear: true, scrolls: true });
-  await page.setViewportSize(size);
-  await expect.poll(async () => (await shown()).clear).toBe(true);
 
   // The arrow keys move in the list, and the text then names the row; the cursor does not move.
   await page.keyboard.press('ArrowDown');
