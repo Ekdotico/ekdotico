@@ -354,16 +354,35 @@ function twinsOf(before: Fragment, after: Fragment): Int32Array | null {
   return twin;
 }
 
+/** Whether no more than a quarter of the text block `was` is inside the one edit that makes its text that of `then`. */
+function changedLittle(was: PMNode, then: PMNode): boolean {
+  const edit = editBetween(was.content, then.content, 0, 0);
+  return !edit || (edit.a - edit.start) * 4 <= was.content.size;
+}
+
 /**
  * Whether `then` can be read as `was` edited, at every depth: the same markup, as many children, and no text block of
  * which more than a quarter was changed.
  */
 function fits(was: PMNode, then: PMNode): boolean {
   if (!was.sameMarkup(then)) return false;
-  if (!was.isTextblock)
-    return was.childCount === then.childCount && was.children.every((child, k) => fits(child, then.child(k)));
-  const edit = editBetween(was.content, then.content, 0, 0);
-  return !edit || (edit.a - edit.start) * 4 <= was.content.size;
+  if (was.isTextblock) return changedLittle(was, then);
+  return was.childCount === then.childCount && was.children.every((child, k) => fits(child, then.child(k)));
+}
+
+/**
+ * Whether `then`, which does not stand in the place of `was`, could all the same be what became of it. It is judged
+ * by the text alone, whatever either was turned into, wrapped in or taken out of. A block with no text has no result
+ * to be carried anywhere.
+ */
+function rivals(was: PMNode, then: PMNode): boolean {
+  if (!was.textContent) return false;
+  if (was.isTextblock)
+    return then.isTextblock ? changedLittle(was, then) : then.children.some((child) => rivals(was, child));
+  // Two of one kind with as many children go child by child: a row is not another row for one cell they share.
+  if (was.type === then.type && was.childCount === then.childCount)
+    return was.children.every((child, k) => !child.textContent || rivals(child, then.child(k)));
+  return was.children.some((child) => rivals(child, then));
 }
 
 /**
@@ -376,11 +395,11 @@ function fits(was: PMNode, then: PMNode): boolean {
  * text block is then an edit inside it if no more than a quarter of it changed, and another node (a table, a list, a
  * quote) is paired child by child, so that a row taken out of a table is not read as a change inside the row left.
  *
- * Several blocks are paired only where the order is not all that says which is which: a kind of block is paired only
- * if each of that kind `fits` the block in its place, and none that has text would fit another of the stretch.
- * Otherwise one of them may be a neighbour's, as where a paragraph is taken out, the next is changed and another is
- * put in after it. A new block is given to one stretch only, as unchanged blocks that changed places can leave one
- * between the twins of two.
+ * Several blocks are paired only where the order is not all that says which is which: each must `fits` the block in
+ * its place, and have no rival (`rivals`) among the others of the stretch. A block that does not puts its kind
+ * astray, and a rival its kind too, and no block of a kind that is astray is paired. Otherwise one of them may be a
+ * neighbour's, as where a paragraph is taken out, the next is changed and another is put in after it. A new block is
+ * given to one stretch only, as unchanged blocks that changed places can leave one between the twins of two.
  */
 function partsIn(
   before: Fragment,
@@ -433,16 +452,23 @@ function partsIn(
       i = end;
       continue;
     }
-    // The kinds of block that are not paired here: one does not fit the block in its place, or would fit another.
+    // The kinds of block that are not paired here.
     const astray = new Set<PMNode['type']>();
     if (free.length > 1) {
+      const kinds = new Set(free.flatMap((j, k) => [before.child(i + k).type, after.child(j).type]));
       free.forEach((j, k) => {
+        // Where every kind of the stretch is astray, there is nothing more to learn.
+        if (astray.size === kinds.size) return;
         const was = before.child(i + k);
         const then = after.child(j);
-        if (was.type === then.type && astray.has(was.type)) return;
-        // A block with no text has no result to carry anywhere.
-        const another = was.textContent !== '' && free.some((l) => l !== j && fits(was, after.child(l)));
-        if (another || !fits(was, then)) astray.add(was.type).add(then.type);
+        let contested = !fits(was, then);
+        for (const l of free) {
+          const other = after.child(l);
+          if (l === j || (astray.has(was.type) && astray.has(other.type)) || !rivals(was, other)) continue;
+          astray.add(other.type);
+          contested = true;
+        }
+        if (contested) astray.add(was.type).add(then.type);
       });
     }
     for (const j of free) {

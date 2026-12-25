@@ -252,6 +252,76 @@ describe('the matches', () => {
       expect(places(view)).toEqual([]);
     });
 
+    const titled = (n: string) => heading(`The cat plan, part ${n}`);
+    const under = (n: string) => p(t(`The cat plan, part ${n}`));
+    const quote = (...content: Json[]): Json => ({ type: 'blockquote', content });
+
+    // The person's words are still there, in a block of another kind, and a block like the old one stands in its
+    // place: the order alone would leave the result on that one.
+    it.each([
+      {
+        name: 'a heading turned into a paragraph',
+        from: [titled('1'), under('2')],
+        to: [titled('3'), under('1')],
+        current: 0,
+      },
+      {
+        name: 'the second of two like headings, where unchanged blocks cross',
+        from: [titled('1'), titled('1'), under('2'), p(t('sat dog'))],
+        to: [titled('1, again'), titled('1'), titled('2'), p(t('sat')), p(t('dog'))],
+        current: 1,
+      },
+      {
+        name: 'a heading turned into a list item',
+        from: [titled('1'), p(t('Dogs bark.'))],
+        to: [titled('3'), list(item('The cat plan, part 1'))],
+        current: 0,
+      },
+      {
+        name: 'a quotation taken out of its marks',
+        from: [quote(under('1')), p(t('Dogs bark.'))],
+        to: [quote(under('3')), under('1')],
+        current: 0,
+      },
+      {
+        name: 'a heading turned into a paragraph inside a quotation',
+        from: [quote(titled('1')), quote(under('2'))],
+        to: [quote(titled('3')), quote(under('1'))],
+        current: 0,
+      },
+    ])('carries no result past $name', ({ from, to, current }) => {
+      const view = stand(doc(p(t('Alpha.')), ...from, p(t('Omega.'))));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current }));
+      whole(view, doc(p(t('Alpha.')), ...to, p(t('Omega.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(replaceOne(view, 'DOG')).toEqual({ not: 'lost' });
+    });
+
+    it('keeps the results of two table rows typed in by the same change, though one cell of theirs is alike', () => {
+      const row = (...words: string[]): Json => ({
+        type: 'tableRow',
+        content: words.map((w) => ({ type: 'tableCell', content: [p(t(w))] })),
+      });
+      const grid = (...rows: Json[]): Json => ({
+        type: 'tableBlock',
+        content: [{ type: 'table', content: rows }, { type: 'tableCaption' }],
+      });
+      const view = stand(doc(grid(row('one cat sat', 'yes'), row('two cat ran', 'yes'))));
+      look(view, 'cat');
+      whole(view, doc(grid(row('one cat sat.', 'yes'), row('so two cat ran', 'yes'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(places(view)).toHaveLength(2);
+    });
+
+    it('keeps the result beside an empty paragraph typed into by the same change', () => {
+      // An empty block would pass as any other, and has no result of its own to carry anywhere.
+      const view = stand(doc(p(), p(t('the cat sat'))));
+      look(view, 'cat');
+      whole(view, doc(p(t('Now.')), p(t('the cat sat!'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+    });
+
     it('gives no new block to two stretches, where unchanged blocks changed places', () => {
       const [a, b] = [p(t('Alpha.')), p(t('Beta.'))];
       // Two changed blocks either side of the two that changed places.
