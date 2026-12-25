@@ -588,6 +588,10 @@ test('where to search: a menu of six choices, which the count, the steps and Rep
   await expect(count(page)).toHaveText(/ of 6$/);
   await bar(page).getByRole('button', { name: 'More search options' }).click();
   await expect(scopeMenu(page)).toHaveText('Everywhere');
+  // "In" alone says little, so a screen reader hears it inside a group named by the button that opened it.
+  await expect(
+    bar(page).getByRole('group', { name: 'More search options' }).getByRole('combobox', { name: 'In' }),
+  ).toBeVisible();
   await scopeMenu(page).click();
   await expect(bar(page).getByRole('listbox', { name: 'In' }).getByRole('option')).toHaveText([
     'Everywhere',
@@ -1244,7 +1248,9 @@ test('a window of 320 by 256 pixels, which is a page at 400% zoom: the bar stand
   // Where to search opens inside the window, and its last choice is reached by the keyboard. Then back to everywhere.
   const menu = bar(page).getByRole('combobox', { name: 'In' });
   await menu.focus();
-  // The browser scrolls the bar to the menu a frame or two after, and the list opens where the menu then stands.
+  // The two frames are for a fault in Domico's `Listbox`, not in this bar: a list opened while the browser is still
+  // scrolling the bar to the menu can be left with its last row cut. The wait goes once the application is on the
+  // Domico patch that mends it.
   await page.evaluate(
     () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );

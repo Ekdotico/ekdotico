@@ -414,6 +414,7 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
   const moreOptions = (
     <Tooltip content={FIND_WORDS.moreOptions}>
       <Button
+        id={`${id}-toggle`}
         variant="quiet"
         size="small"
         icon={SlidersHorizontalIcon}
@@ -530,7 +531,8 @@ export function FindBar({ editor, editable, reads }: { editor: Editor; editable:
           />
         </div>
         {more ? (
-          <div className={styles.row} id={`${id}-more`}>
+          // A group named by the button that opens it: the menu's own name, "In", says little without it.
+          <div className={styles.row} id={`${id}-more`} role="group" aria-labelledby={`${id}-toggle`}>
             {short ? (
               <>
                 {matchCase}
