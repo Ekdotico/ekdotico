@@ -25,10 +25,12 @@ import styles from '../../../pages.module.css';
 import { currentAccount, titled } from '../../account.ts';
 import { NOT_RECORDED, NOT_RECORDED_EXPLANATION } from '../../not-recorded.ts';
 import { DocumentTitle } from './document-title.tsx';
+import contents from './contents.module.css';
 import { DocumentView } from './document-view.tsx';
 import editor from './editor.module.css';
 import { ExportDraft } from './export-draft.tsx';
 import {
+  CONTENTS_SLOT,
   COUNTS_SLOT,
   EXPORT_SAYS,
   FIND_SLOT,
@@ -84,10 +86,13 @@ export default async function DocumentPage({ params }: Props) {
           />
           {/* What the export says: above the row and not in it, since the row stays over the text as it scrolls. */}
           <div id={EXPORT_SAYS} className={editor.says} />
-          {/* One ruled row under the title. Tab order: title, mark, Sharing, Export, status. It is not marked
-              `data-page-bar`: as on /4, the top bar's menu and the list of blocks may open over it. The text is kept
-              clear of it by status-room.ts. */}
+          {/* One ruled row under the title. Tab order: title, contents menu, mark, Sharing, Export, status. It is not
+              marked `data-page-bar`: as on /4, the top bar's menu and the list of blocks may open over it. The text is
+              kept clear of it by status-room.ts. */}
           <div className={editor.working} data-working-row="">
+            {/* The contents menu, which the editor draws here while the box is not shown (./contents.tsx). First, at
+                the text's edge, as on /4. */}
+            <span id={CONTENTS_SLOT} className={contents.slot} />
             {document.recording === 'UNRECORDED' ? (
               <Tooltip content={NOT_RECORDED_EXPLANATION}>{NOT_RECORDED}</Tooltip>
             ) : null}
