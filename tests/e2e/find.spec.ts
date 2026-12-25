@@ -1240,6 +1240,22 @@ test('a window of 320 by 256 pixels, which is a page at 400% zoom: the bar stand
   // there, the two fields.
   expect(reached.length).toBeGreaterThanOrEqual(browserName === 'webkit' ? 2 : 13);
   if (browserName !== 'webkit') expect(reached).toContain('In');
+
+  // Where to search opens inside the window, and its last choice is reached by the keyboard. Then back to everywhere.
+  const menu = bar(page).getByRole('combobox', { name: 'In' });
+  await menu.focus();
+  // The browser scrolls the bar to the menu a frame or two after, and the list opens where the menu then stands.
+  await page.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  await page.keyboard.press('End');
+  await expect(bar(page).getByRole('option', { name: 'Footnotes' })).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveText('Footnotes');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveText('Everywhere');
+
   const room = await geometry();
   expect(room.bar!.bottom).toBeLessThanOrEqual(room.line!.top + 0.5);
 
