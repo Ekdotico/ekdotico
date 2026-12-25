@@ -215,16 +215,60 @@ describe('the matches', () => {
       }
     });
 
+    const part = (n: string) => `The cat plan, part ${n}, is ready.`;
+
+    // The first is gone, the second has a letter more, and a third stands after it: as many blocks as before, and the
+    // first looks like an edit of what stands where it did. The third is unlike the two, or like them.
+    const takenOut = ['Far away.', part('3')];
+
     it('carries no result to a neighbour where one paragraph is taken out and another put in after the next', () => {
-      const part = (n: string) => `The cat plan, part ${n}, is ready.`;
-      const view = stand(doc(p(t(part('1'))), p(t(part('2')))));
+      for (const third of takenOut) {
+        const view = stand(doc(p(t(part('1'))), p(t(part('2')))));
+        look(view, 'cat');
+        expect(held(view).current).toBe(0);
+        whole(view, doc(p(t(part('2a'))), p(t(third))));
+        expect(held(view), third).toMatchObject({ current: -1, lost: true });
+        expect(places(view)).toEqual([]);
+      }
+    });
+
+    it('carries no result to a neighbouring list item where one is taken out and another put in', () => {
+      for (const third of takenOut) {
+        const view = stand(doc(list(item(part('1')), item(part('2')))));
+        look(view, 'cat');
+        expect(held(view).current).toBe(0);
+        whole(view, doc(list(item(part('2a')), item(third))));
+        expect(held(view), third).toMatchObject({ current: -1, lost: true });
+        expect(places(view)).toEqual([]);
+      }
+    });
+
+    it('looks inside a list item: one that was written over within leaves no item of its list paired', () => {
+      const view = stand(doc(list(item(part('1')), item('Dogs bark at night.'))));
       look(view, 'cat');
-      expect(held(view).current).toBe(0);
-      // The first is gone, the second has a letter more, and a third stands after it: as many blocks as before, and
-      // the first looks like an edit of what stands where it did.
-      whole(view, doc(p(t(part('2a'))), p(t('Far away.'))));
+      // The first is taken out, the second is written into something like it, and an unlike one is put in after.
+      whole(view, doc(list(item(part('2')), item('Far away.'))));
       expect(held(view)).toMatchObject({ current: -1, lost: true });
       expect(places(view)).toEqual([]);
+    });
+
+    it('gives no new block to two stretches, where unchanged blocks changed places', () => {
+      const [a, b] = [p(t('Alpha.')), p(t('Beta.'))];
+      // Two changed blocks either side of the two that changed places.
+      const view = stand(doc(p(t(part('1'))), p(t(part('2'))), a, b, p(t(part('3'))), p(t(part('4')))));
+      look(view, 'cat');
+      whole(view, doc(b, p(t(part('5'))), p(t(part('6'))), a));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
+    });
+
+    it('gives no new block to two stretches of one block each', () => {
+      const [a, b] = [p(t('Alpha.')), p(t('Beta.'))];
+      const view = stand(doc(p(t(part('1'))), a, b, p(t(part('2')))));
+      look(view, 'cat');
+      whole(view, doc(b, p(t(part('3'))), a));
+      // One new block with the word: one result, and not two on the same letters.
+      expect(places(view)).toHaveLength(1);
     });
 
     it('keeps nothing where both blocks are written over by others', () => {
