@@ -2,6 +2,7 @@
 // server, which this file starts and stops: the bar and its keys, the options, replace and its one undo, a pattern
 // that cannot be run and one that would run for seconds, another writer, a document that is for reading, and a
 // window of 320 pixels with the text at 200%. The words are written out here and not taken from the code under test.
+import AxeBuilder from '@axe-core/playwright';
 import type { Browser, Page } from '@playwright/test';
 import * as Y from 'yjs';
 import { expect, test } from './fixtures.ts';
@@ -524,6 +525,181 @@ test('another writer: the count follows their text, and a replacement writes wha
   }
 });
 
+const scopeMenu = (page: Page) => bar(page).getByRole('combobox', { name: 'In', exact: true });
+const choose = async (page: Page, choice: string) => {
+  await scopeMenu(page).click();
+  await bar(page).getByRole('option', { name: choice, exact: true }).click();
+  await expect(scopeMenu(page)).toHaveText(choice);
+};
+
+/** A document with a word to find in a heading, the body text, a table's cell, its caption and a footnote. */
+async function everyPart(page: Page): Promise<string> {
+  const id = await opened(page, ['Start.']);
+  const made = (
+    name: string,
+    attributes: Record<string, unknown>,
+    ...children: (Y.XmlElement | Y.XmlText)[]
+  ) => {
+    const element = new Y.XmlElement(name);
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value as string);
+    element.insert(0, children);
+    return element;
+  };
+  const words = (line: string) => {
+    const made = new Y.XmlText();
+    made.insert(0, line);
+    return made;
+  };
+  const note = '0123456789abcdef01234567';
+  const other = await connectAs(page.context(), id);
+  try {
+    const fragment = other.provider.document.getXmlFragment(FRAGMENT_NAME);
+    fragment.insert(fragment.length, [
+      made('heading', { level: 2 }, words('needle heading')),
+      made('paragraph', {}, words('needle body needle'), made('footnoteReference', { id: note })),
+      made(
+        'tableBlock',
+        {},
+        made(
+          'table',
+          {},
+          made('tableRow', {}, made('tableCell', {}, made('paragraph', {}, words('needle cell')))),
+        ),
+        made('tableCaption', {}, words('needle caption')),
+      ),
+      made('footnotes', {}, made('footnote', { id: note }, words('needle note'))),
+    ]);
+    await expect(text(page)).toContainText('needle note');
+  } finally {
+    other.close();
+  }
+  return id;
+}
+
+test('where to search: a menu of six choices, which the count, the steps and Replace all keep to, and which a closed bar keeps', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  await everyPart(page);
+  await text(page).locator('p').first().click();
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('needle');
+  await expect(count(page)).toHaveText(/ of 6$/);
+  await bar(page).getByRole('button', { name: 'More search options' }).click();
+  await expect(scopeMenu(page)).toHaveText('Everywhere');
+  // "In" alone says little, so a screen reader hears it inside a group named by the button that opened it.
+  await expect(
+    bar(page).getByRole('group', { name: 'More search options' }).getByRole('combobox', { name: 'In' }),
+  ).toBeVisible();
+  await scopeMenu(page).click();
+  await expect(bar(page).getByRole('listbox', { name: 'In' }).getByRole('option')).toHaveText([
+    'Everywhere',
+    'Body text',
+    'Headings',
+    'Tables',
+    'Captions',
+    'Footnotes',
+  ]);
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const found = await new AxeBuilder({ page }).include('[role="search"]').analyze();
+    expect(found.violations.map((each) => `${colorScheme}: ${each.id}`)).toEqual([]);
+  }
+  // Escape shuts the list and not the bar.
+  await page.keyboard.press('Escape');
+  await expect(bar(page).getByRole('listbox', { name: 'In' })).toBeHidden();
+  await expect(bar(page)).toBeVisible();
+
+  for (const [choice, total] of [
+    ['Body text', 2],
+    ['Headings', 1],
+    ['Tables', 1],
+    ['Captions', 1],
+    ['Footnotes', 1],
+    ['Everywhere', 6],
+  ] as const) {
+    await choose(page, choice);
+    await expect(count(page)).toHaveText(new RegExp(`( of ${total}|^${total} results?)$`));
+    await expect(marks(page)).toHaveCount(total);
+  }
+
+  // By the keyboard alone: from Everywhere, one down is Body text.
+  await scopeMenu(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(scopeMenu(page)).toHaveText('Body text');
+  await expect(scopeMenu(page)).toBeFocused();
+  await expect(heard(page)).toHaveText('2 results');
+
+  // Next and Previous go round the two of the body and no other.
+  await field(page).focus();
+  const places = new Set<string>();
+  for (let step = 0; step < 4; step++) {
+    await page.keyboard.press('Enter');
+    await expect(heard(page)).toHaveText(/ of 2$/);
+    places.add(
+      await text(page)
+        .locator('[data-find="current"]')
+        .evaluate((m) => m.closest('p')!.textContent!),
+    );
+  }
+  expect([...places]).toEqual(['needle body needle1']);
+
+  await replaceField(page).fill('pin');
+  await bar(page).getByRole('button', { name: 'Replace all' }).click();
+  await expect(text(page)).toContainText('pin body pin');
+  await expect(count(page)).toHaveText('No results');
+  for (const kept of ['needle heading', 'needle cell', 'needle caption', 'needle note']) {
+    await expect(text(page)).toContainText(kept);
+  }
+
+  // The choice stays when the bar is closed and opened again, as in /4.
+  await bar(page).getByRole('button', { name: 'Close' }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(text(page)).toContainText('needle body needle');
+  await expect(text(page)).not.toContainText('pin');
+  await page.keyboard.press(FIND);
+  await expect(scopeMenu(page)).toHaveText('Body text');
+});
+
+test('where to search with another writer in the same paragraph: the results stay in the chosen part', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const id = await everyPart(page);
+  await text(page).locator('p').first().click();
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('needle');
+  await bar(page).getByRole('button', { name: 'More search options' }).click();
+  await choose(page, 'Body text');
+  await expect(count(page)).toHaveText(/ of 2$/);
+  const other = await connectAs(page.context(), id);
+  try {
+    const blocks = other.provider.document.getXmlFragment(FRAGMENT_NAME).toArray() as Y.XmlElement[];
+    const wordsOf = (start: string) =>
+      blocks
+        .map((block) => (block.length > 0 ? block.get(0) : null))
+        .find((child) => child instanceof Y.XmlText && child.toString().startsWith(start)) as Y.XmlText;
+    // One between the two results of the body, and one in the heading, which is another part.
+    wordsOf('needle body').insert(7, 'needle ');
+    wordsOf('needle heading').insert(0, 'needle ');
+    await expect(text(page)).toContainText('needle needle body needle');
+    await expect(text(page)).toContainText('needle needle heading');
+    await expect(count(page)).toHaveText(/ of 3$/);
+    await expect(marks(page)).toHaveCount(3);
+    await replaceField(page).fill('pin');
+    await bar(page).getByRole('button', { name: 'Replace all' }).click();
+    await expect(text(page)).toContainText('pin pin body pin');
+    await expect(text(page)).toContainText('needle needle heading');
+    await expect.poll(() => wordsOf('pin').toString()).toBe('pin pin body pin');
+  } finally {
+    other.close();
+  }
+});
+
 /** The text of the last paragraph that another client holds, which it types into. */
 const tailOf = (other: Awaited<ReturnType<typeof connectAs>>) => {
   const fragment = other.provider.document.getXmlFragment(FRAGMENT_NAME);
@@ -963,6 +1139,7 @@ test('a window of 320 pixels with the text at 200%: nothing runs off the page, a
         }),
     );
   expect(boxes.length).toBeGreaterThan(6);
+  expect(boxes.map((b) => b.name)).toContain('In');
   for (const b of boxes) {
     expect(b.left, b.name).toBeGreaterThanOrEqual(-0.5);
     expect(b.right, b.name).toBeLessThanOrEqual(320.5);
@@ -973,6 +1150,11 @@ test('a window of 320 pixels with the text at 200%: nothing runs off the page, a
   expect(barBox.x + barBox.width).toBeLessThanOrEqual(320.5);
   // The bar does not take the whole window: the text under it can still be reached by scrolling.
   expect(barBox.height).toBeLessThan(640 * 0.8);
+  // The list of where to search opens whole inside the window's width.
+  await bar(page).getByRole('combobox', { name: 'In' }).tap();
+  const list = (await bar(page).getByRole('listbox', { name: 'In' }).boundingBox())!;
+  expect(list.x).toBeGreaterThanOrEqual(-0.5);
+  expect(list.x + list.width).toBeLessThanOrEqual(320.5);
   await expectNoSidewaysScroll(page);
   await context.close();
 });
@@ -1057,9 +1239,29 @@ test('a window of 320 by 256 pixels, which is a page at 400% zoom: the bar stand
     reached.push(seen.name);
     await page.keyboard.press('Tab');
   }
-  // The field, the two moves, "More search options", Close, the four options, the replace field and its two buttons.
-  // Safari's Tab skips buttons unless a person has asked otherwise (Option and Tab reaches them): there, the two fields.
-  expect(reached.length).toBeGreaterThanOrEqual(browserName === 'webkit' ? 2 : 12);
+  // The field, the two moves, "More search options", Close, the four options, where to search, the replace field and
+  // its two buttons. Safari's Tab skips buttons unless a person has asked otherwise (Option and Tab reaches them):
+  // there, the two fields.
+  expect(reached.length).toBeGreaterThanOrEqual(browserName === 'webkit' ? 2 : 13);
+  if (browserName !== 'webkit') expect(reached).toContain('In');
+
+  // Where to search opens inside the window, and its last choice is reached by the keyboard. Then back to everywhere.
+  const menu = bar(page).getByRole('combobox', { name: 'In' });
+  await menu.focus();
+  // The two frames are for a fault in Domico's `Listbox`, not in this bar: a list opened while the browser is still
+  // scrolling the bar to the menu can be left with its last row cut. The wait goes once the application is on the
+  // Domico patch that mends it.
+  await page.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  await page.keyboard.press('End');
+  await expect(bar(page).getByRole('option', { name: 'Footnotes' })).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveText('Footnotes');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveText('Everywhere');
+
   const room = await geometry();
   expect(room.bar!.bottom).toBeLessThanOrEqual(room.line!.top + 0.5);
 

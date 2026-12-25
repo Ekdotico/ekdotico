@@ -35,4 +35,16 @@ describe('the words of find and replace', () => {
     expect(FIND_WORDS.find).toBe('Find');
     expect(FIND_WORDS.placeholder).toBe('Find');
   });
+
+  it('name the menu of where to search and its six choices', () => {
+    expect(FIND_WORDS.scope).toBe('In');
+    expect(FIND_WORDS.scopes.map((each) => each.label)).toEqual([
+      'Everywhere',
+      'Body text',
+      'Headings',
+      'Tables',
+      'Captions',
+      'Footnotes',
+    ]);
+  });
 });
