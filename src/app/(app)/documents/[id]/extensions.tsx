@@ -291,7 +291,56 @@ const Callout = Node.create({
 
 // ── Table of contents (FR-ED-06) ────────────────────────────────────────────
 
-const TOC_TITLE = 'Table of contents';
+// The contents box and its menu (./contents.tsx) are named and empty in the same words as the block.
+export const TOC_TITLE = 'Table of contents';
+export const tocEmpty = (editable: boolean) =>
+  editable
+    ? 'No headings yet. This list shows each heading of the document. Add a heading to the document to list it here.'
+    : 'No headings yet. This list shows each heading of the document.';
+
+/**
+ * Takes a person to a heading from a list of them: the cursor and the focus into it, or the focus on it where the
+ * document cannot be edited, and the heading to the top of the view, clear of the bars (./status-room.ts). The way
+ * back is offered first (register D662; ./way-back.tsx), so that the place left can be read.
+ */
+export function goToHeading(
+  editor: Editor,
+  { pos, text }: { pos: number; text: string },
+  from: {
+    keyboard: boolean;
+    /** What was followed, as it stands now, given the heading gone to. */
+    link: (to: HTMLElement) => HTMLElement | null;
+    /** It is not part of the text, and does not move as the page is scrolled. */
+    outside?: boolean;
+  },
+): HTMLElement | null {
+  const to = editor.view.nodeDOM(pos) as HTMLElement | null;
+  if (!to) return null;
+  sayFollowing(editor, {
+    keyboard: from.keyboard,
+    link: () => from.link(to),
+    outside: from.outside,
+    target: () => to,
+    landed: { heading: { pos, text } },
+  });
+  // The focus moves before the page does. While it is in the row under the title, where the contents menu stands,
+  // the room kept for that row is let go (./editor.module.css), and the heading would be scrolled to under it.
+  if (editor.isEditable) {
+    editor.commands.setTextSelection(pos + 1);
+    editor.view.focus();
+  }
+  const heading = editor.view.nodeDOM(pos) as HTMLElement | null;
+  // A reader's focus goes to the heading: it takes a tabindex of -1, which adds no stop to the Tab order, and keeps
+  // it, so that the focus can come back to it (from the notice of the way back, on Escape).
+  if (heading && !editor.isEditable) {
+    heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: true });
+  }
+  // Without motion of its own: the browser's, which follows the reader's setting.
+  heading?.scrollIntoView({ block: 'start' });
+  return heading;
+}
+
 const TOC_DEPTHS = [
   { value: '1', label: 'Level 1' },
   { value: '2', label: 'Levels 1–2' },
@@ -316,42 +365,24 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
 
   function go(event: React.MouseEvent, pos: number, text: string) {
     event.preventDefault();
-    // Said before anything moves, so that the place left can be read (register D662; ./way-back.tsx).
     const link = event.currentTarget as HTMLElement;
     const list = link.closest('nav');
-    const to = editor.view.nodeDOM(pos) as HTMLElement | null;
-    // A row is listed only for a heading that has words (./heading-ids.ts), so there is always a name to say.
-    if (to && text.trim() !== '') {
-      sayFollowing(editor, {
+    goToHeading(
+      editor,
+      { pos, text },
+      {
         // A click that no pointer made (Enter on the link, a screen reader's) counts no press.
         keyboard: event.detail === 0,
         // Found again by the heading it names: the rows are drawn anew as headings are added above, and the
         // heading's identifier is renumbered with them.
-        link: () =>
+        link: (to) =>
           to.isConnected && list?.isConnected
             ? list.querySelector<HTMLElement>(`a[href="#${CSS.escape(to.id)}"]`)
             : link.isConnected
               ? link
               : null,
-        target: () => to,
-        landed: { heading: { pos, text } },
-      });
-    }
-    if (editor.isEditable)
-      editor
-        .chain()
-        .setTextSelection(pos + 1)
-        .focus(undefined, { scrollIntoView: false })
-        .run();
-    const heading = editor.view.nodeDOM(pos) as HTMLElement | null;
-    // Without motion of its own: the browser's, which follows the reader's setting.
-    heading?.scrollIntoView({ block: 'start' });
-    // A reader's focus goes to the heading too: it takes a tabindex of -1, which adds no stop to the Tab order,
-    // and keeps it, so that the focus can come back to it (from the notice of the way back, on Escape).
-    if (heading && !editor.isEditable) {
-      heading.setAttribute('tabindex', '-1');
-      heading.focus({ preventScroll: true });
-    }
+      },
+    );
   }
 
   return (
@@ -368,11 +399,7 @@ function TableOfContentsView({ node, updateAttributes, editor }: NodeViewProps) 
           ))}
         </ol>
       ) : (
-        <p>
-          {editable
-            ? 'No headings yet. This list shows each heading of the document. Add a heading to the document to list it here.'
-            : 'No headings yet. This list shows each heading of the document.'}
-        </p>
+        <p>{tocEmpty(editable)}</p>
       )}
       {editable ? (
         <BlockControls editor={editor} className={styles.controls}>

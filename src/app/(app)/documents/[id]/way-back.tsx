@@ -50,12 +50,14 @@ function focusText(editor: Editor, left: Left) {
 
 /** The selection, the focus and the scroll, as they were. True where the place left is gone. */
 function goBack(editor: Editor, left: Left): boolean {
-  const gone = putBack(editor, left, left.link());
+  // A link outside the text is no place in it and does not scroll with it (./contents.tsx).
+  const inText = () => (left.outside ? null : left.link());
+  const gone = putBack(editor, left, inText());
   focusText(editor, left);
-  const link = left.link();
-  if (left.onLink) link?.focus({ preventScroll: true });
+  if (left.onLink) left.link()?.focus({ preventScroll: true });
   // By the link, so that what another has written above does not move the reader; by the page's own place where
   // the link is gone.
+  const link = inText();
   if (link && left.linkTop !== null) {
     window.scrollBy({ top: link.getBoundingClientRect().top - left.linkTop, behavior: 'instant' });
   } else window.scrollTo({ top: left.scrollY, behavior: 'instant' });

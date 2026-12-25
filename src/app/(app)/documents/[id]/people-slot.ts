@@ -4,6 +4,10 @@
 // The row of the people present, in the header of the document (./people-row.tsx).
 export const PEOPLE_SLOT = 'people-present';
 
+// The "Table of contents" menu, first in the row under the title, where the box has no room or is folded
+// (./contents.tsx).
+export const CONTENTS_SLOT = 'contents-slot';
+
 // The button that opens find and replace, in the row under the title (./find-bar.tsx).
 export const FIND_SLOT = 'find-slot';
 

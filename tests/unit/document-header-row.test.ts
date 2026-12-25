@@ -20,6 +20,8 @@ describe('the document header row (/4 adoption A3)', () => {
     const order = [
       '<DocumentTitle',
       'id={EXPORT_SAYS}',
+      // Where the contents menu is drawn: first in the row, as on /4 (D1062).
+      'id={CONTENTS_SLOT}',
       '<Tooltip content={NOT_RECORDED_EXPLANATION}>',
       'id={PEOPLE_SLOT}',
       '<SharingLink',

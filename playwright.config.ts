@@ -86,6 +86,7 @@ export default defineConfig({
         '**/text-menus.spec.ts',
         '**/text-colours.spec.ts',
         '**/languages.spec.ts',
+        '**/contents.spec.ts',
       ],
     },
     { name: 'editor', use: { ...devices['Desktop Chrome'] }, testMatch: '**/editor.spec.ts' },
@@ -162,6 +163,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/languages.spec.ts',
       dependencies: ['colours'],
+    },
+    {
+      // The contents box and its menu (register D1062). Starts the collaboration server of its own too.
+      name: 'contents',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/contents.spec.ts',
+      dependencies: ['languages'],
     },
     // Find and the Insert list in WebKit, for a machine that has it (`playwright install webkit`) and asks
     // (E2E_WEBKIT=1, with `--project=find-webkit` or `--project=insert-webkit`, and `--no-deps`). CI does not: the
