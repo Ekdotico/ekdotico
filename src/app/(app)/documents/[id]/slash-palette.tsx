@@ -843,6 +843,8 @@ export function SlashPaletteList({ editor }: { editor: Editor }) {
       // As /4: above the line being written where it fits, and as tall as it has been while the rows are filtered.
       prefer="above"
       holdHeight
+      // Eight rows in a short window too: the list may pass over the foot line while it is open (D1081).
+      overFoot
       empty={NO_MATCH}
       status={counted(shown.options)}
       // Said when the list closes: the package's "List closed.", and nothing after a choice (R44).
