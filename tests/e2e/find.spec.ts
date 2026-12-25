@@ -683,15 +683,19 @@ test('where to search with another writer in the same paragraph: the results sta
       blocks
         .map((block) => (block.length > 0 ? block.get(0) : null))
         .find((child) => child instanceof Y.XmlText && child.toString().startsWith(start)) as Y.XmlText;
-    // One between the two results of the body, and one in the heading, which is another part. The first is let
-    // arrive before the second is written: the server sends as one change what it reads in one turn, and where two
-    // neighbouring blocks change in one change the bar keeps no result of either, the one the person is at included.
-    wordsOf('needle body').insert(7, 'needle ');
+    await expect(count(page)).toHaveText('1 of 2');
+    // One between the two results of the body, and one in the heading above it, which is another part. Both go in
+    // one update, so that two neighbouring blocks change in one change, as they can where the server reads both of a
+    // writer's updates in one turn. The person's result was not touched: it stays current, and nothing is said.
+    other.provider.document.transact(() => {
+      wordsOf('needle body').insert(7, 'needle ');
+      wordsOf('needle heading').insert(0, 'needle ');
+    });
     await expect(text(page)).toContainText('needle needle body needle');
-    wordsOf('needle heading').insert(0, 'needle ');
     await expect(text(page)).toContainText('needle needle heading');
-    await expect(count(page)).toHaveText(/ of 3$/);
+    await expect(count(page)).toHaveText('1 of 3');
     await expect(marks(page)).toHaveCount(3);
+    await expect(bar(page).getByText(LOST)).toHaveCount(0);
     await replaceField(page).fill('pin');
     await bar(page).getByRole('button', { name: 'Replace all' }).click();
     await expect(text(page)).toContainText('pin pin body pin');
@@ -709,6 +713,36 @@ const tailOf = (other: Awaited<ReturnType<typeof connectAs>>) => {
 };
 
 const LOST = 'Someone else changed the result you were on. Go to the next or previous result, then replace.';
+
+test('another writer removes the word you are at in the change that types in the heading above: it is said, and the rest stay', async ({
+  page,
+}) => {
+  test.slow();
+  await enter(page);
+  const id = await opened(page, ['cat one', 'cat two', 'far away']);
+  await caretAt(page, 1, 'start');
+  await page.keyboard.press(REPLACE);
+  await field(page).fill('cat');
+  await expect(count(page)).toHaveText('2 of 2');
+  await replaceField(page).fill('dog');
+  const other = await connectAs(page.context(), id);
+  try {
+    const fragment = other.provider.document.getXmlFragment(FRAGMENT_NAME);
+    const wordsOf = (block: number) => (fragment.get(block) as Y.XmlElement).get(0) as Y.XmlText;
+    other.provider.document.transact(() => {
+      wordsOf(0).insert(0, 'a ');
+      wordsOf(1).delete(0, 3);
+    });
+    await expect(text(page)).toContainText('a cat one');
+    await expect(count(page)).toHaveText('1 result');
+    await expect(text(page).locator('[data-find="current"]')).toHaveCount(0);
+    await expect(bar(page).getByText(LOST)).toBeVisible();
+    await replaceField(page).press('Enter');
+    await expect(text(page).getByText('dog')).toHaveCount(0);
+  } finally {
+    other.close();
+  }
+});
 
 test('another writer typing far away: the results and the count stay, and Replace writes at every press', async ({
   page,

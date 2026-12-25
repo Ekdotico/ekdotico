@@ -19,7 +19,13 @@ import { NO_OPTIONS, type FindOptions } from '../../src/app/(app)/documents/[id]
 import { findKeyOf } from '../../src/app/(app)/documents/[id]/shortcuts.ts';
 
 const schema = getSchema(extensions(new Y.Doc()));
-type Json = { type: string; content?: Json[]; text?: string; marks?: { type: string }[] };
+type Json = {
+  type: string;
+  attrs?: Record<string, number>;
+  content?: Json[];
+  text?: string;
+  marks?: { type: string }[];
+};
 const t = (text: string, ...marks: string[]): Json => ({
   type: 'text',
   text,
@@ -153,6 +159,80 @@ describe('the matches', () => {
       whole(view, doc(p(t('The end came!')), p(t('Between.')), p(t('The dog ran.'))));
       expect(held(view)).toMatchObject({ current: 0, lost: false });
       expect(places(view)).toEqual([1, 26]);
+    });
+  });
+
+  // The server sends as one change what it reads in one turn: two writers' keys, or one writer's in two blocks.
+  describe('neighbouring blocks changed in one change keep the results that were not touched', () => {
+    const heading = (words: string): Json => ({ type: 'heading', attrs: { level: 2 }, content: [t(words)] });
+    const item = (words: string): Json => ({ type: 'listItem', content: [p(t(words))] });
+    const list = (...items: Json[]): Json => ({ type: 'bulletList', content: items });
+    const atNow = (view: ReturnType<typeof stand>) =>
+      held(view).found.matches.map((m) => view.state.doc.textBetween(m.from, m.to));
+
+    it('keeps the current result under a heading typed in by the same change, and counts the part again', () => {
+      const view = stand(doc(heading('cat heading'), p(t('cat body cat'))));
+      look(view, 'cat', { scope: 'text' });
+      expect(held(view).current).toBe(0);
+      whole(view, doc(heading('cat cat heading'), p(t('cat cat body cat'))));
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      recount(view);
+      expect(held(view)).toMatchObject({ current: 0, lost: false, stale: false });
+      expect(held(view).found.matches).toHaveLength(3);
+      // The heading is one place further on than it was, and the result the person is at has moved with its block.
+      expect(places(view)[0]).toBe(1 + 'cat cat heading'.length + 2);
+    });
+
+    it('keeps the current result in the second of two list items typed in by the same change', () => {
+      const view = stand(doc(list(item('one cat sat'), item('two cat ran'))));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+      whole(view, doc(list(item('one cat sat.'), item('so two cat ran'))));
+      expect(held(view)).toMatchObject({ current: 1, lost: false });
+      expect(atNow(view)).toEqual(['cat', 'cat']);
+    });
+
+    it('keeps the current result where the neighbouring block was written over by the same change', () => {
+      const view = stand(doc(heading('cat heading'), p(t('the cat body is long'))));
+      look(view, 'cat');
+      view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+      whole(view, doc(heading('Methods'), p(t('the cat body is long!'))));
+      // The heading's own result is gone with its words; the one the person is at is untouched.
+      expect(held(view)).toMatchObject({ current: 0, lost: false });
+      expect(atNow(view)).toEqual(['cat']);
+    });
+
+    it('loses the current result, and says so, where its own word was changed or removed', () => {
+      for (const body of ['cXat body and more', ' body and more']) {
+        const view = stand(doc(heading('cat heading'), p(t('cat body and more'))));
+        look(view, 'cat');
+        view.dispatch(view.state.tr.setMeta(findKey, { current: 1 }));
+        whole(view, doc(heading('cat heading.'), p(t(body))));
+        expect(held(view)).toMatchObject({ current: -1, lost: true });
+        // The heading's result, which nobody touched, stays.
+        expect(atNow(view)).toEqual(['cat']);
+        expect(replaceOne(view, 'dog')).toEqual({ not: 'lost' });
+      }
+    });
+
+    it('carries no result to a neighbour where one paragraph is taken out and another put in after the next', () => {
+      const part = (n: string) => `The cat plan, part ${n}, is ready.`;
+      const view = stand(doc(p(t(part('1'))), p(t(part('2')))));
+      look(view, 'cat');
+      expect(held(view).current).toBe(0);
+      // The first is gone, the second has a letter more, and a third stands after it: as many blocks as before, and
+      // the first looks like an edit of what stands where it did.
+      whole(view, doc(p(t(part('2a'))), p(t('Far away.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
+    });
+
+    it('keeps nothing where both blocks are written over by others', () => {
+      const view = stand(doc(p(t('The end came.')), p(t('The dog ran.')), p(t('Far.'))));
+      look(view, 'The');
+      whole(view, doc(p(t('The fox hid away.')), p(t('The owl flew off.')), p(t('Far.'))));
+      expect(held(view)).toMatchObject({ current: -1, lost: true });
+      expect(places(view)).toEqual([]);
     });
   });
 

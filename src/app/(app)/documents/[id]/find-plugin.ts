@@ -359,10 +359,13 @@ function twinsOf(before: Fragment, after: Fragment): Int32Array | null {
  * after, and `oldAt` and `newAt` where that content starts in each text. A child with a twin (`twinsOf`) is one part
  * with no edit, wherever its twin stands. A stretch of children with none is one edit of the whole stretch, and
  * nothing in it is kept, so that a result is never carried to another paragraph because the two begin with the same
- * words, with these two exceptions, which are changes inside what is left of a place: where one child with no twin
- * lies between two with twins and one child without a twin lies between their twins, the two are a pair. A text
- * block is then an edit inside it if no more than a quarter of it changed, and another node (a table, a list, a
+ * words, with this exception, which is changes inside what is left of each place: where as many children without a
+ * twin lie between the twins of the blocks on either side, the two stretches are paired one for one, in order. A
+ * text block is then an edit inside it if no more than a quarter of it changed, and another node (a table, a list, a
  * quote) is paired child by child, so that a row taken out of a table is not read as a change inside the row left.
+ * A pair whose markup differs, or a text block of which more changed, is one edit of the whole block, and so is every pair
+ * of its kind in the stretch: one of them may then be a neighbour's, as where a paragraph is taken out, the next is
+ * changed and another is put in after it.
  */
 function partsIn(
   before: Fragment,
@@ -401,41 +404,47 @@ function partsIn(
     }
     let end = i;
     while (end < n && twin[end]! < 0) end += 1;
-    const from = old[i]!;
-    const to = old[end]!;
     // The new blocks that have no twin between the twins of the blocks on either side of this stretch.
-    let free = -1;
-    if (end - i === 1) {
-      const lo = i > 0 ? twin[i - 1]! + 1 : 0;
-      const hi = end < n ? twin[end]! : m;
-      let count = 0;
-      for (let j = lo; j < hi; j++) {
-        if (!used[j]) {
-          free = j;
-          count += 1;
-        }
-      }
-      if (count !== 1) free = -1;
+    const free: number[] = [];
+    const hi = end < n ? twin[end]! : m;
+    for (let j = i > 0 ? twin[i - 1]! + 1 : 0; j < hi; j++) if (!used[j]) free.push(j);
+    if (free.length !== end - i) {
+      // Where the stretch lands: where the block before it now ends.
+      const from = old[i]!;
+      const landing = i > 0 ? now[twin[i - 1]! + 1]! : newAt;
+      const edit = { start: from, a: old[end]!, b: landing };
+      out.push({ from, to: old[end]!, shift: landing - from, edit });
+      i = end;
+      continue;
     }
-    const was = before.child(i);
-    const then = free >= 0 ? after.child(free) : null;
-    if (then && was.sameMarkup(then) && !was.isLeaf && !was.isTextblock) {
-      const shift = now[free]! - old[i]!;
-      out.push({ from, to: from + 1, shift, edit: null });
-      partsIn(was.content, then.content, from + 1, now[free]! + 1, out, false);
-      out.push({ from: to - 1, to, shift: now[free]! + then.nodeSize - to, edit: null });
-    } else {
-      // Where the stretch lands: at its pair, or where the block before it now ends.
-      const landing = then ? now[free]! : i > 0 ? now[twin[i - 1]! + 1]! : newAt;
-      const shift = landing - from;
-      let edit: Part['edit'] = { start: from, a: to, b: then ? landing + then.nodeSize : landing };
-      if (then && was.isTextblock && was.sameMarkup(then)) {
-        const within = editBetween(was.content, then.content, from + 1, now[free]! + 1);
-        if (within && (within.a - within.start) * 4 <= was.content.size) edit = within;
+    const pairs = free.map((j, k) => {
+      const was = before.child(i + k);
+      const then = after.child(j);
+      let within: Part['edit'] = null;
+      if (was.isTextblock && was.sameMarkup(then)) {
+        within = editBetween(was.content, then.content, old[i + k]! + 1, now[j]! + 1);
+        if (within && (within.a - within.start) * 4 > was.content.size) within = null;
       }
-      out.push({ from, to, shift, edit });
+      const fits = was.sameMarkup(then) && (!was.isTextblock || !!within);
+      return { was, then, j, within, fits };
+    });
+    // The kinds of block of which one does not fit its pair: none of that kind is kept in this stretch.
+    const astray = new Set(pairs.flatMap((p) => (p.fits ? [] : [p.was.type, p.then.type])));
+    for (const { was, then, j, within } of pairs) {
+      const from = old[i]!;
+      const to = old[i + 1]!;
+      const shift = now[j]! - from;
+      const lost = was.isLeaf || astray.has(was.type);
+      if (lost || within) {
+        const edit = lost ? { start: from, a: to, b: now[j]! + then.nodeSize } : within;
+        out.push({ from, to, shift, edit });
+      } else {
+        out.push({ from, to: from + 1, shift, edit: null });
+        partsIn(was.content, then.content, from + 1, now[j]! + 1, out, false);
+        out.push({ from: to - 1, to, shift: now[j]! + then.nodeSize - to, edit: null });
+      }
+      i += 1;
     }
-    i = end;
   }
   return true;
 }
